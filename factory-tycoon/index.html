@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172237">
+<meta name="description" content="Run WoogzMadeit's Pontiac print shop. Walk the factory, tune your printers, ship custom orders and grow your production floor.">
+<title>WoogzMadeit · Factory Tycoon</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23ff995b'/%3E%3Cpath d='m3 12 7 0 3 12 5-8h5l2 8 6-12h7L27 31h-6l-2-8-5 8H8z' fill='%2326323a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="mast">
+  <div class="identity">
+    <span class="brandmark"><svg viewBox="0 0 40 40"><path fill="currentColor" d="m3 12 7 0 3 12 5-8h5l2 8 6-12h7L27 31h-6l-2-8-5 8H8z"/></svg></span>
+    <div class="wordmark"><small>WoogzMadeit</small><b>Factory <em>Tycoon</em></b></div>
+  </div>
+  <div class="vitals">
+    <div class="vital cash"><span class="vi">💵</span><div><small>Cash</small><strong id="cash">$500</strong></div></div>
+    <button class="vital filament" data-act="tab" data-tab="build" data-sub="supplies" title="Buy filament"><span class="vi">🧵</span><div><small>Filament</small><strong id="material">1,000 g</strong></div></button>
+    <button class="vital lvl" data-act="tab" data-tab="career" title="Career"><span class="vi">🛡️</span><div><small>Factory level</small><strong id="level">01</strong></div><i class="xpbar"><i id="xpFill"></i></i></button>
+  </div>
+  <div class="mast-tools">
+    <button class="iconbtn" data-act="sound" id="soundBtn" title="Toggle sound">🔊</button>
+    <button class="iconbtn" data-act="settings" title="Settings">⚙️</button>
+  </div>
+</header>
+
+<main class="workbench">
+  <section class="viewport">
+    <canvas id="world" aria-label="Interactive factory floor. Tap to walk or use a station."></canvas>
+    <div class="map-heading">
+      <span class="loc">📍 Pontiac, Michigan</span>
+      <h1>The Foundry</h1>
+      <div class="floorbar"><i class="pilot"></i><span id="bayStatus">1 printer online</span><span class="meter" id="bayMeter"></span></div>
+    </div>
+    <div class="topright">
+      <button id="missionBar" class="missionbar" data-act="mission"></button>
+      <button class="viewbtn" data-act="zoom" id="zoomBtn" title="Zoom (Z)">🔍</button>
+    </div>
+    <div class="ticket" id="ticket"></div>
+    <div class="hint" id="hint"></div>
+    <div class="stick" id="stick"><i></i></div>
+    <div class="toasts" id="toasts"></div>
+  </section>
+  <aside class="panel" id="panel"></aside>
+</main>
+
+<footer class="dock">
+  <div class="dock-left">
+    <span id="saveState">💾 Saved on this device</span>
+    <span class="keys"><kbd>WASD</kbd> Move <kbd>E</kbd> Use station</span>
+  </div>
+  <nav class="tabs">
+    <button data-act="tab" data-tab="floor"><span>🏭</span>Floor<sup>1</sup></button>
+    <button data-act="tab" data-tab="orders"><span>📋</span>Orders<sup>2</sup></button>
+    <button data-act="tab" data-tab="build"><span>🔨</span>Build<sup>3</sup></button>
+    <button data-act="tab" data-tab="career"><span>🏆</span>Career<sup>4</sup></button>
+  </nav>
+  <button class="howto" data-act="help">❔ How to play</button>
+</footer>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+// Procedural voxel-style product and item icons, cached as data URLs.
+const cache = new Map();
+
+const shade = (hex, f) => {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = s => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f)));
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+};
+
+// Extruded slab: draws a path at an offset for depth, then the face.
+function slab(c, path, color, depth = 10) {
+  c.save();
+  for (let i = depth; i > 0; i--) { c.save(); c.translate(0, i); path(c); c.fillStyle = shade(color, 0.62); c.fill(); c.restore(); }
+  path(c); c.fillStyle = color; c.fill();
+  c.lineWidth = 2; c.strokeStyle = shade(color, 1.18); c.stroke();
+  c.restore();
+}
+const rr = (x, y, w, h, r) => c => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+const W = (c, x, y, s, color = '#26323a') => {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  c.beginPath(); c.moveTo(3, 12); c.lineTo(10, 12); c.lineTo(13, 24); c.lineTo(18, 16); c.lineTo(23, 16); c.lineTo(25, 24); c.lineTo(31, 12); c.lineTo(38, 12);
+  c.lineTo(27, 31); c.lineTo(21, 31); c.lineTo(19, 23); c.lineTo(14, 31); c.lineTo(8, 31); c.closePath();
+  c.fillStyle = color; c.fill(); c.restore();
+};
+function ring(c, x, y, r) {
+  c.lineWidth = 6; c.strokeStyle = '#8a96a3'; c.beginPath(); c.arc(x, y + 3, r, 0, 7); c.stroke();
+  c.strokeStyle = '#d7dee5'; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke();
+}
+function shadow(c, x, y, w) { c.fillStyle = 'rgba(15,25,40,.28)'; c.beginPath(); c.ellipse(x, y, w, w * 0.22, 0, 0, 7); c.fill(); }
+
+const DRAW = {
+  keys(c, hue) {
+    shadow(c, 64, 104, 42);
+    c.save(); c.translate(64, 64); c.rotate(-0.25); c.translate(-64, -64);
+    slab(c, rr(30, 44, 70, 46, 10), hue, 12);
+    W(c, 44, 46, 1.1);
+    c.restore();
+    ring(c, 36, 34, 14);
+  },
+  sign(c, hue) {
+    shadow(c, 64, 108, 46);
+    slab(c, rr(18, 34, 92, 58, 8), '#3a3f4a', 10);
+    c.fillStyle = '#1b1f26'; c.beginPath(); c.roundRect(24, 40, 80, 46, 5); c.fill();
+    c.shadowColor = hue; c.shadowBlur = 12;
+    c.font = '900 26px Inter, system-ui, sans-serif'; c.fillStyle = hue; c.textAlign = 'center';
+    c.fillText('OPEN', 64, 72); c.shadowBlur = 0;
+    c.fillStyle = '#8a96a3'; c.fillRect(30, 18, 3, 18); c.fillRect(95, 18, 3, 18);
+  },
+  mold(c, hue) {
+    shadow(c, 64, 106, 46);
+    slab(c, rr(18, 42, 92, 50, 12), hue, 12);
+    c.fillStyle = shade(hue, 0.6);
+    for (const [x, y] of [[40, 56], [64, 56], [88, 56], [40, 76], [64, 76], [88, 76]]) { c.beginPath(); c.ellipse(x, y, 8, 6, 0, 0, 7); c.fill(); }
+  },
+  nfc(c, hue) {
+    shadow(c, 64, 104, 40);
+    c.save(); c.translate(64, 64); c.rotate(-0.25); c.translate(-64, -64);
+    slab(c, rr(32, 46, 66, 44, 10), hue, 12);
+    c.strokeStyle = '#2b2440'; c.lineWidth = 4; c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(56, 70, 8 + i * 8, -0.8, 0.8); c.stroke(); }
+    c.restore();
+    ring(c, 38, 36, 13);
+  },
+  city(c, hue) {
+    shadow(c, 64, 108, 46);
+    for (let i = 2; i >= 0; i--) {
+      c.save(); c.translate(i * 9 - 9, -i * 10 + 6);
+      slab(c, rr(30, 50, 66, 40, 9), i === 0 ? hue : shade(hue, 0.85 - i * 0.05), 8);
+      c.restore();
+    }
+    c.font = '900 13px Inter, system-ui, sans-serif'; c.fillStyle = '#1e3b46'; c.textAlign = 'center';
+    c.fillText('PONTIAC', 54, 79);
+    c.fillText('×300', 54, 92);
+  },
+  office(c, hue) {
+    shadow(c, 64, 108, 46);
+    slab(c, rr(16, 36, 96, 56, 6), '#e8e4dc', 10);
+    c.fillStyle = hue; c.fillRect(16, 36, 12, 56);
+    c.fillStyle = '#3a3f4a';
+    c.fillRect(38, 50, 58, 7); c.fillRect(38, 63, 44, 5); c.fillRect(38, 73, 50, 5);
+  },
+  wholesale(c, hue) {
+    shadow(c, 64, 110, 50);
+    const box = (x, y, s, col) => {
+      c.fillStyle = shade(col, 0.68); c.beginPath(); c.moveTo(x + s, y + s * 0.5); c.lineTo(x + 2 * s, y); c.lineTo(x + 2 * s, y + s); c.lineTo(x + s, y + 1.5 * s); c.fill();
+      c.fillStyle = shade(col, 0.85); c.beginPath(); c.moveTo(x, y); c.lineTo(x + s, y + s * 0.5); c.lineTo(x + s, y + 1.5 * s); c.lineTo(x, y + s); c.fill();
+      c.fillStyle = col; c.beginPath(); c.moveTo(x, y); c.lineTo(x + s, y - s * 0.5); c.lineTo(x + 2 * s, y); c.lineTo(x + s, y + s * 0.5); c.fill();
+    };
+    box(20, 70, 22, '#c98d53'); box(64, 70, 22, '#c98d53'); box(42, 50, 22, '#d9a066');
+    c.fillStyle = hue; c.fillRect(56, 50, 16, 6);
+  },
+  // Shop items
+  a1(c) { printerIcon(c, '#ff9855', false); },
+  x1(c) { printerIcon(c, '#62e1cf', true); },
+  x2(c) { printerIcon(c, '#bc9cfc', true, true); },
+  spool(c) {
+    shadow(c, 64, 104, 36);
+    c.fillStyle = '#4a5661'; c.beginPath(); c.ellipse(64, 84, 34, 14, 0, 0, 7); c.fill();
+    c.fillStyle = '#ff9b54'; c.fillRect(34, 46, 60, 38);
+    c.fillStyle = '#ffb57a'; c.beginPath(); c.ellipse(64, 46, 30, 12, 0, 0, 7); c.fill();
+    c.fillStyle = '#5c6873'; c.beginPath(); c.ellipse(64, 44, 34, 14, 0, 0, 7); c.lineWidth = 4; c.strokeStyle = '#5c6873'; c.stroke();
+    c.fillStyle = '#2b333a'; c.beginPath(); c.ellipse(64, 44, 9, 4, 0, 0, 7); c.fill();
+  },
+  bulk(c) {
+    for (const [dx, dy, col] of [[-22, 10, '#6ee0c8'], [22, 10, '#b7a1ff'], [0, -6, '#ff9b54']]) {
+      c.save(); c.translate(dx, dy); c.scale(0.7, 0.7); c.translate(28, 24);
+      c.fillStyle = '#4a5661'; c.beginPath(); c.ellipse(64, 84, 34, 14, 0, 0, 7); c.fill();
+      c.fillStyle = col; c.fillRect(34, 46, 60, 38);
+      c.fillStyle = shade(col, 1.15); c.beginPath(); c.ellipse(64, 46, 32, 13, 0, 0, 7); c.fill();
+      c.fillStyle = '#2b333a'; c.beginPath(); c.ellipse(64, 46, 9, 4, 0, 0, 7); c.fill();
+      c.restore();
+    }
+  },
+  staff(c) {
+    shadow(c, 64, 112, 26);
+    c.fillStyle = '#36475a'; c.fillRect(50, 82, 11, 28); c.fillRect(67, 82, 11, 28);
+    c.fillStyle = '#3fc4ad'; c.beginPath(); c.roundRect(44, 52, 40, 34, 5); c.fill();
+    c.fillStyle = '#f4f0d8'; c.fillRect(44, 64, 40, 4);
+    c.fillStyle = '#c88a62'; c.beginPath(); c.roundRect(50, 28, 28, 26, 5); c.fill();
+    c.fillStyle = '#f4d35e'; c.beginPath(); c.roundRect(46, 20, 36, 12, 5); c.fill();
+    c.fillStyle = '#20262c'; c.fillRect(57, 39, 4, 5); c.fillRect(67, 39, 4, 5);
+  },
+  boost(c) {
+    shadow(c, 64, 108, 34);
+    slab(c, rr(36, 30, 56, 62, 10), '#ffcf5c', 10);
+    c.fillStyle = '#3a2a10'; c.beginPath();
+    c.moveTo(70, 38); c.lineTo(50, 66); c.lineTo(63, 66); c.lineTo(58, 86); c.lineTo(80, 56); c.lineTo(66, 56); c.closePath(); c.fill();
+  },
+  expand(c) {
+    shadow(c, 64, 108, 50);
+    slab(c, rr(18, 52, 92, 40, 4), '#8f5546', 10);
+    c.fillStyle = '#5c6a74'; c.fillRect(48, 62, 32, 30);
+    c.fillStyle = 'rgba(0,0,0,.2)'; for (let y = 66; y < 92; y += 6) c.fillRect(48, y, 32, 2);
+    c.fillStyle = '#7ff0a0'; c.fillRect(58, 22, 12, 28); c.fillRect(50, 30, 28, 12);
+  },
+};
+
+function printerIcon(c, accent, enclosed, big) {
+  shadow(c, 64, 110, 44);
+  c.fillStyle = '#5b6b78'; c.beginPath(); c.roundRect(20, 84, 88, 18, 3); c.fill();
+  const h = big ? 70 : 58, top = 86 - h;
+  if (enclosed) {
+    c.fillStyle = '#262d35'; c.beginPath(); c.roundRect(28, top, 72, h, 5); c.fill();
+    c.fillStyle = 'rgba(170,220,235,.35)'; c.fillRect(34, top + 10, 60, h - 16);
+    c.fillStyle = accent; c.fillRect(28, top, 72, 6);
+    c.fillStyle = accent; c.fillRect(56, top + 14, 16, 12);
+    c.fillStyle = '#ff9b54'; c.fillRect(50, 70, 28, 12);
+  } else {
+    c.fillStyle = '#2b3138'; c.fillRect(30, 76, 68, 8);
+    c.fillStyle = '#d9dde0'; c.fillRect(88, top, 7, h - 6); c.fillRect(34, top + 16, 60, 6);
+    c.fillStyle = accent; c.fillRect(52, top + 12, 16, 16);
+    c.fillStyle = '#ff9b54'; c.fillRect(50, 66, 28, 10);
+  }
+}
+
+export function art(key, hue = '#ff9b54') {
+  const id = key + hue;
+  if (cache.has(id)) return cache.get(id);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  (DRAW[key] || DRAW.keys)(c, hue);
+  const url = cv.toDataURL();
+  cache.set(id, url);
+  return url;
+}
