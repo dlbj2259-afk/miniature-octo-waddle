@@ -27,3 +27,4 @@ The home note for this vault. It tracks every animation project, the ideas waiti
 ## Techniques
 - [[Headless three.js render pipeline]]
 - [[Beat-driven timeline]]
+- [[Cartoon 3D short skill]]: cartoon story shorts in three.js + Remotion

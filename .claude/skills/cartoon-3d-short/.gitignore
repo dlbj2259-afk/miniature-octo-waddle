@@ -1,0 +1,8 @@
+# Private study material: never commit or publish (see SKILL.md)
+references/frames/
+references/sheets/
+references/vids/
+references/measure/
+*.jpg
+*.png
+*.mp4
