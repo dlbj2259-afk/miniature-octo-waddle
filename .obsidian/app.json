@@ -1,0 +1,13 @@
+{
+  "newFileLocation": "folder",
+  "newFileFolderPath": "Ideas",
+  "attachmentFolderPath": "Assets",
+  "newLinkFormat": "shortest",
+  "alwaysUpdateLinks": true,
+  "showUnsupportedFiles": true,
+  "userIgnoreFilters": [
+    "boom-video/node_modules/",
+    "boom-video/out/frames/",
+    "boom-video/out/stills/"
+  ]
+}

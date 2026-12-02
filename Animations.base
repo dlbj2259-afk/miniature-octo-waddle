@@ -1,0 +1,24 @@
+filters:
+  and:
+    - file.inFolder("Animations")
+    - file.ext == "md"
+views:
+  - type: table
+    name: All animations
+    order:
+      - file.name
+      - status
+      - format
+      - resolution
+      - duration
+      - engine
+      - updated
+    sort:
+      - property: updated
+        direction: DESC
+  - type: cards
+    name: Board
+    order:
+      - file.name
+      - status
+      - format
