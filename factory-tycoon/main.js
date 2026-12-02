@@ -8,7 +8,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 const pad2 = n => String(n).padStart(2, '0');
 
-const state = M.load(localStorage);
+let store; try { store = window.localStorage; store.getItem('x'); } catch { store = { getItem: () => null, setItem() {}, removeItem() {} }; }
+const state = M.load(store);
 const ui = { tab: 'floor', sub: 'printers', bay: 0, express: false, featured: 'keys', panelHTML: '', ticketHTML: '', missionHTML: '' };
 const sfx = new Sfx();
 sfx.enabled = state.sound; sfx.volume = state.volume;
@@ -24,11 +25,14 @@ const orderOnBay = i => {
 const secsLeft = job => Math.max(0, Math.ceil((job.endAt - Date.now()) / 1000));
 
 let dirty = true;
+let resetting = false;
 let saveTimer = 0;
 function commit() { dirty = true; saveTimer = 0.3; }
 function persist() {
+  if (resetting) return;
   state.sound = sfx.enabled; state.volume = sfx.volume;
-  $('saveState').textContent = M.save(localStorage, state) ? '💾 Saved on this device' : '⚠️ Could not save';
+  let ok = false; try { ok = M.save(store, state); } catch {}
+  $('saveState').textContent = ok ? '💾 Saved on this device' : '⚠️ Could not save';
 }
 
 function toast(text, kind = '') {
@@ -460,7 +464,8 @@ document.addEventListener('click', e => {
     case 'help': openHelp(); break;
     case 'close': closeModal(); break;
     case 'reset':
-      if (confirm('Erase your factory and start over?')) { localStorage.removeItem(M.SAVE_KEY); location.reload(); }
+      if (b.dataset.armed) { try { store.removeItem(M.SAVE_KEY); } catch {} resetting = true; location.reload(); }
+      else { b.dataset.armed = '1'; b.textContent = 'Tap again to erase everything'; }
       break;
   }
   dirty = true;
@@ -547,4 +552,4 @@ syncSound();
 renderUI();
 requestAnimationFrame(frame);
 if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
-if (!localStorage.getItem(M.SAVE_KEY)) setTimeout(openHelp, 400);
+if (!store.getItem(M.SAVE_KEY)) setTimeout(openHelp, 400);
