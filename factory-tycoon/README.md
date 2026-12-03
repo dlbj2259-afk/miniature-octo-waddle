@@ -58,7 +58,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 
 Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn), tap a station or press `E` to use it, `M` map,
 `Q` scan, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
-`H` hot orders, `C` career, `U` upgrades, `B` build, `J` field journal, `?` help.
+`H` take the hot order, `C` claim a finished objective, `U` buy the cheapest bay upgrade, `B` fix the
+current power cut or jam, `J` field journal, `?` help.
 Touch devices get an on-screen joystick.
 
 ## Files
