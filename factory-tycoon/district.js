@@ -6,7 +6,12 @@ export const DISTRICTS = [
   { id: 'market', name: 'Maker Row', short: 'Maker Row', color: '#73e1c6', x: -26, z: 3, w: 18, d: 19, spawn: { x: -17, z: 5.2, yaw: 0 }, detail: 'Team merch and stadium lightboxes' },
   { id: 'garage', name: 'Motor Works', short: 'Motor Works', color: '#79bdff', x: 8, z: 3, w: 18, d: 19, spawn: { x: 17, z: 5.2, yaw: 0 }, detail: 'Pit passes and scale model kits' },
   { id: 'vault', name: 'Signal Vault', short: 'Signal Vault', color: '#e197f5', x: -10, z: 22, w: 20, d: 18, spawn: { x: 0, z: 23.0, yaw: 0 }, detail: 'Chief Pontiac.EXE and the core blueprint' },
+  { id: 'harbor', name: 'Harbour Row', short: 'Harbour', color: '#5fc8e8', x: 29, z: 4, w: 16, d: 18, spawn: { x: 37, z: 5.4, yaw: 0 }, detail: 'Buoy lights, ship kits and the Tidewater Kraken' },
 ];
+// The world runs from x = WORLD.x0 to WORLD.x1 (Pike Street continues east to Harbour Row).
+export const WORLD = { x0: -27.5, x1: 46.5, z0: -20.5, z1: 40.5 };
+// Harbour Row only opens its blueprints and its boss to shops that have franchised at least once.
+export const harborOpen = s => (s.franchises || 0) >= 1;
 export const STREET = { id: 'street', name: 'Pike Street', short: 'Pike St.', color: '#ffdb91' };
 export const districtById = id => DISTRICTS.find(d => d.id === id);
 export const districtAt = (x, z) => DISTRICTS.find(a => x >= a.x && x <= a.x + a.w && z >= a.z && z <= a.z + a.d) || STREET;
@@ -19,20 +24,26 @@ export const RELICS = [
 ];
 
 export const EXPANSION = [
-  { key: 'jersey', name: 'Jersey number tags', client: 'Waterford team store', qty: 24, pay: 160, g: 190, t: 15, lvl: 1, hue: '#80e6c5', plan: 'market' },
-  { key: 'stadium', name: 'Stadium lightboxes', client: 'Pontiac fan shop', qty: 8, pay: 920, g: 1250, t: 43, lvl: 5, hue: '#79d9a9', plan: 'market' },
-  { key: 'pitpass', name: 'NFC pit passes', client: 'Pike Street race crew', qty: 32, pay: 320, g: 340, t: 25, lvl: 2, hue: '#74cfff', plan: 'garage' },
+  { key: 'jersey', name: 'Jersey number tags', client: 'Waterford team store', qty: 24, pay: 180, g: 190, t: 15, lvl: 1, hue: '#80e6c5', plan: 'market', fil: 'tpu' },
+  { key: 'stadium', name: 'Stadium lightboxes', client: 'Pontiac fan shop', qty: 8, pay: 1010, g: 1250, t: 43, lvl: 5, hue: '#79d9a9', plan: 'market', fil: 'petg' },
+  { key: 'pitpass', name: 'NFC pit passes', client: 'Pike Street race crew', qty: 32, pay: 360, g: 340, t: 25, lvl: 2, hue: '#74cfff', plan: 'garage', fil: 'tpu' },
   { key: 'roadster', name: 'Scale race car kits', client: 'Motor Works garage', qty: 12, pay: 1650, g: 2100, t: 62, lvl: 7, hue: '#70adff', plan: 'garage' },
-  { key: 'corelamp', name: 'Reactor core lamps', client: 'Signal Vault lighting', qty: 6, pay: 2400, g: 2700, t: 90, lvl: 1, hue: '#dfa4ff', plan: 'boss' },
-  { key: 'automaton', name: 'Foundry collector figures', client: '248 collectors club', qty: 48, pay: 3300, g: 3500, t: 110, lvl: 1, hue: '#ffbb72', plan: 'relics' },
-  { key: 'serpent', name: 'Serpent coil lamps', client: 'Vault after-hours club', qty: 4, pay: 4400, g: 3800, t: 125, lvl: 1, hue: '#7dffb0', plan: 'boss2' },
+  { key: 'corelamp', name: 'Reactor core lamps', client: 'Signal Vault lighting', qty: 6, pay: 2650, g: 2700, t: 90, lvl: 1, hue: '#dfa4ff', plan: 'boss', fil: 'silk' },
+  { key: 'automaton', name: 'Foundry collector figures', client: '248 collectors club', qty: 48, pay: 3650, g: 3500, t: 110, lvl: 1, hue: '#ffbb72', plan: 'relics', fil: 'silk' },
+  { key: 'serpent', name: 'Serpent coil lamps', client: 'Vault after-hours club', qty: 4, pay: 4850, g: 3800, t: 125, lvl: 1, hue: '#7dffb0', plan: 'boss2', fil: 'silk' },
+];
+// Harbour Row products: only for franchise owners (scan the harbour counter, beat the Kraken).
+export const HARBOR = [
+  { key: 'buoy', name: 'Harbour buoy lights', client: 'Lake Orion marina', qty: 16, pay: 2300, g: 2400, t: 70, lvl: 1, hue: '#5fc8e8', plan: 'harbor', fil: 'petg' },
+  { key: 'shipkit', name: 'Ship-in-a-bottle kits', client: 'Harbour Row gift shop', qty: 20, pay: 3900, g: 3300, t: 105, lvl: 1, hue: '#8fd3ff', plan: 'harbor' },
+  { key: 'kraken', name: 'Kraken trophies', client: 'Tidewater collectors', qty: 3, pay: 7400, g: 4800, t: 150, lvl: 1, hue: '#ff8fb8', plan: 'boss3', fil: 'silk' },
 ];
 
 export function freshDistrict() {
   const s = DISTRICTS[0].spawn;
   return {
     view: 'first', pose: { x: s.x, z: s.z, yaw: s.yaw, pitch: 0 }, visited: ['foundry'], patterns: [], relics: [], bossWon: false,
-    boss2Won: false, hardWins: 0, streak: 0, cool: { race: 0, stall: 0 }, best: { race: 0, stall: 0 }, runs: { race: 0, stall: 0 },
+    boss2Won: false, boss3Won: false, hardWins: 0, streak: 0, cool: { race: 0, stall: 0 }, best: { race: 0, stall: 0 }, runs: { race: 0, stall: 0 },
   };
 }
 export function restoreDistrict(raw) {
@@ -41,15 +52,16 @@ export function restoreDistrict(raw) {
   const keep = (arr, ok) => ok.filter(k => Array.isArray(arr) && arr.includes(k));
   d.view = raw.view === 'overview' ? 'overview' : 'first';
   d.visited = [...new Set(['foundry', ...keep(raw.visited, DISTRICTS.map(a => a.id))])];
-  d.patterns = keep(raw.patterns, ['market', 'garage']);
+  d.patterns = keep(raw.patterns, ['market', 'garage', 'harbor']);
   d.relics = keep(raw.relics, RELICS.map(r => r.id));
   d.bossWon = raw.bossWon === true;
   d.boss2Won = raw.boss2Won === true;
+  d.boss3Won = raw.boss3Won === true;
   const num = v => (Number.isFinite(v) && v > 0 ? v : 0);
   d.hardWins = num(raw.hardWins); d.streak = num(raw.streak);
   for (const k of ['cool', 'best', 'runs']) for (const a of ['race', 'stall']) d[k][a] = num(raw[k]?.[a]);
   const p = raw.pose;
-  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 27 && p.z >= -20 && p.z <= 40) {
+  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -20 && p.z <= 40) {
     d.pose = { x: p.x, z: p.z, yaw: p.yaw, pitch: Math.max(-0.56, Math.min(0.56, Number.isFinite(p.pitch) ? p.pitch : 0)) };
   }
   return d;
@@ -60,6 +72,8 @@ export function blueprintLock(s, c) {
   if (!c.plan) return '';
   if (c.plan === 'boss') return s.district.bossWon ? '' : 'Beat Chief Pontiac.EXE';
   if (c.plan === 'boss2') return s.district.boss2Won ? '' : 'Defeat the Spool Serpent';
+  if (c.plan === 'boss3') return s.district.boss3Won ? '' : 'Defeat the Tidewater Kraken';
+  if (c.plan === 'harbor' && !harborOpen(s)) return 'Franchise once to open Harbour Row';
   if (c.plan === 'relics') return s.district.relics.length === RELICS.length ? '' : 'Find all 4 Easter eggs';
   return s.district.patterns.includes(c.plan) ? '' : 'Scan at ' + districtById(c.plan).name;
 }
@@ -72,9 +86,10 @@ export function visit(s, id) {
 
 export function scanBlueprint(s, id) {
   const d = s.district;
-  if (!['market', 'garage'].includes(id) || d.patterns.includes(id)) return null;
+  if (!['market', 'garage', 'harbor'].includes(id) || d.patterns.includes(id)) return null;
+  if (id === 'harbor' && !harborOpen(s)) return { locked: true, title: 'Harbour Row is closed to new shops', detail: 'The harbour only trades with franchise owners. Franchise your shop once to open it.' };
   d.patterns.push(id);
-  return { title: districtById(id).name + ' blueprints', detail: EXPANSION.filter(p => p.plan === id).map(p => p.name).join(' + ') };
+  return { title: districtById(id).name + ' blueprints', detail: [...EXPANSION, ...HARBOR].filter(p => p.plan === id).map(p => p.name).join(' + ') };
 }
 
 export function findRelic(s, id) {
@@ -86,8 +101,9 @@ export function findRelic(s, id) {
   return { title: r.name, detail: `+$${r.cash} · +20 XP` + (d.relics.length === RELICS.length ? ' · Collector figures unlocked' : '') };
 }
 
-export const canDuel = s => s.district.patterns.length === 2;
+export const canDuel = s => ['market', 'garage'].every(id => s.district.patterns.includes(id));
 export const canSerpent = s => s.district.bossWon;
+export const canKraken = s => harborOpen(s);
 
 // ---------- Boss 1: Chief Pontiac.EXE, a relay memory duel ----------
 // Each phase adds a twist: shuffled relays (keys follow the new positions), reversed echo, or both.
@@ -191,26 +207,85 @@ export function serpentTick(song, t) {
   return bites;
 }
 
+// ---------- Boss 3: the Tidewater Kraken, a six-hatch strike fight ----------
+// Tentacles burst from six hatches. Strike each one before it slams the hull; never strike a
+// glowing ink sac (decoy). Three waves, each faster, with more tentacles up at once.
+export const KRAKEN = {
+  normal: { label: 'Standard', hull: 5, per: [10, 14, 18], up: [1500, 1200, 950], gap: [950, 700, 520], decoy: 0.14, need: 0.72 },
+  abyss:  { label: 'Abyss',    hull: 3, per: [12, 16, 22], up: [1150, 900, 700],  gap: [720, 520, 400], decoy: 0.22, need: 0.78 },
+};
+export function makeKraken(diff = 'normal') {
+  const cfg = KRAKEN[diff] || KRAKEN.normal;
+  return { diff: KRAKEN[diff] ? diff : 'normal', wave: 0, waveLeft: cfg.per[0], hull: cfg.hull, maxHull: cfg.hull, hp: 1, hits: 0, slams: 0, inked: 0,
+    holes: Array(6).fill(null), next: 1400, mode: 'play', total: cfg.per.reduce((a, b) => a + b, 0), spawned: 0, pause: 0 };
+}
+const krakenDamage = k => 1 / Math.ceil((k.total - Math.round(k.total * KRAKEN[k.diff].decoy)) * KRAKEN[k.diff].need);
+// Advance to time t (ms since the fight began). Returns a list of events for the UI.
+export function krakenTick(k, t, rnd = Math.random) {
+  const ev = [];
+  if (k.mode !== 'play') return ev;
+  const cfg = KRAKEN[k.diff];
+  k.holes.forEach((h, i) => {
+    if (!h || t < h.until) return;
+    if (h.kind === 'tent') { k.hull--; k.slams++; ev.push({ type: 'slam', hole: i }); }
+    k.holes[i] = null;
+  });
+  if (k.hull <= 0) { k.hull = 0; k.mode = 'lost'; ev.push({ type: 'lost' }); return ev; }
+  if (t >= k.next && k.wave < 3) {
+    if (k.waveLeft <= 0) {
+      if (k.holes.every(h => !h)) { k.wave++; if (k.wave < 3) { k.waveLeft = cfg.per[k.wave]; k.next = t + 1600; ev.push({ type: 'wave', wave: k.wave }); } }
+    } else {
+      const free = k.holes.map((h, i) => (h ? -1 : i)).filter(i => i >= 0);
+      if (free.length) {
+        const i = free[Math.floor(rnd() * free.length)];
+        const decoy = k.spawned > 2 && rnd() < cfg.decoy;
+        k.holes[i] = { kind: decoy ? 'decoy' : 'tent', born: t, until: t + cfg.up[k.wave] * (decoy ? 1.25 : 1) };
+        k.spawned++; k.waveLeft--;
+        ev.push({ type: 'rise', hole: i, decoy });
+      }
+      k.next = t + cfg.gap[k.wave] * (0.75 + rnd() * 0.5);
+    }
+  }
+  if (k.wave >= 3 && k.mode === 'play') { k.mode = k.hp <= 0.0001 ? 'won' : 'lost'; ev.push({ type: k.mode }); }
+  return ev;
+}
+// Strike a hatch. Returns hit | won | ink | whiff.
+export function krakenStrike(k, i, t) {
+  if (k.mode !== 'play' || i < 0 || i > 5) return null;
+  const h = k.holes[i];
+  if (!h) return 'whiff';
+  k.holes[i] = null;
+  if (h.kind === 'decoy') { k.hull--; k.inked++; if (k.hull <= 0) { k.hull = 0; k.mode = 'lost'; return 'lost'; } return 'ink'; }
+  k.hits++;
+  // Fast strikes (in the first third of the rise) hit harder.
+  const quick = t - h.born < (h.until - h.born) / 3;
+  k.hp = Math.max(0, k.hp - krakenDamage(k) * (quick ? 1.3 : 1));
+  if (k.hp <= 0.0001) { k.mode = 'won'; return 'won'; }
+  return quick ? 'crit' : 'hit';
+}
+
 // ---------- Boss rewards ----------
 // Returns { cash, xp, first, label } or null.
 export function awardBoss(s, boss = 'chief', diff = 'normal', lvl = 1) {
   const d = s.district;
   if (boss === 'chief' && !canDuel(s)) return null;
   if (boss === 'serpent' && !canSerpent(s)) return null;
-  const hard = diff === 'overclock' || diff === 'venom';
-  const wonKey = boss === 'chief' ? 'bossWon' : 'boss2Won';
+  if (boss === 'kraken' && !canKraken(s)) return null;
+  const hard = diff === 'overclock' || diff === 'venom' || diff === 'abyss';
+  const B = { chief: { key: 'bossWon', first: [1250, 250], again: 300, hard: [3000, 300] }, serpent: { key: 'boss2Won', first: [4000, 400], again: 600, hard: [5000, 450] },
+    kraken: { key: 'boss3Won', first: [9000, 600], again: 1200, hard: [8000, 600] } }[boss];
   let cash, xp, first = false;
-  if (!hard && !d[wonKey]) { first = true; d[wonKey] = true; cash = boss === 'chief' ? 1250 : 4000; xp = boss === 'chief' ? 250 : 400; }
-  else if (!hard) { cash = (boss === 'chief' ? 300 : 600) + 60 * lvl; xp = 40; }
+  if (!hard && !d[B.key]) { first = true; d[B.key] = true; [cash, xp] = B.first; }
+  else if (!hard) { cash = B.again + 60 * lvl; xp = 40; }
   else {
     d.streak++; d.hardWins++;
-    cash = Math.round(((boss === 'chief' ? 3000 : 5000) + 500 * lvl) * (1 + 0.25 * Math.min(4, d.streak - 1)));
-    xp = boss === 'chief' ? 300 : 450;
+    cash = Math.round((B.hard[0] + 500 * lvl) * (1 + 0.25 * Math.min(4, d.streak - 1)));
+    xp = B.hard[1];
   }
   s.cash += cash; s.xp += xp;
   return { cash, xp, first, hard, streak: d.streak };
 }
-export const bossLost = (s, diff) => { if (diff === 'overclock' || diff === 'venom') s.district.streak = 0; };
+export const bossLost = (s, diff) => { if (diff === 'overclock' || diff === 'venom' || diff === 'abyss') s.district.streak = 0; };
 
 // ---------- District activities ----------
 export const ACTIVITY_COOLDOWN = 150e3;

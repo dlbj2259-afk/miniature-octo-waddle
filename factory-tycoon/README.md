@@ -24,6 +24,13 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Hot orders**: rotating premium requests that pay ×1.3–×2 for a limited time. One offer at a time, two from level 6.
 - **Tune**: lock the moving marker in the green band. Perfect = +20% pay and 40% off the time left; good = +10% and 20% off.
   Back-to-back perfect tunes build a combo (+3% per step, up to +30%); a miss resets it.
+- **Filament types**: most products print in PLA, but signage, lightboxes and buoys need PETG, tags and passes
+  need TPU, and lamps, figures and trophies need silk. Each type is stocked and restocked separately.
+- **Assembly contracts** (from level 4): a customer orders several parts in different filaments with one deadline.
+  Each part prints on its own bay and you're paid when the last one is packed. Deliveries on time raise your star
+  rating, which unlocks bigger assemblies (trophy → museum diorama → auto show display); late ones pay half.
+- **Daily rush** (from level 2): a three-minute sprint, once a day, where two featured products pay ×2 or ×3. The
+  picks are the same for everyone at your level that day, and playing on consecutive days builds a streak bonus.
 - **Critical jobs** (from level 3): some orders are flagged critical. Tuned, they pay +60%; untuned, −40%.
 - **Deliver**: ship instantly from the desk, or carry the box to the shipping belt for +10%.
 - **Build**: Bambu A1 / X1C / X2D printers (each printer you own makes the next one pricier), bay upgrades
@@ -32,29 +39,38 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   the high-flow kit (1.35× speed) and the Foundry annex (+6 bays).
 - **Career**: XP levels, factory ranks, 21 shift objectives with cash rewards, and a 24-badge achievement log.
 - **Events** (from level 3): power cuts (flip the breakers back in order), printer jams (clear the nozzle with the
-  arrow keys) and the city festival (some products pay ×1.5 for four minutes). The filament gauge warns before a stall.
+  arrow keys) and the city festival (some products pay ×1.5 for four minutes). Events only hit a shop that is
+  running. The filament gauge warns before a stall.
 - **District activities**: the Motor Works reaction-time race and the Maker Row pop-up stall, where you price items to
   each customer's mood. Both scale with your best order and have a short cooldown.
 - **Franchise**: once a shop earns $1,000,000, sell it for permanent brand stars (+15% on every payout each) and
   start shop #2 stronger. Districts, blueprints, Easter eggs, objectives and your catalog carry over.
-  Stars also buy **legacy perks**: brand reach, filament recycler, extra hands, express lane, trade school and
+  Each new shop picks a **twist** (storm season, supplier glut, rush town, famous name, night shift or lean start).
+  Your first franchise also opens **Harbour Row** at the east end of Pike Street, with its own products and a
+  third boss. Stars also buy **legacy perks**: brand reach, filament recycler, extra hands, express lane, trade school and
   investor capital.
-- **Away report**: printers, assistants and the clerk keep working while the tab is closed (up to 8 hours), and
-  the game shows what they earned when you come back.
-- **Districts**: the Foundry, Maker Row, Motor Works and the Signal Vault along Pike Street, with neighbours,
+- **Away report**: printers, assistants and the clerk keep working while the tab is closed (up to 8 hours). When
+  you come back, the game shows what they earned and how much time bays spent printing, out of filament, with
+  nothing to print or paused, with a tip for the biggest problem.
+- **Visible automation**: the supply contract adds an overhead spool conveyor, the shipping clerk adds a box line
+  and a robot arm at the belt, level 4–5 bays get pick-and-place arms, and the high-flow kit adds coolant lines.
+- **Districts**: the Foundry, Maker Row, Motor Works, the Signal Vault and Harbour Row along Pike Street, with neighbours,
   passing cars and a day/night cycle (one full day every 8 minutes). A district map lets you fast-travel.
 - **Blueprints**: scan the counters at Maker Row and Motor Works to unlock jersey tags, stadium lightboxes, NFC pit passes and race car kits.
 - **Bosses**: echo Chief Pontiac.EXE's relay patterns against a per-input timer. Later phases scramble or reverse
   the relays, and the boss taunts, shakes the screen and switches the music to a boss track. Beat the Chief to unlock
   reactor core lamps, then build the Serpent rig to fight the **Spool Serpent**, a three-lane rhythm boss.
-  Both have a harder mode (Overclocked / Venom) that pays more for each consecutive win.
+  After a franchise, the **Tidewater Kraken** at Harbour Row bursts tentacles from six hatches: strike them
+  (`1`–`6` or `Q W E` / `A S D`) before they slam the hull, but never hit a glowing ink sac. Every boss has a
+  harder mode (Overclocked / Venom / Abyss) that pays more for each consecutive win.
 - **Easter eggs**: four hidden objects, with clues in the field journal and bearings from the field scanner. Find all four to unlock collector figures.
 - **Graphics**: physically based lighting, soft shadows, bloom, sky with sun, moon and stars, and lit windows at
   night. Quality is automatic (it steps down on slow devices) or can be set in Settings.
 - **Sound**: synthesized effects and a procedural lo-fi soundtrack that shifts to a darker mix at night.
 - **Your shop**: rename it and pick an accent colour in Settings. The guide can be hidden, and there are
   reduce-motion and colour-blind (patterned bands, blue/orange palette) options.
-- Progress auto-saves to localStorage.
+- Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
+  or paste it into another browser or device.
 
 Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn), tap a station or press `E` to use it, `M` map,
 `Q` scan, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,

@@ -29,6 +29,38 @@ function ring(c, x, y, r) {
 function shadow(c, x, y, w) { c.fillStyle = 'rgba(15,25,40,.28)'; c.beginPath(); c.ellipse(x, y, w, w * 0.22, 0, 0, 7); c.fill(); }
 
 const DRAW = {
+  buoy(c, hue) {
+    shadow(c, 64, 108, 40);
+    c.fillStyle = '#2a6f9a'; c.beginPath(); c.ellipse(64, 98, 44, 9, 0, 0, 7); c.fill();
+    slab(c, c => { c.beginPath(); c.moveTo(40, 92); c.lineTo(50, 40); c.lineTo(78, 40); c.lineTo(88, 92); c.closePath(); }, hue, 8);
+    c.fillStyle = '#f4f0e4'; c.fillRect(46, 58, 36, 10); c.fillRect(42, 76, 44, 8);
+    c.fillStyle = '#3a3f4a'; c.fillRect(60, 22, 8, 20);
+    c.shadowColor = '#ffe27a'; c.shadowBlur = 16; c.fillStyle = '#ffe27a'; c.beginPath(); c.arc(64, 22, 9, 0, 7); c.fill(); c.shadowBlur = 0;
+  },
+  shipkit(c, hue) {
+    shadow(c, 64, 106, 48);
+    c.fillStyle = 'rgba(190,235,255,.35)'; c.strokeStyle = '#d7f1ff'; c.lineWidth = 3;
+    c.beginPath(); c.roundRect(18, 44, 82, 46, 22); c.fill(); c.stroke();
+    c.fillStyle = '#8a5a3a'; c.fillRect(98, 56, 14, 22);
+    c.fillStyle = '#7b4b2c'; c.beginPath(); c.moveTo(34, 76); c.lineTo(86, 76); c.lineTo(78, 84); c.lineTo(42, 84); c.closePath(); c.fill();
+    c.fillStyle = '#f4f0e4'; c.beginPath(); c.moveTo(60, 50); c.lineTo(60, 74); c.lineTo(44, 74); c.closePath(); c.fill();
+    c.fillStyle = hue; c.beginPath(); c.moveTo(64, 54); c.lineTo(64, 74); c.lineTo(80, 74); c.closePath(); c.fill();
+  },
+  kraken(c, hue) {
+    shadow(c, 64, 108, 44);
+    slab(c, rr(30, 90, 68, 12, 4), '#3a3f4a', 6);
+    c.strokeStyle = hue; c.lineWidth = 9; c.lineCap = 'round';
+    for (const [x, d] of [[40, -1], [54, -0.5], [74, 0.5], [88, 1]]) { c.beginPath(); c.moveTo(x, 90); c.quadraticCurveTo(x + d * 22, 70, x + d * 8, 58); c.stroke(); }
+    c.fillStyle = hue; c.beginPath(); c.ellipse(64, 46, 24, 28, 0, 0, 7); c.fill();
+    c.fillStyle = shade(hue, 0.6); c.beginPath(); c.ellipse(64, 40, 16, 12, 0, 0, 7); c.fill();
+    c.fillStyle = '#fff'; for (const x of [55, 73]) { c.beginPath(); c.arc(x, 52, 5, 0, 7); c.fill(); }
+    c.fillStyle = '#1b1f26'; for (const x of [56, 74]) { c.beginPath(); c.arc(x, 53, 2.5, 0, 7); c.fill(); }
+  },
+  part(c, hue) {
+    shadow(c, 64, 104, 40);
+    slab(c, c => { c.beginPath(); c.moveTo(64, 26); c.lineTo(100, 46); c.lineTo(100, 84); c.lineTo(64, 104); c.lineTo(28, 84); c.lineTo(28, 46); c.closePath(); }, hue, 8);
+    c.strokeStyle = shade(hue, 0.55); c.lineWidth = 3; c.beginPath(); c.moveTo(28, 46); c.lineTo(64, 66); c.lineTo(100, 46); c.moveTo(64, 66); c.lineTo(64, 104); c.stroke();
+  },
   keys(c, hue) {
     shadow(c, 64, 104, 42);
     c.save(); c.translate(64, 64); c.rotate(-0.25); c.translate(-64, -64);
@@ -243,7 +275,7 @@ export function art(key, hue = '#ff9b54') {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
-  (DRAW[key] || DRAW.keys)(c, hue);
+  (DRAW[key] || (/^(tb|dm|ex)_/.test(key) ? DRAW.part : DRAW.keys))(c, hue);
   const url = cv.toDataURL();
   cache.set(id, url);
   return url;

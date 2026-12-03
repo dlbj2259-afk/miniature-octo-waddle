@@ -1,7 +1,7 @@
 // Game rules and state. Pure functions over a plain save object so the whole
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
-import { EXPANSION, RELICS, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
+import { EXPANSION, HARBOR, RELICS, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
 
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
 
@@ -11,12 +11,55 @@ const ORIGINAL = [
   { key: 'mold',      name: 'Silicone molds',         client: 'Pontiac soap studio',          qty: 2,   pay: 90,   g: 160,  t: 14,  lvl: 1, hue: '#6ee0c8' },
   { key: 'nfc',       name: 'NFC keychains',          client: 'Transportation Museum',        qty: 30,  pay: 180,  g: 210,  t: 22,  lvl: 2, hue: '#b7a1ff' },
   { key: 'city',      name: 'City keychain contract', client: 'City of Pontiac',              qty: 300, pay: 1050, g: 1800, t: 62,  lvl: 3, hue: '#84ddf6' },
-  { key: 'office',    name: 'Corporate signage',      client: 'Oakland County offices',       qty: 10,  pay: 1500, g: 2300, t: 78,  lvl: 5, hue: '#ed93c9' },
+  { key: 'office',    name: 'Corporate signage',      client: 'Oakland County offices',       qty: 10,  pay: 1650, g: 2300, t: 78,  lvl: 5, hue: '#ed93c9', fil: 'petg' },
   { key: 'wholesale', name: 'Regional wholesale',     client: 'Southeast Michigan retailers', qty: 500, pay: 2800, g: 4200, t: 105, lvl: 8, hue: '#a1cdff' },
 ];
 
-export const CONTRACTS = [...ORIGINAL, ...EXPANSION];
-export const designLock = (s, c) => blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : '');
+export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR];
+export const designLock = (s, c) => (c.part ? '' : blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
+
+// ---------- filament types ----------
+// PLA is the everyday stock (kept in s.material); the others live in s.fil.
+export const FILAMENTS = {
+  pla:  { name: 'PLA',  color: '#ff9b54', desc: 'Everyday plastic for most jobs' },
+  petg: { name: 'PETG', color: '#5be0c6', desc: 'Tough and weatherproof: signage, lightboxes, buoys' },
+  tpu:  { name: 'TPU',  color: '#bc9cfc', desc: 'Flexible: tags, passes and soft parts' },
+  silk: { name: 'Silk', color: '#ffd166', desc: 'Shiny show finish for lamps, figures and trophies' },
+};
+export const FIL_KEYS = Object.keys(FILAMENTS);
+export const filOf = c => (c && FILAMENTS[c.fil] ? c.fil : 'pla');
+export const stock = (s, f) => (f === 'pla' ? s.material : (s.fil && s.fil[f]) || 0);
+export function addStock(s, f, g) {
+  if (f === 'pla') s.material = Math.max(0, s.material + g);
+  else s.fil = { ...(s.fil || {}), [f]: Math.max(0, stock(s, f) + g) };
+}
+
+// ---------- assembly contracts: several parts, one deadline ----------
+// Parts are printed like any job but pay nothing alone; the customer pays when every part has shipped.
+const part = (key, name, g, t, fil, hue) => ({ key, name, client: 'Assembly part', qty: 1, pay: 0, g, t, lvl: 1, hue, fil, part: true });
+export const PARTS = [
+  part('tb_base', 'Trophy base', 500, 24, 'pla', '#ffbb72'), part('tb_cup', 'Trophy cup', 700, 32, 'silk', '#ffd166'), part('tb_plate', 'Name plate', 250, 16, 'petg', '#5be0c6'),
+  part('dm_base', 'Diorama base', 900, 30, 'pla', '#c98d53'), part('dm_loco', 'Locomotive', 600, 28, 'pla', '#e04f5f'), part('dm_figs', 'Tiny figures', 300, 20, 'tpu', '#bc9cfc'), part('dm_dome', 'Display dome', 800, 34, 'petg', '#84ddf6'),
+  part('ex_stand', 'Turntable stand', 1500, 45, 'petg', '#5be0c6'), part('ex_body', 'Show car body', 1400, 50, 'silk', '#ff6b7a'), part('ex_wheels', 'Wheels and tyres', 600, 26, 'tpu', '#2b333a'),
+  part('ex_sign', 'Brand sign', 700, 30, 'pla', '#ff9b54'), part('ex_lights', 'Light bar', 500, 24, 'silk', '#ffd166'),
+];
+export const ASSEMBLIES = {
+  trophy:  { name: 'Championship trophy', icon: '🏆', client: 'Pontiac High athletics', rep: 0, lvl: 4, pay: 1600, limit: 100, parts: ['tb_base', 'tb_cup', 'tb_plate'] },
+  diorama: { name: 'Museum diorama',      icon: '🚂', client: 'Transportation Museum',  rep: 2, lvl: 5, pay: 3000, limit: 130, parts: ['dm_base', 'dm_loco', 'dm_figs', 'dm_dome'] },
+  expo:    { name: 'Auto show display',   icon: '🚗', client: 'Detroit auto show',      rep: 4, lvl: 6, pay: 5500, limit: 170, parts: ['ex_stand', 'ex_body', 'ex_wheels', 'ex_sign', 'ex_lights'] },
+};
+export const ASM_MIN_LEVEL = 4, MAX_GROUPS = 2;
+
+// ---------- shop twists: each franchise picks one rule change ----------
+export const TWISTS = {
+  storm:    { name: 'Storm season',  icon: '⛈️', desc: 'Shop events come twice as often, but every payout is +20%.', pay: 1.2, events: 0.5 },
+  glut:     { name: 'Supplier glut', icon: '🧵', desc: 'Filament costs half as much; printers cost 25% more.', fil: 0.5, printers: 1.25 },
+  rushtown: { name: 'Rush town',     icon: '🔥', desc: 'Hot orders turn up twice as fast and pay an extra ×0.25.', hot: 0.5, hotBonus: 0.25 },
+  famous:   { name: 'Famous name',   icon: '⭐', desc: 'Start with a 3★ rating. Assembly deadlines are 25% shorter but pay 20% more.', rep: 3, asmTime: 0.75, asmPay: 1.2 },
+  night:    { name: 'Night shift',   icon: '🌙', desc: 'Printers run 15% faster, but power cuts are much more likely.', speed: 1.15, power: 0.6 },
+  lean:     { name: 'Lean start',    icon: '🪙', desc: 'Start with a fifth of the cash, but every payout is +15%.', cash: 0.2, pay: 1.15 },
+};
+export const twist = s => TWISTS[s.twist] || {};
 
 export const PRINTERS = {
   a1: { name: 'Bambu A1',  cost: 900,  speed: 1,   color: '#ff9855', summary: 'Open-frame workhorse' },
@@ -25,15 +68,23 @@ export const PRINTERS = {
 };
 
 export const SUPPLIES = {
-  spool: { name: 'Filament spool', cost: 40,  summary: '+1,000 g of filament', grams: 1000 },
-  bulk:  { name: 'Bulk filament',  cost: 180, summary: '+5,000 g of filament', grams: 5000 },
+  spool:    { name: 'PLA spool',      cost: 40,  summary: '+1,000 g of PLA', grams: 1000, fil: 'pla' },
+  bulk:     { name: 'PLA bulk box',   cost: 180, summary: '+5,000 g of PLA', grams: 5000, fil: 'pla' },
+  petg:     { name: 'PETG spool',     cost: 70,  summary: '+1,000 g of PETG', grams: 1000, fil: 'petg' },
+  petgBulk: { name: 'PETG bulk box',  cost: 320, summary: '+5,000 g of PETG', grams: 5000, fil: 'petg' },
+  tpu:      { name: 'TPU spool',      cost: 90,  summary: '+1,000 g of TPU', grams: 1000, fil: 'tpu' },
+  tpuBulk:  { name: 'TPU bulk box',   cost: 400, summary: '+5,000 g of TPU', grams: 5000, fil: 'tpu' },
+  silk:     { name: 'Silk spool',     cost: 120, summary: '+1,000 g of silk', grams: 1000, fil: 'silk' },
+  silkBulk: { name: 'Silk bulk box',  cost: 540, summary: '+5,000 g of silk', grams: 5000, fil: 'silk' },
 };
+export const bulkKey = f => (f === 'pla' ? 'bulk' : f + 'Bulk');
+export const spoolKey = f => (f === 'pla' ? 'spool' : f);
 
 export const UPGRADES = {
   staff:  { name: 'Production assistant', cost: 1500,  summary: 'Keeps 4 bays busy: starts queued jobs and re-runs each bay’s last product. Up to 3, each pricier than the last.' },
   boost:  { name: 'High-flow kit',        cost: 40000, summary: 'New runs print 1.35× faster on every machine.' },
   clerk:  { name: 'Shipping clerk',       cost: 4000,  summary: 'Ships finished boxes from the desk 4 s after they’re ready — even while you’re away.' },
-  supply: { name: 'Supply contract',      cost: 2500,  summary: 'Auto-orders bulk filament ($180) whenever stock drops below 1,500 g.' },
+  supply: { name: 'Supply contract',      cost: 2500,  summary: 'Auto-orders a bulk box of any filament type you use whenever it drops below 1,500 g.' },
   expand: { name: 'Foundry annex',        cost: 60000, summary: 'Opens six more printer bays on the floor.' },
 };
 export const MAX_LVL = 5;
@@ -46,8 +97,9 @@ export const PRINTER_GROWTH = 1.55;
 export const STAFF_GROWTH = 2.5;
 export const upgradeCost = m => r10(PRINTERS[m.type].cost * 0.75 * Math.pow(2.6, (m.lvl || 1) - 1));
 export function costOf(s, key) {
-  if (PRINTERS[key]) return r10(PRINTERS[key].cost * Math.pow(PRINTER_GROWTH, Math.max(0, s.machines.length - 1)));
+  if (PRINTERS[key]) return r10(PRINTERS[key].cost * Math.pow(PRINTER_GROWTH, Math.max(0, s.machines.length - 1)) * (twist(s).printers || 1));
   if (key === 'staff') return r10(UPGRADES.staff.cost * Math.pow(STAFF_GROWTH, s.staff || 0));
+  if (SUPPLIES[key]) return Math.round(SUPPLIES[key].cost * (twist(s).fil || 1));
   return (SUPPLIES[key] || UPGRADES[key])?.cost ?? Infinity;
 }
 // XP rewards time on the machine, not the size of the cheque, so big contracts don't snowball levels.
@@ -78,7 +130,7 @@ export function buyPerk(s, id) {
   log(s, `${PERKS[id].name} upgraded to level ${s.perks[id]}.`);
   return true;
 }
-export const payMult = s => starMult(s) * (1 + 0.05 * perk(s, 'brand'));
+export const payMult = s => starMult(s) * (1 + 0.05 * perk(s, 'brand')) * (twist(s).pay || 1);
 export const gramsFor = (s, c) => Math.round(c.g * (1 - 0.08 * perk(s, 'recycler')));
 export const clerkDelay = s => CLERK_DELAY - 1000 * perk(s, 'express');
 export const xpMult = s => 1 + 0.1 * perk(s, 'school');
@@ -111,6 +163,10 @@ export const MISSIONS = [
   { id: 'crit', name: 'Under pressure', desc: 'Ship 3 critical jobs that you tuned.', goal: 3, read: s => s.critShipped || 0, prize: 900 },
   { id: 'street', name: 'Street life', desc: 'Run the Motor Works race and the Maker Row pop-up stall.', goal: 2, read: s => (s.district.runs.race > 0) + (s.district.runs.stall > 0), prize: 600 },
   { id: 'aftermarket', name: 'District manufacturer', desc: 'Ship every new district product at least once.', goal: EXPANSION.length, read: s => EXPANSION.filter(c => s.collection[c.key] > 0).length, prize: 1800 },
+  { id: 'assembly', name: 'Some assembly required', desc: 'Deliver 3 assembly contracts on time.', goal: 3, read: s => s.asmOnTime || 0, prize: 2500 },
+  { id: 'rated', name: 'Five-star shop', desc: 'Reach a 5★ customer rating.', goal: 5, read: s => Math.floor(s.rep || 0), prize: 6000 },
+  { id: 'harbor', name: 'Harbour Row', desc: 'Scan the Harbour Row blueprints (needs one franchise).', goal: 1, read: s => Number(s.district.patterns.includes('harbor')), prize: 5000 },
+  { id: 'kraken', name: 'Sea legs', desc: 'Defeat the Tidewater Kraken at Harbour Row.', goal: 1, read: s => Number(s.district.boss3Won), prize: 8000 },
 ];
 
 export const MAX_ORDERS = 12;
@@ -130,7 +186,7 @@ export const rank = s => {
 };
 export const money = n => '$' + Math.round(n).toLocaleString('en-US');
 export const grams = n => Math.round(n).toLocaleString('en-US') + ' g';
-export const contract = key => CONTRACTS.find(c => c.key === key);
+export const contract = key => CONTRACTS.find(c => c.key === key) || PARTS.find(c => c.key === key);
 export const product = o => contract(o.key);
 
 export function fresh() {
@@ -145,8 +201,12 @@ export function fresh() {
     perks: {}, ach: {}, combo: 0, bestCombo: 0, critShipped: 0, jamsFixed: 0, festShipped: 0, fastBreaker: 0,
     festival: null, power: 0, lastTick: 0, eventNext: 0,
     style: { accent: '#ffad5a', name: 'WoogzMadeit' }, guideOn: true, reduceMotion: false, cbMode: false,
+    fil: { petg: 0, tpu: 0, silk: 0 }, supplyOff: {},
+    rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
+    twist: null, daily: freshDaily(),
   };
 }
+export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
 
 export function load(storage, now = Date.now()) {
   let raw = null;
@@ -172,9 +232,19 @@ export function load(storage, now = Date.now()) {
   s.style = { accent: /^#[0-9a-f]{6}$/i.test(raw.style?.accent) ? raw.style.accent : '#ffad5a', name: String(raw.style?.name || 'WoogzMadeit').slice(0, 24) || 'WoogzMadeit' };
   s.machines.forEach((m, i) => { m.jam = Number.isFinite(raw.machines[i]?.jam) ? raw.machines[i].jam : 0; });
   if (s.festival && !(s.festival.until > 0 && contract(s.festival.key))) s.festival = null;
+  s.fil = Object.fromEntries(FIL_KEYS.filter(f => f !== 'pla').map(f => [f, Math.max(0, Number(raw.fil?.[f]) || 0)]));
+  s.supplyOff = Object.fromEntries(FIL_KEYS.filter(f => raw.supplyOff?.[f] === true).map(f => [f, true]));
+  s.rep = Math.min(5, Math.max(0, Number(raw.rep) || 0));
+  s.twist = TWISTS[raw.twist] ? raw.twist : null;
+  s.groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(g => ASSEMBLIES[g?.kind] && Number.isFinite(g.due)).slice(0, MAX_GROUPS);
+  s.asmOffers = (Array.isArray(raw.asmOffers) ? raw.asmOffers : []).filter(o => ASSEMBLIES[o?.kind]).slice(0, 2);
+  const dr = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
+  s.daily = { ...freshDaily(), ...Object.fromEntries(['key', 'lastKey'].map(k => [k, typeof dr[k] === 'string' ? dr[k] : ''])),
+    ...Object.fromEntries(['best', 'top', 'streak', 'runs'].map(k => [k, Number.isFinite(dr[k]) ? dr[k] : 0])),
+    run: dr.run && Number.isFinite(dr.run.until) && Array.isArray(dr.run.feat) ? dr.run : null };
   if (!Number.isFinite(raw.runRevenue)) s.runRevenue = s.revenue || 0;
   s.hot = Array.isArray(raw.hot) ? raw.hot.filter(h => contract(h?.key) && Number.isFinite(h.until)) : [];
-  s.orders = raw.orders.filter(o => contract(o?.key)).slice(0, MAX_ORDERS);
+  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp))).slice(0, MAX_ORDERS);
   s.claimed = (raw.claimed || []).filter(id => MISSIONS.some(m => m.id === id));
   if (s.carrying !== null && !s.orders.some(o => o.id === s.carrying && o.status === 'Ready')) s.carrying = null;
   // Any job whose order vanished is dropped; finished jobs resolve in the first tick.
@@ -182,18 +252,27 @@ export function load(storage, now = Date.now()) {
   // Run the factory forward through the time the tab was closed (capped at 8 hours).
   const from = Number.isFinite(raw.lastSeen) && raw.lastSeen > 0 ? Math.max(raw.lastSeen, now - 8 * 3600e3) : now;
   const before = { cash: s.cash, completed: s.completed, material: s.material, xp: s.xp };
-  simulate(s, from, now);
+  const idle = { fil: 0, none: 0, paused: 0, ship: 0 };
+  simulate(s, from, now, idle);
   const away = now - from;
-  s.offline = away > 60e3 && (s.completed > before.completed || s.orders.some(o => o.status === 'Ready'))
-    ? { away, earned: s.cash - before.cash, shipped: s.completed - before.completed, used: Math.max(0, before.material - s.material), xp: s.xp - before.xp, waiting: s.orders.filter(o => o.status === 'Ready').length }
+  // Report every real absence, and say why printers sat idle (not just what they earned).
+  s.offline = away > 60e3
+    ? { away, earned: s.cash - before.cash, shipped: s.completed - before.completed, used: Math.max(0, before.material - s.material), xp: s.xp - before.xp,
+        waiting: s.orders.filter(o => o.status === 'Ready').length, idle, bays: s.machines.length, needFil: neededFilament(s) }
     : null;
   refreshHot(s, now);
   return s;
 }
 
 // Step through every job completion and clerk hand-off between two times.
-export function simulate(s, from, to) {
+// When `idle` is given, it collects bay-milliseconds of idle time by reason.
+export function simulate(s, from, to, idle = null) {
   let t = from;
+  const acc = (a, b) => {
+    if (!idle || !(b > a)) return;
+    const r = idleReasons(s, a);
+    for (const k in r) idle[k] += r[k] * (b - a);
+  };
   for (let i = 0; i < 6000; i++) {
     tick(s, t);
     let next = Infinity;
@@ -201,10 +280,31 @@ export function simulate(s, from, to) {
     if (s.clerk) for (const o of s.orders) if (o.status === 'Ready' && o.readyAt) next = Math.min(next, o.readyAt + clerkDelay(s));
     if (s.power > t) next = Math.min(next, s.power);
     for (const m of s.machines) if (m.jam > t) next = Math.min(next, m.jam);
-    if (!(next <= to) || next <= t) { if (next <= t) { t += 1; continue; } break; }
+    for (const g of s.groups || []) if (g.due + asmGrace(g) > t) next = Math.min(next, g.due + asmGrace(g));
+    if (!(next <= to) || next <= t) { if (next <= t) { t += 1; continue; } acc(t, to); break; }
+    acc(t, next);
     t = next;
   }
   tick(s, to);
+}
+// Why each bay is not printing right now: out of filament, nothing to print, or paused by an event.
+export function idleReasons(s, now = Date.now()) {
+  const r = { fil: 0, none: 0, paused: 0, ship: 0 };
+  s.machines.forEach((m, b) => {
+    if (m.job) { if (s.power > now || m.jam > now) r.paused++; return; }
+    if (s.orders.some(o => o.bay === b && o.status === 'Ready')) { r.ship++; return; }
+    const q = s.orders.find(o => o.status === 'Queued');
+    const want = q ? product(q) : b < (s.staff || 0) * 4 && m.last ? contract(m.last) : null;
+    if (want && !canAfford(s, want)) r.fil++; else r.none++;
+  });
+  return r;
+}
+// The filament type that is holding production up, if any.
+export function neededFilament(s) {
+  const q = s.orders.find(o => o.status === 'Queued' && !canAfford(s, product(o)));
+  if (q) return filOf(product(q));
+  const m = s.machines.find((m, b) => !m.job && b < (s.staff || 0) * 4 && m.last && contract(m.last) && !canAfford(s, contract(m.last)));
+  return m ? filOf(contract(m.last)) : null;
 }
 
 // ---------- hot orders: rotating premium requests ----------
@@ -213,14 +313,15 @@ export const hotSlots = s => (level(s) >= 6 ? 2 : 1);
 export function refreshHot(s, now = Date.now(), rnd = Math.random) {
   const before = s.hot.length;
   s.hot = s.hot.filter(h => h.until > now && !designLock(s, contract(h.key)));
-  if (s.hot.length < before && !(s.hotNext > now)) s.hotNext = now + (25 + rnd() * 35) * 1000;
+  const gap = twist(s).hot || 1;
+  if (s.hot.length < before && !(s.hotNext > now)) s.hotNext = now + (25 + rnd() * 35) * 1000 * gap;
   if (s.hot.length >= hotSlots(s) || s.hotNext > now) return 0;
   const pool = CONTRACTS.filter(c => !designLock(s, c) && !s.hot.some(h => h.key === c.key));
   if (!pool.length) return 0;
   const c = pool[Math.floor(rnd() * pool.length)];
-  const mult = [1.3, 1.5, 1.5, 1.75, 2][Math.floor(rnd() * 5)];
+  const mult = [1.3, 1.5, 1.5, 1.75, 2][Math.floor(rnd() * 5)] + (twist(s).hotBonus || 0);
   s.hot.push({ key: c.key, mult, until: now + (60 + rnd() * 60) * 1000, client: HOT_CLIENTS[Math.floor(rnd() * HOT_CLIENTS.length)] });
-  s.hotNext = now + (25 + rnd() * 35) * 1000;
+  s.hotNext = now + (25 + rnd() * 35) * 1000 * gap;
   return 1;
 }
 const HOT_CLIENTS = ['Rush order from Detroit', 'Pop-up shop in Royal Oak', 'Festival vendor', 'Local news feature', 'Wedding favors', 'School spirit week', 'Car club meetup', 'Gift shop restock'];
@@ -239,9 +340,9 @@ export function save(storage, s) {
 export function log(s, line) { s.log.unshift(line); s.log.length = Math.min(s.log.length, 20); }
 
 export const idleBay = s => s.machines.findIndex(m => !m.job);
-export const canAfford = (s, c) => s.material >= gramsFor(s, c);
+export const canAfford = (s, c) => stock(s, filOf(c)) >= gramsFor(s, c);
 export const CLERK_DELAY = 4000;
-export const jobDuration = (s, c, m) => Math.ceil((c.t * 1000) / PRINTERS[m.type].speed / lvlSpeed(m.lvl) / s.boost);
+export const jobDuration = (s, c, m) => Math.ceil((c.t * 1000) / PRINTERS[m.type].speed / lvlSpeed(m.lvl) / s.boost / (twist(s).speed || 1));
 
 export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
   const o = s.orders.find(x => x.id === id);
@@ -249,8 +350,8 @@ export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
   if (!o || !m || m.job || o.status !== 'Queued') return false;
   const c = product(o);
   if (!canAfford(s, c)) return false;
-  const dur = jobDuration(s, c, m);
-  s.material -= gramsFor(s, c);
+  const dur = Math.ceil(jobDuration(s, c, m) / (dailyOn(s, now) && s.daily.run.mod === 'speed' ? 1.25 : 1));
+  addStock(s, filOf(c), -gramsFor(s, c));
   o.status = 'Printing';
   o.bay = bay;
   m.job = { id, startAt: now, endAt: now + dur };
@@ -272,7 +373,7 @@ export function accept(s, key, rush = false, now = Date.now(), bay = -1, mult = 
 }
 
 export function cancel(s, id) {
-  const i = s.orders.findIndex(o => o.id === id && o.status === 'Queued');
+  const i = s.orders.findIndex(o => o.id === id && o.status === 'Queued' && !o.grp);
   if (i < 0) return false;
   s.orders.splice(i, 1);
   return true;
@@ -306,16 +407,24 @@ export function tick(s, now = Date.now()) {
       }
     }
   }
-  // Supply contract
+  // Supply contract: keeps every filament type you are using above 1,500 g (PLA always).
   let bought = 0;
-  while (s.supply && s.material < 1500 && s.cash >= SUPPLIES.bulk.cost && bought < 4) {
-    s.cash -= SUPPLIES.bulk.cost; s.material += SUPPLIES.bulk.grams; bought++;
+  if (s.supply) {
+    const used = filamentsInUse(s);
+    for (const f of FIL_KEYS) {
+      if (s.supplyOff?.[f] || (f !== 'pla' && !used.has(f))) continue;
+      const k = bulkKey(f), cost = costOf(s, k);
+      let n = 0;
+      while (stock(s, f) < 1500 && s.cash >= cost && n < 4) { s.cash -= cost; addStock(s, f, SUPPLIES[k].grams); n++; }
+      if (n) { bought += n; log(s, `Supply contract delivered ${n * 5} kg of ${FILAMENTS[f].name}.`); }
+    }
   }
-  if (bought) log(s, `Supply contract delivered ${bought * 5} kg of filament.`);
+  // Assembly deadlines: very late assemblies are cancelled.
+  const expired = expireGroups(s, now);
   // Safety net: never leave a shop with no filament, no money and nothing in the pipeline.
-  const minG = Math.min(...CONTRACTS.map(c => gramsFor(s, c)));
+  const minG = Math.min(...CONTRACTS.filter(c => filOf(c) === 'pla').map(c => gramsFor(s, c)));
   let rescued = false;
-  if (s.material < minG && s.cash < SUPPLIES.spool.cost && !s.machines.some(m => m.job) && !s.orders.some(o => o.status === 'Ready') && s.carrying === null) {
+  if (s.material < minG && s.cash < costOf(s, 'spool') && !s.machines.some(m => m.job) && !s.orders.some(o => o.status === 'Ready') && s.carrying === null) {
     s.material += SUPPLIES.spool.grams; rescued = true;
     log(s, 'Your filament supplier fronted you a free spool.');
   }
@@ -329,14 +438,14 @@ export function tick(s, now = Date.now()) {
     if (q) { if (startJob(s, q.id, now, b)) started++; continue; }
     if (m.last && s.orders.length < MAX_ORDERS && !s.orders.some(o => o.bay === b && o.status === 'Ready')) {
       const c = contract(m.last);
-      if (c && !designLock(s, c) && canAfford(s, c)) {
+      if (c && !c.part && !designLock(s, c) && canAfford(s, c)) {
         const o = accept(s, c.key, false, now, b);
         if (o?.status === 'Printing') started++;
         else if (o) cancel(s, o.id);
       }
     }
   }
-  return { ready, started, shipped, bought, rescued };
+  return { ready, started, shipped, bought, rescued, expired };
 }
 
 export const progress = (job, now = Date.now()) =>
@@ -378,9 +487,11 @@ export function tune(s, id, value, now = Date.now()) {
 export function payout(s, o, now = Date.now(), byHand = false) {
   const c = product(o);
   const fest = festivalOn(s, o.key, now);
-  const base = Math.round(c.pay * (o.mult || 1) * (fest ? FESTIVAL_MULT : 1));
+  const run = dailyOn(s, now) ? s.daily.run : null;
+  const daily = run && run.feat.includes(o.key) ? (run.mod === 'triple' ? 3 : 2) : 1;
+  const base = Math.round(c.pay * (o.mult || 1) * (fest ? FESTIVAL_MULT : 1) * daily);
   const tuned = o.tune === 'perfect' || o.tune === 'good';
-  const tuneBonus = Math.round(base * (o.tune === 'perfect' ? 0.2 : o.tune === 'good' ? 0.1 : 0));
+  const tuneBonus = Math.round(base * (o.tune === 'perfect' ? 0.2 : o.tune === 'good' ? 0.1 : 0) * (run && run.mod === 'tune' ? 2 : 1));
   const comboBonus = tuned ? Math.round(base * Math.min(COMBO_MAX, COMBO_STEP * (o.combo || 0))) : 0;
   // Critical jobs pay +60% when tuned and lose 40% when they aren't.
   const critBonus = o.crit ? Math.round(base * (tuned ? 0.6 : -0.4)) : 0;
@@ -388,7 +499,7 @@ export function payout(s, o, now = Date.now(), byHand = false) {
   const handBonus = byHand ? Math.round(base * HAND_BONUS) : 0;
   const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus;
   const starBonus = Math.round(sub * (payMult(s) - 1));
-  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, starBonus, fest, hot: (o.mult || 1) > 1, total: sub + starBonus };
+  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1, total: sub + starBonus };
 }
 
 export function pickUp(s, id) {
@@ -403,6 +514,7 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   if (i < 0) return null;
   const o = s.orders[i];
   const c = product(o);
+  if (o.grp) return shipPart(s, i, now);
   const pay = payout(s, o, now, byHand && s.carrying === id);
   if (s.carrying === id) s.carrying = null;
   const xp = Math.round((xpOf(c) + (pay.rushBonus ? 10 : 0)) * xpMult(s));
@@ -417,6 +529,7 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   if (pay.rushBonus) s.rushes++;
   if (o.crit && pay.critBonus > 0) s.critShipped = (s.critShipped || 0) + 1;
   if (pay.fest) s.festShipped = (s.festShipped || 0) + 1;
+  if (dailyOn(s, now)) s.daily.run.score += pay.total;
   s.orders.splice(i, 1);
   log(s, `${c.name} shipped · ${money(pay.total)} · +${xp} XP`);
   return { ...pay, xp, order: o, levelUp: level(s) > before ? level(s) : 0 };
@@ -438,7 +551,7 @@ export function buy(s, key) {
   const item = PRINTERS[key] || SUPPLIES[key] || UPGRADES[key], cost = costOf(s, key);
   s.cash -= cost;
   if (PRINTERS[key]) s.machines.push({ type: key, job: null, lvl: 1, last: null });
-  else if (SUPPLIES[key]) s.material += item.grams;
+  else if (SUPPLIES[key]) addStock(s, item.fil || 'pla', item.grams);
   else if (key === 'staff') s.staff++;
   else if (key === 'boost') s.boost = BOOST;
   else if (key === 'expand') s.expanded = 1;
@@ -476,23 +589,168 @@ export function upgradeMachine(s, i) {
 }
 
 // Franchise: trade this shop's progress for permanent brand stars (+15% payouts each).
-export function franchise(s) {
+export function franchise(s, pick = null) {
   const gained = starsAvailable(s);
   if ((s.runRevenue || 0) < FRANCHISE_MIN || gained < 1) return 0;
   const keep = {
     district: s.district, collection: s.collection, claimed: s.claimed, revenue: s.revenue, completed: s.completed,
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
-    style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode,
+    style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
+    asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
   const f = fresh();
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, f, keep);
-  s.cash = 500 + 500 * s.stars + 5000 * perk(s, 'investor');
+  s.twist = TWISTS[pick] ? pick : null;
+  const tw = twist(s);
+  s.cash = Math.round((500 + 500 * s.stars + 5000 * perk(s, 'investor')) * (tw.cash || 1));
+  s.rep = tw.rep || 0;
   s.runRevenue = 0;
-  log(s, `Opened franchise #${s.franchises + 1} with ${s.stars} brand stars.`);
+  log(s, `Opened franchise #${s.franchises + 1} with ${s.stars} brand stars${tw.name ? ' · ' + tw.name : ''}.`);
   return gained;
+}
+
+// Two or three twists to choose from when franchising.
+export function twistChoices(rnd = Math.random, n = 3) {
+  const keys = Object.keys(TWISTS);
+  for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
+  return keys.slice(0, n);
+}
+
+// ---------- assemblies ----------
+const asmGrace = g => g.limit * 1000;   // after the deadline, the customer waits one more full window
+// Pay grows a little with rating (+6% per star) and level (+4% per level above 4, up to +25%).
+export const asmPay = (s, kind) => r10(ASSEMBLIES[kind].pay * (1 + 0.06 * Math.floor(s.rep || 0)) * (1 + Math.min(0.25, 0.04 * Math.max(0, level(s) - ASM_MIN_LEVEL))) * (twist(s).asmPay || 1));
+export const asmLimit = (s, kind) => Math.round(ASSEMBLIES[kind].limit * (twist(s).asmTime || 1));
+export const asmKinds = s => Object.keys(ASSEMBLIES).filter(k => level(s) >= ASSEMBLIES[k].lvl && Math.floor(s.rep || 0) >= ASSEMBLIES[k].rep);
+export function refreshAssembly(s, now = Date.now(), rnd = Math.random) {
+  if (level(s) < ASM_MIN_LEVEL) return 0;
+  const kinds = asmKinds(s);
+  // Offers above the current rating (it dropped) are withdrawn.
+  s.asmOffers = s.asmOffers.filter(o => kinds.includes(o.kind));
+  let added = 0;
+  while (s.asmOffers.length < 2 && !(s.asmNext > now)) {
+    // Prefer the best kind the rating allows; sometimes offer an easier one.
+    const kind = kinds[Math.max(0, kinds.length - 1 - (rnd() < 0.35 ? 1 : 0))];
+    s.asmOffers.push({ kind, id: s.nextId++ });
+    added++;
+    if (s.asmOffers.length === 1) continue;
+    break;
+  }
+  return added;
+}
+export function asmBlocker(s, i) {
+  const off = s.asmOffers[i];
+  if (!off) return 'Gone';
+  if (s.groups.length >= MAX_GROUPS) return 'Two assemblies already running';
+  if (s.orders.length + ASSEMBLIES[off.kind].parts.length > MAX_ORDERS) return 'Order board too full';
+  return '';
+}
+export function acceptAssembly(s, i, now = Date.now(), rnd = Math.random) {
+  if (asmBlocker(s, i)) return null;
+  const off = s.asmOffers.splice(i, 1)[0], A = ASSEMBLIES[off.kind], limit = asmLimit(s, off.kind);
+  const g = { gid: s.nextId++, kind: off.kind, pay: asmPay(s, off.kind), limit, due: now + limit * 1000, parts: A.parts.length, done: 0, tunes: 0 };
+  s.groups.push(g);
+  for (const key of A.parts) { const o = accept(s, key, false, now); if (o) o.grp = g.gid; }
+  s.asmNext = now + (20 + rnd() * 20) * 1000;
+  log(s, `Accepted ${A.name.toLowerCase()} · due in ${limit} s.`);
+  return g;
+}
+function shipPart(s, i, now) {
+  const o = s.orders[i], c = product(o), g = s.groups.find(g => g.gid === o.grp);
+  if (s.carrying === o.id) s.carrying = null;
+  s.orders.splice(i, 1);
+  const before = level(s);
+  const xp = Math.round(xpOf(c) * xpMult(s));
+  s.xp += xp;
+  if (o.tune === 'perfect') s.tunes++;
+  if (!g) return { total: 0, xp, order: o, part: true, levelUp: level(s) > before ? level(s) : 0 };
+  g.done++;
+  g.tunes += o.tune === 'perfect' ? 1 : o.tune === 'good' ? 0.5 : 0;
+  if (g.done < g.parts) { log(s, `${c.name} packed · ${g.done}/${g.parts} for the ${ASSEMBLIES[g.kind].name.toLowerCase()}`); return { total: 0, xp, order: o, part: true, group: g, levelUp: level(s) > before ? level(s) : 0 }; }
+  // Every part is in: the customer pays, and the rating moves.
+  const onTime = now <= g.due;
+  const base = Math.round(g.pay * (onTime ? 1 : 0.5));
+  const tuneBonus = Math.round(base * 0.05 * g.tunes);
+  const sub = base + tuneBonus;
+  const starBonus = Math.round(sub * (payMult(s) - 1));
+  const total = sub + starBonus;
+  s.rep = Math.min(5, Math.max(0, (s.rep || 0) + (onTime ? 0.5 : -1)));
+  if (onTime) s.asmOnTime = (s.asmOnTime || 0) + 1; else s.asmLate = (s.asmLate || 0) + 1;
+  s.cash += total; s.revenue += total; s.runRevenue = (s.runRevenue || 0) + total;
+  s.completed++;
+  if (dailyOn(s, now)) s.daily.run.score += total;
+  s.groups = s.groups.filter(x => x !== g);
+  log(s, `${ASSEMBLIES[g.kind].name} delivered ${onTime ? 'on time' : 'late'} · ${money(total)}`);
+  return { base, tuneBonus, starBonus, total, xp, order: o, group: g, groupDone: true, onTime, rep: s.rep, levelUp: level(s) > before ? level(s) : 0 };
+}
+// Assemblies more than a full window late are cancelled: their parts are scrapped and the rating drops.
+export function expireGroups(s, now = Date.now()) {
+  const gone = s.groups.filter(g => now > g.due + asmGrace(g));
+  for (const g of gone) {
+    for (const m of s.machines) if (m.job && s.orders.some(o => o.id === m.job.id && o.grp === g.gid)) m.job = null;
+    if (s.orders.some(o => o.id === s.carrying && o.grp === g.gid)) s.carrying = null;
+    s.orders = s.orders.filter(o => o.grp !== g.gid);
+    s.rep = Math.max(0, (s.rep || 0) - 1.5);
+    s.asmLate = (s.asmLate || 0) + 1;
+    log(s, `The ${ASSEMBLIES[g.kind].name.toLowerCase()} customer gave up. Rating dropped.`);
+  }
+  s.groups = s.groups.filter(g => !gone.includes(g));
+  return gone;
+}
+// Filament types the shop is actively using (queued/printing orders, bay re-runs, assemblies).
+export function filamentsInUse(s) {
+  const out = new Set(['pla']);
+  for (const o of s.orders) if (o.status !== 'Ready') out.add(filOf(product(o)));
+  s.machines.forEach((m, b) => { if (b < (s.staff || 0) * 4 && m.last && contract(m.last)) out.add(filOf(contract(m.last))); });
+  return out;
+}
+
+// ---------- daily rush: a three-minute sprint with the same picks for everyone that day ----------
+export const DAILY_LEN = 180000;
+export const DAILY_MODS = {
+  double: { name: 'Double day', desc: 'Featured products pay ×2.' },
+  triple: { name: 'Big order day', desc: 'Featured products pay ×3.' },
+  tune:   { name: 'Precision day', desc: 'Featured products pay ×2 and tune bonuses are doubled.' },
+  speed:  { name: 'Speed day', desc: 'Featured products pay ×2 and every job runs 25% faster.' },
+};
+export const dayKey = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const seeded = str => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); let x = h >>> 0 || 1; return () => ((x = Math.imul(x ^ (x >>> 15), 2246822519) ^ Math.imul(x ^ (x >>> 13), 3266489917)) >>> 0) / 4294967296; };
+// The day's picks depend only on the date (and, for fairness, on which of the original seven products you can make).
+export function dailyPlan(s, key = dayKey()) {
+  const r = seeded('woogz-' + key);
+  const order = ORIGINAL.map(c => c.key);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const mods = Object.keys(DAILY_MODS), mod = mods[Math.floor(r() * mods.length)];
+  const ok = order.filter(k => !designLock(s, contract(k)));
+  const feat = (ok.length >= 2 ? ok : ['keys', 'sign']).slice(0, 2);
+  return { key, feat, mod };
+}
+export const dailyOn = (s, now = Date.now()) => !!(s.daily && s.daily.run && s.daily.run.until > now);
+export function startDaily(s, now = Date.now()) {
+  if (dailyOn(s, now) || s.daily.run) return null;
+  const p = dailyPlan(s, dayKey(now));
+  s.daily.run = { key: p.key, feat: p.feat, mod: p.mod, start: now, until: now + DAILY_LEN, score: 0 };
+  log(s, `Daily rush started: ${p.feat.map(k => contract(k).name.toLowerCase()).join(' and ')} pay extra for 3 minutes.`);
+  return s.daily.run;
+}
+// Call once the run's time is up. Returns the result (with a streak bonus on the first run of the day).
+export function finishDaily(s, now = Date.now()) {
+  const d = s.daily, run = d.run;
+  if (!run || run.until > now) return null;
+  d.run = null; d.runs++;
+  const yesterday = dayKey(new Date(run.key + 'T12:00:00').getTime() - 86400e3);
+  const first = d.lastKey !== run.key;
+  if (first) { d.streak = d.lastKey === yesterday ? d.streak + 1 : 1; d.lastKey = run.key; }
+  const bonus = first ? r10(run.score * 0.1 * Math.min(5, d.streak)) : 0;
+  const prevBest = d.key === run.key ? d.best : 0;
+  if (d.key !== run.key) { d.key = run.key; d.best = 0; }
+  d.best = Math.max(d.best, run.score);
+  d.top = Math.max(d.top || 0, run.score);
+  s.cash += bonus;
+  return { score: run.score, best: d.best, newBest: run.score > prevBest, streak: d.streak, bonus, first, feat: run.feat, mod: run.mod };
 }
 
 // ---------- shop events: power cuts, printer jams, festivals ----------
@@ -502,10 +760,13 @@ export function rollEvent(s, now = Date.now(), rnd = Math.random) {
   if (level(s) < EVENT_MIN_LEVEL) return null;
   if (!s.eventNext) { s.eventNext = now + (90 + rnd() * 90) * 1000; return null; }
   if (now < s.eventNext || s.power > now || festivalOn(s, null, now) || s.machines.some(m => m.jam > now)) return null;
-  s.eventNext = now + (150 + rnd() * 180) * 1000;
   const printing = s.machines.map((m, i) => (m.job ? i : -1)).filter(i => i >= 0);
+  // Events only land on a shop that is actually running; otherwise try again shortly.
+  if (!printing.length) { s.eventNext = now + 20000; return null; }
+  const tw = twist(s);
+  s.eventNext = now + (150 + rnd() * 180) * 1000 * (tw.events || 1);
   const r = rnd();
-  if (r < 0.3 && printing.length >= 2) {
+  if (r < (tw.power || 0.3) && printing.length >= 2) {
     s.power = now + 25000;
     log(s, 'Power cut! Printers paused until the breaker is reset.');
     return { type: 'power', until: s.power };
@@ -516,8 +777,11 @@ export function rollEvent(s, now = Date.now(), rnd = Math.random) {
     log(s, `Bay ${bay + 1} jammed.`);
     return { type: 'jam', bay, until: s.machines[bay].jam };
   }
+  // Festivals feature something the shop can make now (preferring what it already makes).
   const pool = CONTRACTS.filter(c => !designLock(s, c));
-  const c = pool[Math.floor(rnd() * pool.length)];
+  const known = pool.filter(c => s.machines.some(m => m.last === c.key) || s.collection[c.key] > 0);
+  const from = known.length && rnd() < 0.7 ? known : pool;
+  const c = from[Math.floor(rnd() * from.length)];
   s.festival = { key: c.key, until: now + 240000 };
   log(s, `City festival: ${c.name.toLowerCase()} pay ×${FESTIVAL_MULT} for 4 minutes.`);
   return { type: 'festival', key: c.key, until: s.festival.until };
@@ -564,6 +828,12 @@ export const ACHIEVEMENTS = [
   { id: 'breaker', icon: '💡', name: 'Lights on', desc: 'Reset the breaker within 5 seconds', test: s => (s.fastBreaker || 0) >= 1 },
   { id: 'festival', icon: '🎪', name: 'Festival favourite', desc: 'Ship 10 festival orders', test: s => (s.festShipped || 0) >= 10 },
   { id: 'relics', icon: '🗝️', name: 'The 248 collection', desc: 'Find all four Easter eggs', test: s => s.district.relics.length >= 4 },
+  { id: 'assembler', icon: '🏆', name: 'Assembly line', desc: 'Deliver 10 assemblies on time', test: s => (s.asmOnTime || 0) >= 10 },
+  { id: 'fivestar', icon: '🌟', name: 'Five stars', desc: 'Reach a 5★ customer rating', test: s => (s.rep || 0) >= 5 },
+  { id: 'materials', icon: '🧵', name: 'Material scientist', desc: 'Ship products in all four filament types', test: s => FIL_KEYS.every(f => CONTRACTS.some(c => filOf(c) === f && s.collection[c.key] > 0)) },
+  { id: 'kraken', icon: '🐙', name: 'Sea legs', desc: 'Defeat the Tidewater Kraken', test: s => s.district.boss3Won },
+  { id: 'daily', icon: '📅', name: 'Regular', desc: 'Play the daily rush 5 days in a row', test: s => (s.daily?.streak || 0) >= 5 },
+  { id: 'twist', icon: '🎲', name: 'Twist of fate', desc: 'Open a franchise with a shop twist', test: s => !!s.twist },
 ];
 export function checkAchievements(s, now = Date.now()) {
   const fresh = [];

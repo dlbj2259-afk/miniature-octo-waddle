@@ -164,7 +164,7 @@ function afterAccept(o, c, rush) {
     toast(`${bayName(o.bay)} started ${c.name.toLowerCase()}${rush ? ' · express' : ''}${o.mult > 1 ? ' · 🔥 ×' + o.mult : ''}.`);
   } else {
     sfx.click();
-    toast(!M.canAfford(state, c) ? `Queued — need ${grams(M.gramsFor(state, c))} filament.` : 'Queued — waiting for a free bay.', 'gold');
+    toast(!M.canAfford(state, c) ? `Queued — need ${grams(M.gramsFor(state, c))} of ${M.FILAMENTS[M.filOf(c)].name}.` : 'Queued — waiting for a free bay.', 'gold');
   }
   commit();
 }
@@ -180,11 +180,12 @@ function acceptHot(key) {
 }
 function startQueued(id, bay) {
   if (M.startJob(state, id, Date.now(), bay)) { sfx.start(); ui.bay = bay; commit(); }
-  else { sfx.error(); toast('Not enough filament for that job.', 'warn'); }
+  else { const o = state.orders.find(o => o.id === id); sfx.error(); toast(`Not enough ${o ? M.FILAMENTS[M.filOf(product(o))].name : 'filament'} for that job.`, 'warn'); }
 }
 function shipOrder(id, byHand = false) {
   const r = M.ship(state, id, Date.now(), byHand);
   if (!r) return;
+  if (r.part || r.groupDone) return assemblyShipped(r);
   sfx.cash();
   const from = originOf(byHand ? 'belt' : 'desk');
   coins(Math.min(14, 3 + Math.round(r.total / 140)), from);
@@ -196,6 +197,31 @@ function shipOrder(id, byHand = false) {
   world.burst(p.x, p.y, '#7cf0a6', '+' + money(r.total));
   toast(`${product(r.order).name} shipped · ${money(r.total)}${extras ? ' (' + extras + ')' : ''} · +${r.xp} XP`, 'good');
   if (r.levelUp) levelUp(r.levelUp);
+  commit();
+}
+function assemblyShipped(r, auto = false) {
+  const A = M.ASSEMBLIES[r.group?.kind];
+  if (r.part) {
+    sfx.pickup();
+    if (!auto) toast(`📦 ${product(r.order).name} packed${A ? ` · ${r.group.done}/${r.group.parts} parts for the ${A.name.toLowerCase()}` : ''} · +${r.xp} XP`, 'gold');
+  } else {
+    sfx.fanfare(); coins(14); celebrate(r.onTime ? 1 : 0.4);
+    banner(`${A.icon} ${A.name} delivered`, `${r.onTime ? 'On time' : 'Late — half pay'} · ${money(r.total)} · rating ${stars(r.rep)}`, r.onTime ? 'gold' : 'red');
+    toast(`${A.icon} ${A.name} delivered ${r.onTime ? 'on time' : 'late'} · ${money(r.total)}${r.tuneBonus ? ` (tunes +${money(r.tuneBonus)})` : ''} · rating ${stars(r.rep)}`, r.onTime ? 'good' : 'warn', 4200);
+    if (isFirst()) fp.celebrate('level');
+  }
+  if (r.levelUp) levelUp(r.levelUp);
+  commit();
+}
+const stars = rep => '★'.repeat(Math.floor(rep)) + (rep % 1 >= 0.5 ? '½' : '') + '☆'.repeat(Math.max(0, 5 - Math.ceil(rep)));
+function acceptAssembly(i) {
+  const b = M.asmBlocker(state, i);
+  if (b) { sfx.error(); return toast(b + '.', 'warn'); }
+  const g = M.acceptAssembly(state, i, Date.now());
+  const A = M.ASSEMBLIES[g.kind];
+  sfx.start();
+  const short = A.parts.map(contract).filter(c => !M.canAfford(state, c)).map(c => M.FILAMENTS[M.filOf(c)].name);
+  toast(`${A.icon} ${A.name} accepted · ${g.parts} parts due in ${mmss(g.limit)}${short.length ? ` · you need ${[...new Set(short)].join(' and ')}` : ''}.`, short.length ? 'warn' : 'gold', 4200);
   commit();
 }
 function pickUp(id) {
@@ -212,7 +238,7 @@ function buy(key) {
     ui.bay = state.machines.length - 1; toast(`${name} installed in ${bayName(ui.bay)}.`, 'good');
     const [x, y] = baySpot(ui.bay); world.burst(x, y, '#ffb05c');
     if (isFirst()) setTimeout(() => fp.celebrate('buy', FPB[ui.bay][0], FPB[ui.bay][1]), 50);
-  } else if (SUPPLIES[key]) { flash('material'); toast(`${name} stocked · ${grams(state.material)} on hand.`, 'good'); }
+  } else if (SUPPLIES[key]) { const f = SUPPLIES[key].fil || 'pla'; flash('material'); toast(`${name} stocked · ${grams(M.stock(state, f))} of ${M.FILAMENTS[f].name} on hand.`, 'good'); }
   else toast(`${name} ready.${key === 'clerk' ? ' Boxes now ship themselves.' : key === 'supply' ? ' Filament restocks automatically.' : ''}`, 'good');
   commit();
 }
@@ -235,13 +261,25 @@ function claim(id) {
   const [x, y] = viewportCenter(); confetti(x, y, 50, 0.8);
   commit();
 }
-function franchise(btn) {
-  if (!btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = 'Tap again to sell'; sfx.click(); return; }
-  const gained = M.franchise(state);
+// Franchising: pick one of three twists for the next shop, then sell.
+function franchise() {
+  if ((state.runRevenue || 0) < M.FRANCHISE_MIN) { sfx.error(); return toast('Not enough revenue to franchise yet.', 'warn'); }
+  ui.twists = M.twistChoices();
+  sfx.click();
+  openModal(`<div class="kicker">Franchise · +${M.starsAvailable(state)} brand stars</div><h2>Choose your next shop's twist</h2>
+    <p class="note">Your new shop starts fresh, with one rule change. Perks, stars, districts and achievements carry over.</p>
+    <div class="twists">${ui.twists.map(k => { const w = M.TWISTS[k]; return `<button data-act="twistpick" data-id="${k}"><span>${w.icon}</span><b>${w.name}</b><small>${w.desc}</small></button>`; }).join('')}
+      <button data-act="twistpick" data-id=""><span>🏭</span><b>No twist</b><small>A standard shop, same rules as before.</small></button></div>`);
+}
+function franchiseWith(pick) {
+  closeModal();
+  const gained = M.franchise(state, pick || null);
   if (!gained) { sfx.error(); return toast('Not enough revenue to franchise yet.', 'warn'); }
   ui.bay = 0; ui.featured = 'keys'; ui.express = false;
   sfx.fanfare(); celebrate(2);
-  banner(`Franchise #${state.franchises + 1} open`, `+${gained} brand star${gained > 1 ? 's' : ''} · every payout +${state.stars * 15}%`, 'gold');
+  const tw = M.twist(state);
+  banner(`Franchise #${state.franchises + 1} open`, `+${gained} brand star${gained > 1 ? 's' : ''} · every payout +${state.stars * 15}%${tw.name ? ' · ' + tw.icon + ' ' + tw.name : ''}`, 'gold');
+  if (state.franchises === 1) setTimeout(() => toast('⚓ Harbour Row is now open to you, east along Pike Street: new blueprints and the Tidewater Kraken.', 'gold', 6000), 2500);
   if (isFirst()) { fp.teleport('foundry'); fp.celebrate('level'); }
   commit();
 }
@@ -279,6 +317,7 @@ function useStation(st) {
   if (st.kind === 'scan') {
     const r = D.scanBlueprint(state, st.id);
     if (!r) { sfx.click(); return toast('Blueprints already scanned here.'); }
+    if (r.locked) { sfx.error(); return toast(`⚓ ${r.title}. ${r.detail}`, 'warn', 4800); }
     sfx.perfect(); toast(`📐 ${r.title} unlocked: ${r.detail}`, 'good', 4200);
     banner('Blueprints scanned', r.detail);
     if (D.canDuel(state)) setTimeout(() => toast('Both relays are online — the Signal Vault is open.', 'gold', 4000), 900);
@@ -294,6 +333,7 @@ function useStation(st) {
   }
   if (st.kind === 'boss') return openBoss();
   if (st.kind === 'serpent') return openSerpent();
+  if (st.kind === 'kraken') return openKraken();
   if (st.kind === 'race') return openRace();
   if (st.kind === 'stall') return openStall();
   if (st.kind === 'npc') {
@@ -318,6 +358,7 @@ function hintText(st) {
     boss: state.district.bossWon ? 'Rematch Chief Pontiac.EXE' : 'Challenge boss',
     serpent: D.canSerpent(state) ? (state.district.boss2Won ? 'Rematch the Spool Serpent' : 'Wake the Spool Serpent') : 'Sealed terminal',
     race: activityTag('race'), stall: activityTag('stall'),
+    kraken: D.canKraken(state) ? (state.district.boss3Won ? 'Rematch the Kraken' : 'Sound the Kraken horn') : 'Harbour horn (franchise once)',
   }[st.kind] || st.label;
 }
 
@@ -332,9 +373,10 @@ function nextStep() {
   if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay } };
   const ready = s.orders.find(o => o.status === 'Ready');
   if (ready && !s.clerk) return { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
-  const cheapest = Math.min(...unlocked().map(c => c.g));
+  const late = s.groups.find(g => g.due > now && g.due - now < 40000);
+  if (late) { const o = s.orders.find(o => o.grp === late.gid && o.status === 'Queued'); if (o) return { icon: '⏱️', text: `${M.ASSEMBLIES[late.kind].name} due in ${Math.ceil((late.due - now) / 1000)} s — free a bay for its parts`, tab: ['orders'] }; }
   const idle = s.machines.findIndex((m, i) => !m.job && !s.orders.some(o => o.bay === i && o.status === 'Ready') && !(i < s.staff * 4 && m.last));
-  if ((idle >= 0 && s.material < cheapest) || stalled()) return { icon: '🧵', text: 'Out of filament — restock (R)', act: 'restock', st: { kind: 'shelf' } };
+  if ((idle >= 0 && unlocked().every(c => !M.canAfford(s, c))) || stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' } };
   if (idle >= 0) return { icon: '▶', text: `Start a print at ${bayName(idle)}`, st: { kind: 'bay', bay: idle } };
   const untuned = s.orders.find(o => o.status === 'Printing' && !o.tune && s.machines[o.bay]?.job && s.machines[o.bay].job.endAt - now > 3500);
   if (untuned) return { icon: '📈', text: `Tune ${bayName(untuned.bay)} for a bonus`, st: { kind: 'bay', bay: untuned.bay } };
@@ -343,6 +385,8 @@ function nextStep() {
   if (s.machines.length < 2 && s.cash >= M.costOf(s, 'a1')) return { icon: '🔧', text: 'Build a second printer on the pad', st: { kind: 'pad' } };
   const hot = s.hot.find(h => h.mult >= 1.75 && h.until - now > 15000);
   if (hot && M.idleBay(s) >= 0) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'] };
+  if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
+  if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
   if (!s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
   if (!s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
@@ -353,6 +397,8 @@ function nextStep() {
   if (up >= 0) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
   if (s.district.bossWon && !s.district.boss2Won) return { icon: '🐍', text: 'Wake the Spool Serpent in the vault', st: { kind: 'serpent' } };
+  if (D.harborOpen(s) && !s.district.patterns.includes('harbor')) return { icon: '⚓', text: 'Scan the blueprints at Harbour Row', st: { kind: 'scan', id: 'harbor' } };
+  if (D.canKraken(s) && !s.district.boss3Won) return { icon: '🐙', text: 'Face the Tidewater Kraken at Harbour Row', st: { kind: 'kraken' } };
   if (M.festivalOn(s, null, now) && M.idleBay(s) >= 0) return { icon: '🎪', text: `Festival: print ${contract(s.festival.key).name.toLowerCase()} ×${M.FESTIVAL_MULT}`, act: 'festprint' };
   if (level(s) >= 3 && !D.activityWait(s, 'race') && s.district.patterns.includes('garage')) return { icon: '🏁', text: 'Run the Motor Works drag race', st: { kind: 'race' } };
   if (level(s) >= 3 && !D.activityWait(s, 'stall') && s.district.patterns.includes('market')) return { icon: '🛍️', text: 'Open the Maker Row pop-up stall', st: { kind: 'stall' } };
@@ -374,6 +420,7 @@ function followStep() {
   if (g.act === 'fixjam' && !isFirst()) return openJam(g.bay);
   if (g.act === 'restock') return restock();
   if (g.act === 'festprint') return fixEvent();
+  if (g.act === 'daily') return openDaily();
   if (g.tab && !g.st) return setTab(...g.tab);
   if (g.st) {
     if (g.tab) setTab(...g.tab);
@@ -417,6 +464,7 @@ function scan() {
   const left = D.RELICS.filter(r => !state.district.relics.includes(r.id));
   const targets = [...left.map(r => ({ x: r.x, z: r.z, what: 'odd signal', zone: r.zone }))];
   for (const id of ['market', 'garage']) if (!state.district.patterns.includes(id)) targets.push({ x: id === 'market' ? -17 : 17, z: 14.1, what: 'blueprint counter', zone: id });
+  if (D.harborOpen(state) && !state.district.patterns.includes('harbor')) targets.push({ x: 32.4, z: 13.6, what: 'blueprint counter', zone: 'harbor' });
   const here = targets.filter(t => t.zone === zone);
   const pool = here.length ? here : targets;
   if (!pool.length) { sfx.click(); return toast('Scanner quiet — every signal in Pontiac is found.', 'good'); }
@@ -429,22 +477,24 @@ function openMap() {
   openModal(`<div class="kicker">Pontiac, Michigan</div><h2>District map</h2>
     <canvas class="mapcv" id="mapcv" width="600" height="300"></canvas>
     <div class="dest">${D.DISTRICTS.map(a => {
-      const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : d.patterns.length + ' / 2 access signals') : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
+      const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
+        : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
       return `<button data-act="travel" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' · new'}</b><small>${status}</small></button>`;
     }).join('')}</div>
     <div class="row2"><button class="cta alt" data-act="race" style="font-size:14px">${activityTag('race')}</button><button class="cta alt" data-act="stall" style="font-size:14px">${activityTag('stall')}</button></div>
     <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
+    <button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒 franchise once'}</button>
     <button class="cta alt" data-act="journal">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length} secrets</button>`);
   const cv = $('mapcv'), c = cv.getContext('2d'), W = cv.width, H = cv.height;
   c.fillStyle = '#192a37'; c.fillRect(0, 0, W, H);
   c.strokeStyle = '#2b404c'; c.lineWidth = 1;
   for (let i = 0; i < W; i += 20) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, H); c.stroke(); }
   for (let i = 0; i < H; i += 20) { c.beginPath(); c.moveTo(0, i); c.lineTo(W, i); c.stroke(); }
-  const sx = x => W / 2 + x * 10, sz = z => H - 12 - (z + 20) * 4.6;
-  c.strokeStyle = '#748895'; c.lineWidth = 12; c.beginPath(); c.moveTo(sx(-27), sz(1.5)); c.lineTo(sx(27), sz(1.5)); c.moveTo(sx(0), sz(1.5)); c.lineTo(sx(0), sz(22)); c.stroke();
+  const K = W / 76, sx = x => W / 2 + (x - 9.5) * K, sz = z => H - 12 - (z + 20) * 4.6;
+  c.strokeStyle = '#748895'; c.lineWidth = 12; c.beginPath(); c.moveTo(sx(-27), sz(1.5)); c.lineTo(sx(46), sz(1.5)); c.moveTo(sx(0), sz(1.5)); c.lineTo(sx(0), sz(22)); c.stroke();
   c.setLineDash([5, 6]); c.lineWidth = 1.6; c.strokeStyle = '#eed198'; c.stroke(); c.setLineDash([]);
   for (const a of D.DISTRICTS) {
-    const x = sx(a.x), y = sz(a.z + a.d), w = a.w * 10, h = a.d * 4.6;
+    const x = sx(a.x), y = sz(a.z + a.d), w = a.w * K, h = a.d * 4.6;
     c.fillStyle = a.color + '38'; c.fillRect(x, y, w, h); c.strokeStyle = a.color; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, w - 2, h - 2);
     c.fillStyle = '#fff1d8'; c.font = 'bold 17px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.fillText(a.short, x + w / 2, y + h / 2 + 6, w - 10);
   }
@@ -462,13 +512,28 @@ function openJournal() {
     }).join('')}</div>
     <button class="cta alt" data-act="map">🗺️ District map</button>`);
 }
+// Explain where the away time went: bays that printed, ran dry, had nothing to do, or were paused.
+function idleReport(o) {
+  const I = o.idle; if (!I || !o.bays) return '';
+  const total = o.away * o.bays, mins = ms => Math.round(ms / 60e3);
+  const busy = Math.max(0, total - I.fil - I.none - I.paused - (I.ship || 0));
+  const pct = v => Math.round((v / total) * 100);
+  const rows = [['busy', '🖨️ Printing', busy], ['fil', '🧵 Out of filament', I.fil], ['none', '💤 Nothing to print', I.none], ['ship', '📦 Box waiting to ship', I.ship || 0], ['paused', '⚡ Paused by an event', I.paused]].filter(r => r[2] > 30e3 || r[0] === 'busy');
+  const bar = rows.map(([k, , v]) => `<i class="${k}" style="width:${pct(v)}%"></i>`).join('');
+  const f = o.needFil ? M.FILAMENTS[o.needFil].name : 'filament';
+  const tip = (I.ship || 0) > total * 0.3 && !state.clerk ? 'Finished boxes sat on the bays, and a bay can’t start its next print until its box ships. A <b>shipping clerk</b> (Build → Upgrades) ships them for you.'
+    : I.fil > total * 0.15 ? `Your printers ran out of ${f}. ${state.supply ? `Turn ${f} on in the supply contract (Build → Supplies) so it restocks itself.` : 'A <b>supply contract</b> (Build → Upgrades) restocks filament automatically.'}`
+    : I.none > total * 0.3 ? (state.staff ? `Some bays had no job. Each assistant keeps 4 bays busy: ${state.machines.length > state.staff * 4 ? 'hire another for the rest.' : 'queue an order on idle bays before you leave.'}` : 'Printers only work alone if an <b>assistant</b> keeps them busy (Build → Upgrades).') : '';
+  return `<div class="idlerep"><div class="idlebar">${bar}</div><ul>${rows.map(([k, label, v]) => `<li class="${k}">${label}<b>${mins(v)} bay-min · ${pct(v)}%</b></li>`).join('')}</ul>${tip ? `<p class="note">💡 ${tip}</p>` : ''}</div>`;
+}
 function openOffline(o) {
-  const h = Math.floor(o.away / 3600e3), m = Math.max(1, Math.round((o.away % 3600e3) / 60e3));
+  const h = Math.floor(o.away / 3600e3), m = Math.max(1, Math.round((o.away % 3600e3) / 60e3)), rep = idleReport(o);
   openModal(`<div class="kicker">Welcome back</div><h2>While you were away</h2>
     <p class="note">The Foundry kept running for ${h ? h + ' h ' : ''}${m} min${o.away >= 8 * 3600e3 - 60e3 ? ' (the most it can run alone)' : ''}.</p>
     <div class="tiles away"><div><small>Cash</small><b class="${o.earned >= 0 ? 'up' : ''}">${o.earned >= 0 ? '+' : '−'}${money(Math.abs(o.earned))}</b></div><div><small>Shipped</small><b>${o.shipped}</b></div><div><small>XP</small><b>+${o.xp}</b></div></div>
+    ${rep}
     ${o.waiting ? `<p class="note">📦 ${o.waiting} finished box${o.waiting > 1 ? 'es are' : ' is'} waiting to ship.</p>` : ''}
-    ${state.clerk ? '' : '<p class="note">Tip: hire a <b>shipping clerk</b> and your boxes ship themselves while you’re away.</p>'}
+    ${state.clerk || rep.includes('shipping clerk') ? '' : '<p class="note">Tip: hire a <b>shipping clerk</b> and your boxes ship themselves while you’re away.</p>'}
     <button class="cta green" data-act="collect">💵 Back to work</button>`);
 }
 
@@ -581,9 +646,11 @@ function winBoss(boss, diff, show) {
   clearDuelTimers(); bossFight(false);
   const w = D.awardBoss(state, boss, diff, level(state));
   sfx.fanfare(); flash('cash'); celebrate(w?.hard ? 2.2 : 1.5); coins(w?.hard ? 16 : 10);
-  fp?.celebrate('boss', boss === 'chief' ? 0 : -6.6, boss === 'chief' ? 32.4 : 36.2);
-  const name = boss === 'chief' ? 'Chief Pontiac.EXE' : 'The Spool Serpent';
-  const text = !w ? 'Victory!' : w.first ? `${name} defeated! +${money(w.cash)} · +${w.xp} XP · ${boss === 'chief' ? 'Reactor core lamps' : 'Serpent coil lamps'} unlocked${boss === 'chief' ? ' · the Spool Serpent stirs…' : ''}`
+  const spot = { chief: [0, 32.4], serpent: [-6.6, 36.2], kraken: [40.5, 17] }[boss];
+  fp?.celebrate('boss', spot[0], spot[1]);
+  const name = { chief: 'Chief Pontiac.EXE', serpent: 'The Spool Serpent', kraken: 'The Tidewater Kraken' }[boss];
+  const prize = { chief: 'Reactor core lamps', serpent: 'Serpent coil lamps', kraken: 'Kraken trophies' }[boss];
+  const text = !w ? 'Victory!' : w.first ? `${name} defeated! +${money(w.cash)} · +${w.xp} XP · ${prize} unlocked${boss === 'chief' ? ' · the Spool Serpent stirs…' : ''}`
     : w.hard ? `Hard-mode win! +${money(w.cash)} · +${w.xp} XP · streak ×${w.streak}` : `Rematch won · +${money(w.cash)} · +${w.xp} XP`;
   banner(w?.hard ? '☠️ Hard mode cleared' : w?.first ? 'Boss defeated' : 'Rematch won', text, 'gold');
   toast('🏆 ' + text, 'good', 5000);
@@ -685,18 +752,138 @@ function endSerpent() {
   }
 }
 
+// The Tidewater Kraken: tentacles burst from six hatches. Strike them (1–6, or Q W E / A S D)
+// before they slam the hull, and never strike a glowing ink sac.
+let kraken = null;
+const HATCH_KEYS = [['1', 'q'], ['2', 'w'], ['3', 'e'], ['4', 'a'], ['5', 's'], ['6', 'd']];
+function openKraken() {
+  const d = state.district;
+  if (!D.canKraken(state)) { sfx.error(); return toast('🐙 The harbour horn only answers franchise owners. Franchise your shop once (Career tab).', 'warn', 4200); }
+  const hardPay = money((8000 + 500 * level(state)) * (1 + 0.25 * Math.min(4, d.streak)));
+  openModal(`<div class="kicker">Harbour Row · the deep berth</div><h2>The Tidewater Kraken</h2>
+    <div class="bossintel kraken"><span class="snake">🐙</span><div><b>Something big lives under the container dock</b><p class="note" style="margin:4px 0 0">Tentacles burst from six hatches. Strike each one with <kbd>1</kbd>–<kbd>6</kbd> (or <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd> / <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>) or by tapping it, before it slams the hull. Quick strikes hit harder. <b>Never strike a glowing ink sac</b> — it costs hull. Three waves, each faster.</p></div></div>
+    <div class="diffs">
+      <button class="diff" data-act="krakenstart" data-diff="normal"><b>🐙 Standard</b><span>5 hull · ${D.KRAKEN.normal.per.reduce((a, b) => a + b)} tentacles</span><em>${d.boss3Won ? 'Rematch · ' + money(1200 + 60 * level(state)) : 'First clear · $9,000 + Kraken trophies'}</em></button>
+      <button class="diff hard" data-act="krakenstart" data-diff="abyss" ${d.boss3Won ? '' : 'disabled'}><b>🌊 Abyss</b><span>3 hull · faster · more ink</span><em>${d.boss3Won ? hardPay + ' · streak bonus' : '🔒 Beat Standard first'}</em></button>
+    </div>${streakLine()}`);
+}
+function startKraken(diff = 'normal') {
+  if (diff === 'abyss' && !state.district.boss3Won) return;
+  clearDuelTimers();
+  kraken = D.makeKraken(diff);
+  kraken.t0 = performance.now() + 500; kraken.fx = [];
+  bossFight(true, 'kraken'); sfx.roar();
+  $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Harbour Row · ${D.KRAKEN[kraken.diff].label}</div><h2>The Tidewater Kraken</h2>
+    <canvas class="serpcv krakcv" id="krakcv" width="420" height="380"></canvas>
+    <div class="hatches">${HATCH_KEYS.map(([n, l], i) => `<button data-act="hatch" data-h="${i}"><kbd>${n}</kbd><small>${l.toUpperCase()}</small></button>`).join('')}</div>
+    <div class="result" id="krakMsg"></div>`;
+  $('sheet').classList.add('overclock');
+  const cv = $('krakcv');
+  cv.addEventListener('pointerdown', e => {
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    if (y < 0.18) return;
+    krakenHatch(Math.min(2, Math.floor(x * 3)) + (y > 0.59 ? 3 : 0));
+  });
+  ui.keys = e => { const i = HATCH_KEYS.findIndex(k => k.includes(e.key.toLowerCase())); if (i < 0 || e.repeat) return false; krakenHatch(i); return true; };
+  const loop = () => {
+    if (!kraken) return;
+    const t = performance.now() - kraken.t0;
+    for (const ev of D.krakenTick(kraken, t)) {
+      if (ev.type === 'slam') { sfx.bite(); shakeSheet(1.4); fp?.bossHit(1.2); kraken.fx.push({ hole: ev.hole, kind: 'slam', at: t }); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
+      if (ev.type === 'rise') { sfx.tone(ev.decoy ? 660 : 180, 0.12, ev.decoy ? 'sine' : 'sawtooth', 0, 0.12); }
+      if (ev.type === 'wave') { sfx.roar(); kraken.banner = { text: ['', 'WAVE 2 — THE TIDE RISES', 'WAVE 3 — THE ABYSS OPENS'][ev.wave], at: t }; shakeSheet(1); }
+    }
+    drawKraken(t);
+    if (kraken.mode === 'play') songRAF = requestAnimationFrame(loop); else endKraken();
+  };
+  songRAF = requestAnimationFrame(loop);
+}
+function krakenHatch(i) {
+  if (!kraken || kraken.mode !== 'play') return;
+  const t = performance.now() - kraken.t0, r = D.krakenStrike(kraken, i, t);
+  if (!r) return;
+  kraken.fx.push({ hole: i, kind: r, at: t });
+  if (r === 'whiff') { sfx.click(); return; }
+  if (r === 'ink' || r === 'lost') { sfx.error(); shakeSheet(1.6); fp?.bossHit(1); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
+  else { r === 'crit' ? sfx.perfect() : sfx.good(); fp?.bossHit(0.35); }
+  if (kraken.mode !== 'play') endKraken();
+}
+function drawKraken(t) {
+  const cv = $('krakcv'); if (!cv) return;
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, k = kraken, calmM = calm();
+  const sea = c.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#0b2233'); sea.addColorStop(1, '#06121c');
+  c.fillStyle = sea; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(95,200,232,.14)'; c.lineWidth = 2;
+  for (let y = 70; y < H; y += 26) { c.beginPath(); for (let x = 0; x <= W; x += 12) c.lineTo(x, y + Math.sin(x / 30 + t / 400 + y) * 3); c.stroke(); }
+  c.fillStyle = '#ff8fb8'; c.fillRect(16, 16, (W - 32) * k.hp, 10); c.strokeStyle = '#fff4'; c.strokeRect(16, 16, W - 32, 10);
+  c.font = 'bold 13px ui-monospace, monospace'; c.fillStyle = '#e8f6ff'; c.textAlign = 'left';
+  c.fillText('HULL ' + '■'.repeat(k.hull) + '□'.repeat(k.maxHull - k.hull), 16, 46);
+  c.textAlign = 'right'; c.fillText(`WAVE ${Math.min(3, k.wave + 1)}/3`, W - 16, 46);
+  const cx = i => W / 6 + (i % 3) * W / 3, cy = i => (i < 3 ? 150 : 290);
+  for (let i = 0; i < 6; i++) {
+    const h = k.holes[i], x = cx(i), y = cy(i);
+    c.fillStyle = '#132d3d'; c.beginPath(); c.ellipse(x, y + 34, 52, 16, 0, 0, 7); c.fill();
+    c.strokeStyle = '#5fc8e8'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#9fd6ff'; c.font = 'bold 12px ui-monospace, monospace'; c.textAlign = 'center'; c.fillText(HATCH_KEYS[i][0] + ' · ' + HATCH_KEYS[i][1].toUpperCase(), x, y + 66);
+    if (!h) continue;
+    const life = (t - h.born) / (h.until - h.born), rise = Math.min(1, life * 4), sway = calmM ? 0 : Math.sin(t / 120 + i) * 6;
+    const top = y + 34 - 92 * rise;
+    if (h.kind === 'decoy') {
+      c.shadowColor = '#ffd166'; c.shadowBlur = 22; c.fillStyle = '#ffd166';
+      c.beginPath(); c.ellipse(x + sway, top + 30, 26, 32 * rise, 0, 0, 7); c.fill(); c.shadowBlur = 0;
+      c.fillStyle = '#2a2140'; c.font = 'bold 22px system-ui'; c.fillText('✕', x + sway, top + 38);
+    } else {
+      const warn = life > 0.7;
+      c.strokeStyle = warn ? '#ff4b6b' : '#ff8fb8'; c.lineWidth = 22; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x, y + 34); c.quadraticCurveTo(x + sway * 3, y - 10, x + sway, top); c.stroke();
+      c.fillStyle = '#ffd1e1'; for (let s = 0; s < 4; s++) { c.beginPath(); c.arc(x + sway * (s / 4) - 6, y + 20 - s * 22 * rise, 3.5, 0, 7); c.fill(); }
+      c.strokeStyle = warn ? '#ff4b6b' : '#5fe39a'; c.lineWidth = 4; c.beginPath(); c.arc(x, y + 34, 58, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - life)); c.stroke();
+    }
+  }
+  for (const f of k.fx) {
+    const a = 1 - (t - f.at) / 500; if (a <= 0) continue;
+    const x = cx(f.hole), y = cy(f.hole);
+    c.globalAlpha = a; c.font = 'bold 22px system-ui'; c.textAlign = 'center';
+    c.fillStyle = { hit: '#5fe39a', crit: '#ffd166', won: '#ffd166', whiff: '#9fb3c0', ink: '#ff4b6b', lost: '#ff4b6b', slam: '#ff4b6b' }[f.kind];
+    c.fillText({ hit: 'HIT', crit: 'CRUSH!', won: 'CRUSH!', whiff: 'miss', ink: 'INKED!', lost: 'INKED!', slam: 'SLAM!' }[f.kind], x, y - 70 - (1 - a) * 20);
+    c.globalAlpha = 1;
+  }
+  k.fx = k.fx.filter(f => t - f.at < 500);
+  if (k.banner && t - k.banner.at < 1600) { c.fillStyle = 'rgba(6,18,28,.7)'; c.fillRect(0, H / 2 - 26, W, 44); c.fillStyle = '#ff8fb8'; c.font = 'bold 18px ui-monospace, monospace'; c.textAlign = 'center'; c.fillText(k.banner.text, W / 2, H / 2 + 3); }
+}
+function endKraken() {
+  if (!kraken || kraken.ended) return;
+  kraken.ended = true; cancelAnimationFrame(songRAF);
+  drawKraken(performance.now() - kraken.t0);
+  const msg = $('krakMsg'), diff = kraken.diff;
+  if (kraken.mode === 'won') {
+    winBoss('kraken', diff, text => { if (msg) msg.innerHTML = `<span class="win">🐙 ${esc(text)}</span><button class="cta" data-act="vaultorders" style="margin-top:12px">🖨️ Open product orders</button>`; });
+  } else {
+    bossFight(false); D.bossLost(state, diff); sfx.miss(); shakeSheet(2); commit();
+    if (msg) msg.innerHTML = `${kraken.hull ? 'The tide went out' : 'The hull gave way'} with the Kraken at ${Math.round(kraken.hp * 100)}% health.<button class="cta" data-act="krakenstart" data-diff="${diff}" style="margin-top:12px">🐙 Try again</button>`;
+  }
+}
+
 // ---------- filament stalls ----------
 // True when bays sit idle (or orders wait) only because the filament ran out.
 function stalled() {
-  const s = state, minG = Math.min(...unlocked().map(c => M.gramsFor(s, c)));
+  const s = state, minG = Math.min(...unlocked().filter(c => M.filOf(c) === 'pla').map(c => M.gramsFor(s, c)));
   const idle = s.machines.some(m => !m.job);
   if (!idle) return false;
-  if (s.material < minG) return true;
+  if (s.material < minG && !s.orders.some(o => o.status === 'Queued' && M.canAfford(s, product(o)))) return true;
   return s.orders.some(o => o.status === 'Queued') && !s.orders.some(o => o.status === 'Queued' && M.canAfford(s, product(o)));
 }
-function restock() {
-  const key = state.cash >= SUPPLIES.bulk.cost && level(state) >= 3 ? 'bulk' : 'spool';
-  if (state.cash < SUPPLIES[key].cost) { sfx.error(); return toast(`Need ${money(SUPPLIES[key].cost)} for filament.`, 'warn'); }
+// The filament type to restock: whatever is holding a queued job up, else the lowest type in use.
+function restockType() {
+  const need = M.neededFilament(state);
+  if (need) return need;
+  const used = [...M.filamentsInUse(state)];
+  return used.sort((a, b) => M.stock(state, a) - M.stock(state, b))[0] || 'pla';
+}
+function restock(f = restockType()) {
+  const big = M.bulkKey(f), small = M.spoolKey(f);
+  const key = state.cash >= M.costOf(state, big) * 1.5 && level(state) >= 3 ? big : small;
+  if (state.cash < M.costOf(state, key)) { sfx.error(); return toast(`Need ${money(M.costOf(state, key))} for ${M.FILAMENTS[f].name}.`, 'warn'); }
   buy(key);
 }
 
@@ -721,6 +908,7 @@ function eventBarHTML(now) {
   if (state.power > now) return `<span>⚡ <b>Power cut</b> · auto-restore in <em data-until="${state.power}"></em></span><button data-act="breaker">Reset breaker <kbd>B</kbd></button>`;
   const bay = state.machines.findIndex(m => m.jam > now);
   if (bay >= 0) return `<span>🔧 <b>${bayName(bay)} jammed</b> · crew fix in <em data-until="${state.machines[bay].jam}"></em></span><button data-act="fixjam" data-bay="${bay}">Clear jam <kbd>B</kbd></button>`;
+  if (M.dailyOn(state, now)) { const r = state.daily.run; return `<span>📅 <b>Daily rush</b> · ${r.feat.map(k => esc(contract(k).name)).join(' + ')} · score <b>${money(r.score)}</b> · <em data-until="${r.until}"></em></span><button data-act="daily">Details</button>`; }
   if (M.festivalOn(state, null, now)) return `<span>🎪 <b>Festival:</b> ${esc(contract(state.festival.key).name)} ×${M.FESTIVAL_MULT} · <em data-until="${state.festival.until}"></em></span><button data-act="festprint">Print it</button>`;
   return '';
 }
@@ -940,12 +1128,12 @@ function openModal(html, closable = true) {
 function closeModal() {
   $('modal').classList.remove('open', 'hurt'); cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
   if (ui.duelOpen) abandonFight();
-  duel = null; song = null; race = null; stall = null;
+  duel = null; song = null; race = null; stall = null; kraken = null;
 }
 // Walking away from a fight in progress counts as a loss (and breaks a hard-mode streak).
 function abandonFight() {
-  const live = (duel && ['watch', 'echo'].includes(duel.mode)) || (song && song.mode === 'play');
-  if (live) { D.bossLost(state, duel?.diff || song?.diff); commit(); }
+  const live = (duel && ['watch', 'echo'].includes(duel.mode)) || (song && song.mode === 'play') || (kraken && kraken.mode === 'play');
+  if (live) { D.bossLost(state, duel?.diff || song?.diff || kraken?.diff); commit(); }
   bossFight(false);
 }
 function openHelp() {
@@ -966,6 +1154,10 @@ function openHelp() {
       <div><span>⚠️</span><b>Critical jobs and combos</b><p>Some orders are critical: tuned they pay +60%, untuned 40% less. Perfect tunes in a row build a combo worth up to +30%.</p></div>
       <div><span>⚡</span><b>Shop events</b><p>From level 3: power cuts (reset the breaker), printer jams (punch in the arrow code) and city festivals (one product pays ×1.5). Press <kbd>B</kbd> to deal with them.</p></div>
       <div><span>🏁</span><b>Street activities</b><p>Race at Motor Works and run the pop-up stall at Maker Row for cash every few minutes.</p></div>
+      <div><span>🧵</span><b>Filament types</b><p>Most jobs use PLA. Signage and lightboxes need tough <b>PETG</b>, tags and passes need flexible <b>TPU</b>, and lamps, figures and trophies need shiny <b>Silk</b>. Stock up under Build → Supplies; <kbd>R</kbd> buys whatever is holding a job up.</p></div>
+      <div><span>🏆</span><b>Assembly contracts</b><p>From level 4: a customer wants several parts (in different filaments) by a deadline. Each part prints on its own bay; you're paid when the last one is packed. On time raises your star rating, which unlocks bigger contracts.</p></div>
+      <div><span>📅</span><b>Daily rush</b><p>Once a day, a three-minute sprint with two featured products that pay extra. Play on consecutive days to grow a streak bonus.</p></div>
+      <div><span>⚓</span><b>After your first franchise</b><p>Each new shop gets a twist you choose. Harbour Row opens east along Pike Street with new blueprints and a third boss, the <b>Tidewater Kraken</b>: strike tentacles with <kbd>1</kbd>–<kbd>6</kbd>, never the glowing ink sacs.</p></div>
       <div><span>🏛️</span><b>Legacy perks and achievements</b><p>Spend big money on perks that survive every franchise, and collect achievements on the Career tab.</p></div>
       <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
     </div>
@@ -987,7 +1179,11 @@ function openSettings() {
     <label class="toggle">Next-step guide <input type="checkbox" id="guideToggle" ${state.guideOn !== false ? 'checked' : ''}></label>
     <label class="toggle">Reduce motion (no shake, confetti or flying coins) <input type="checkbox" id="calmToggle" ${state.reduceMotion ? 'checked' : ''}></label>
     <label class="toggle">Colour-blind friendly colours <input type="checkbox" id="cbToggle" ${state.cbMode ? 'checked' : ''}></label>
-    <p class="note">Progress saves automatically in this browser. The shop keeps running for up to 8 hours while the tab is closed.</p>
+    <div class="sec">Save code</div>
+    <p class="note">Progress saves automatically in this browser only. Copy a save code to keep a backup or move your shop to another device, then paste it there.</p>
+    <div class="row2"><button class="cta alt" data-act="exportsave">📤 Show my save code</button><button class="cta alt" data-act="importsave">📥 Load a save code</button></div>
+    <div id="saveBox"></div>
+    <p class="note">The shop keeps running for up to 8 hours while the tab is closed.</p>
     <button class="danger" data-act="reset">Reset factory (erase save)</button>`);
   $('shopName').oninput = e => { state.style.name = e.target.value.trim().slice(0, 24) || 'WoogzMadeit'; applyStyle(); commit(); };
   $('swatches').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; state.style.accent = b.dataset.c; applyStyle(); $('swatches').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); sfx.click(); commit(); };
@@ -1002,6 +1198,59 @@ function openSettings() {
     state.quality = b.dataset.q; state.autoTier = null; if (fp) { fp.autoTier = null; fp.applyQuality(); }
     $('qual').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); sfx.click(); commit();
   };
+}
+// ---------- save codes: copy your shop to another device ----------
+const SAVE_PREFIX = 'WFT1:';
+function saveCode() {
+  persist();
+  const json = JSON.stringify(state);
+  const bytes = new TextEncoder().encode(json);
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return SAVE_PREFIX + btoa(bin);
+}
+function readCode(code) {
+  const raw = String(code || '').trim().replace(/\s+/g, '');
+  if (!raw.startsWith(SAVE_PREFIX)) throw new Error('That is not a Factory Tycoon save code (it should start with ' + SAVE_PREFIX + ').');
+  let json;
+  try { const bin = atob(raw.slice(SAVE_PREFIX.length)); json = new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0))); }
+  catch { throw new Error('The code looks damaged. Copy the whole code and try again.'); }
+  const data = JSON.parse(json);
+  // Validate by loading it into a scratch store first.
+  const probe = M.load({ getItem: () => json }, Date.now());
+  if (!Array.isArray(data.machines) || !probe.machines.length) throw new Error('The code has no shop in it.');
+  return { json, data };
+}
+function exportSave() {
+  const code = saveCode();
+  $('saveBox').innerHTML = `<textarea id="saveCode" readonly rows="4">${code}</textarea><button class="cta green" data-act="copysave">📋 Copy code</button>
+    <p class="note">${(code.length / 1024).toFixed(1)} KB · saved ${new Date().toLocaleString()}.</p>`;
+  $('saveCode').onclick = e => e.target.select();
+}
+async function copySave() {
+  const ta = $('saveCode'); if (!ta) return;
+  ta.select();
+  let ok = false;
+  try { await navigator.clipboard.writeText(ta.value); ok = true; } catch { try { ok = document.execCommand('copy'); } catch {} }
+  toast(ok ? 'Save code copied.' : 'Select the code and copy it (Ctrl+C or long-press).', ok ? 'good' : 'gold');
+}
+function importPrompt() {
+  $('saveBox').innerHTML = `<textarea id="loadCode" rows="4" placeholder="Paste a save code that starts with ${SAVE_PREFIX}"></textarea>
+    <button class="cta" data-act="loadsave">Check code</button><p class="note" id="loadMsg"></p>`;
+  $('loadCode').focus();
+}
+function loadSave(btn) {
+  const msg = $('loadMsg');
+  let res;
+  try { res = readCode($('loadCode').value); } catch (e) { sfx.error(); msg.textContent = '⚠️ ' + e.message; return; }
+  const d = res.data, L = M.level({ xp: d.xp || 0 });
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = '1'; btn.textContent = 'Replace my shop with this one';
+    btn.classList.add('danger');
+    msg.innerHTML = `Found <b>${esc(d.style?.name || 'WoogzMadeit')}</b>: level ${L}, ${money(d.cash || 0)}, ${d.machines.length} printer${d.machines.length > 1 ? 's' : ''}, ${d.stars || 0} brand stars. Tap again to replace the shop in this browser.`;
+    sfx.click(); return;
+  }
+  try { store.setItem(M.SAVE_KEY, res.json); } catch { msg.textContent = '⚠️ This browser would not save it.'; return; }
+  resetting = true; location.reload();
 }
 function syncSound() {
   $('soundBtn').textContent = sfx.enabled ? '🔊' : '🔇';
@@ -1051,28 +1300,30 @@ function floorPanel() {
     html += `<button class="cta" data-act="walkbelt">🚚 Walk to shipping belt</button>
       <button class="cta alt" data-act="ship" data-id="${co.id}">Ship from desk (no hand bonus)</button>`;
   } else if (o && o.status === 'Ready') {
-    const c = product(o), pay = M.payout(state, o, now);
-    const lines = [
+    const c = product(o), pay = M.payout(state, o, now), g = o.grp && state.groups.find(g => g.gid === o.grp);
+    const lines = g ? `<span>${M.ASSEMBLIES[g.kind].icon} Part ${g.done + 1} of ${g.parts} · ${esc(M.ASSEMBLIES[g.kind].name)} <b>${money(g.pay * M.payMult(state))}</b></span>` : [
       o.mult > 1 && `<span>Hot order <b>×${o.mult}</b></span>`,
       pay.fest && `<span>🎪 Festival <b>×${M.FESTIVAL_MULT}</b></span>`,
       pay.tuneBonus && `<span>Tune bonus <b>+${money(pay.tuneBonus)}</b></span>`,
       pay.comboBonus && `<span>Combo ×${o.combo} <b>+${money(pay.comboBonus)}</b></span>`,
       pay.critBonus && `<span>Critical job <b class="${pay.critBonus < 0 ? 'neg' : ''}">${pay.critBonus > 0 ? '+' : '−'}${money(Math.abs(pay.critBonus))}</b></span>`,
       o.rush && `<span>Express bonus <b data-rushbonus="${o.id}">+${money(Math.round(pay.base * M.RUSH_BONUS))}</b></span>`,
+      pay.daily && `<span>📅 Daily rush <b>×${pay.daily}</b></span>`,
       pay.starBonus && `<span>Brand stars <b>+${money(pay.starBonus)}</b></span>`,
     ].filter(Boolean).join('');
     html += jobCard(c, {
-      state: 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
-      stats: stat('Payout', money(pay.total), 'money') + stat('Shipped to', esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
+      state: g ? 'Part ready to pack' : 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
+      stats: stat('Payout', g ? 'On delivery' : money(pay.total), 'money') + stat('Shipped to', esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
       extra: lines ? `<div class="breakdown">${lines}</div>` : '',
     });
-    html += `<div class="row2"><button class="cta green" data-act="ship" data-id="${o.id}">💵 Ship now</button><button class="cta" data-act="pickup" data-id="${o.id}">📦 Carry +10%</button></div>
+    html += g ? `<button class="cta green" data-act="ship" data-id="${o.id}">📦 Pack this part</button><div class="sub">The customer pays when every part is packed.</div>`
+      : `<div class="row2"><button class="cta green" data-act="ship" data-id="${o.id}">💵 Ship now</button><button class="cta" data-act="pickup" data-id="${o.id}">📦 Carry +10%</button></div>
       <div class="sub">Carry the box to the shipping belt for a hand-delivery bonus.</div>`;
   } else if (o && o.status === 'Printing') {
     const c = product(o), jammed = m.jam > now, dark = state.power > now;
     html += jobCard(c, {
       state: jammed ? '🔧 Jammed — print paused' : dark ? '⚡ Power out — paused' : o.crit ? '⚠️ Critical job' : 'On the print bed', stateClass: jammed || dark || o.crit ? 'alert' : 'printing', rush: o.rush, hot: o.mult,
-      stats: stat('Payout', money(M.payout(state, o, now).total), 'money') + stat('Filament', grams(M.gramsFor(state, c))) + stat('Time left', `<span data-left="${i}"></span>`),
+      stats: stat('Payout', o.grp ? 'Assembly part' : money(M.payout(state, o, now).total), 'money') + stat('Filament', grams(M.gramsFor(state, c)) + ' ' + M.FILAMENTS[M.filOf(c)].name) + stat('Time left', `<span data-left="${i}"></span>`),
     });
     html += `<div class="prog"><div class="lbl"><span>${bayName(i)} · ${type.name}</span><b data-pct="${i}"></b></div><div class="track"><i data-prog="${i}"></i></div></div>`;
     if (jammed) html += `<button class="cta red" data-act="fixjam" data-bay="${i}">🔧 Clear the jam <kbd>B</kbd></button>`;
@@ -1085,9 +1336,10 @@ function floorPanel() {
     const short = !M.canAfford(state, c);
     html += jobCard(c, {
       state: short ? 'Low filament' : 'Ready to print', cycle: true, rush: ui.express,
-      stats: stat('Payout', money(c.pay * (ui.express ? 1 + M.RUSH_BONUS : 1) * M.payMult(state)), 'money') + stat('Filament', grams(M.gramsFor(state, c))) + stat('Print time', t + 's'),
+      stats: stat('Payout', money(c.pay * (ui.express ? 1 + M.RUSH_BONUS : 1) * M.payMult(state)), 'money') + stat('Filament', grams(M.gramsFor(state, c)) + ' ' + M.FILAMENTS[M.filOf(c)].name) + stat('Print time', t + 's'),
     });
-    if (short) html += `<button class="cta" data-act="buy" data-key="${c.g > 1000 ? 'bulk' : 'spool'}">🧵 Buy ${c.g > 1000 ? 'bulk filament · ' + money(SUPPLIES.bulk.cost) : 'filament spool · ' + money(SUPPLIES.spool.cost)}</button>`;
+    const fk = c.g > 1000 ? M.bulkKey(M.filOf(c)) : M.spoolKey(M.filOf(c));
+    if (short) html += `<button class="cta" data-act="buy" data-key="${fk}">🧵 Buy ${SUPPLIES[fk].name} · ${money(M.costOf(state, fk))}</button>`;
     else html += `<button class="cta" data-act="print" data-key="${c.key}">▶ Start print${ui.express ? ' · express' : ''}</button>`;
     html += `<div class="sub">🖨️ ${bayName(i)} · ${type.name}</div>`;
   }
@@ -1118,6 +1370,34 @@ function floorPanel() {
   return html;
 }
 
+// Filament tag for a product: PLA stays quiet, the special types get a coloured chip.
+const filTag = c => { const f = M.filOf(c); return f === 'pla' ? '' : `<i class="fil f-${f}${M.canAfford(state, c) ? '' : ' short'}">${M.FILAMENTS[f].name}</i>`; };
+function assemblySection() {
+  if (level(state) < M.ASM_MIN_LEVEL) return `<div class="sec">🏆 Assembly contracts <span class="meta">🔒 Level ${M.ASM_MIN_LEVEL}</span></div>`;
+  const now = Date.now();
+  let html = `<div class="sec">🏆 Assembly contracts <span class="meta">Rating <b class="stars">${stars(state.rep || 0)}</b></span></div><div class="list">`;
+  for (const g of state.groups) {
+    const A = M.ASSEMBLIES[g.kind], parts = state.orders.filter(o => o.grp === g.gid), late = now > g.due;
+    const chips = A.parts.map((k, i) => {
+      const o = parts.find(o => o.key === k), c = contract(k);
+      const st = !o ? 'done' : o.status === 'Ready' ? 'ready' : o.status === 'Printing' ? 'printing' : M.canAfford(state, c) ? 'queued' : 'short';
+      return `<span class="part ${st}" title="${esc(c.name)} · ${M.FILAMENTS[M.filOf(c)].name}">${st === 'done' ? '✓' : st === 'ready' ? '📦' : st === 'printing' ? '🖨️' : st === 'short' ? '🧵' : '·'} ${esc(c.name)}</span>`;
+    }).join('');
+    html += `<div class="item asm ${late ? 'late' : ''}"><span class="ic big">${A.icon}</span><span class="tx"><b>${esc(A.name)} <small>${g.done}/${g.parts}</small></b>
+      <span>${late ? '⚠️ Late — half pay' : 'Due in'} <em data-until="${late ? g.due + g.limit * 1000 : g.due}"></em>${late ? ' before they cancel' : ''}</span><span class="parts">${chips}</span></span>
+      <span class="end"><b>${money(g.pay * (late ? 0.5 : 1) * M.payMult(state))}</b></span></div>`;
+  }
+  state.asmOffers.forEach((off, i) => {
+    const A = M.ASSEMBLIES[off.kind], b = M.asmBlocker(state, i);
+    const fils = [...new Set(A.parts.map(k => M.filOf(contract(k))))].map(f => `<i class="fil f-${f}">${M.FILAMENTS[f].name}</i>`).join('');
+    html += `<button class="item asmoffer" data-act="asm" data-i="${i}" ${b ? 'disabled' : ''}><span class="ic big">${A.icon}</span>
+      <span class="tx"><b>${esc(A.name)}</b><span>${esc(A.client)} · ${A.parts.length} parts · ${mmss(M.asmLimit(state, off.kind))} deadline ${fils}</span></span>
+      <span class="end"><b>${money(M.asmPay(state, off.kind) * M.payMult(state))}</b><span>${b ? esc(b) : 'Accept ›'}</span></span></button>`;
+  });
+  const next = Object.entries(M.ASSEMBLIES).find(([, A]) => A.rep > Math.floor(state.rep || 0));
+  html += `</div><p class="note">Every part ships separately; the customer pays when the last one arrives. On time: +½★ rating. Late: half pay and −1★.${next ? ` ${next[1].icon} ${next[1].name} contracts unlock at ${next[1].rep}★.` : ''}</p>`;
+  return html;
+}
 function ordersPanel() {
   let html = `<div class="ph"><h2>Order board</h2><span class="meta">${state.orders.length} / ${M.MAX_ORDERS} active</span></div>`;
   if (state.hot.length) {
@@ -1125,17 +1405,18 @@ function ordersPanel() {
     for (const h of state.hot) {
       const c = contract(h.key);
       html += `<button class="item hot" data-act="hot" data-key="${h.key}"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span>
-        <span class="tx"><b>${esc(c.name)} <i class="mult">×${h.mult}</i></b><span>${esc(h.client)} · ${grams(M.gramsFor(state, c))} · <em data-hotleft="${h.key}"></em></span></span>
+        <span class="tx"><b>${esc(c.name)} <i class="mult">×${h.mult}</i></b><span>${esc(h.client)} · ${grams(M.gramsFor(state, c))} ${filTag(c)} · <em data-hotleft="${h.key}"></em></span></span>
         <span class="end"><b>${money(c.pay * h.mult * M.payMult(state))}</b><span>${M.idleBay(state) >= 0 ? 'Print ›' : 'Queue ›'}</span></span></button>`;
     }
     html += '</div>';
   }
+  html += assemblySection();
   html += `<div class="seg" style="margin-top:12px"><button class="${ui.express ? '' : 'on'}" data-act="express" data-v="0">Standard</button><button class="${ui.express ? 'on' : ''}" data-act="express" data-v="1">⚡ Express +30%</button></div>
     <p class="note">${ui.express ? 'Express pays 30% more if you ship within 12 s of the print finishing.' : 'Pick a contract to start printing. Busy bays and low filament send new orders to the queue.'}</p>
     <div class="sec">Available contracts <span class="meta">${state.stars ? '⭐ +' + state.stars * 15 + '% incl.' : 'Base payout'}</span></div><div class="list">`;
   for (const c of unlocked()) {
     html += `<button class="item" data-act="print" data-key="${c.key}" data-anybay="1"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span>
-      <span class="tx"><b>${esc(c.name)}</b><span>${esc(c.client)} · ${grams(M.gramsFor(state, c))} · ${c.t}s</span></span>
+      <span class="tx"><b>${esc(c.name)}</b><span>${esc(c.client)} · ${grams(M.gramsFor(state, c))} ${filTag(c)} · ${c.t}s</span></span>
       <span class="end"><b>${money(c.pay * (ui.express ? 1 + M.RUSH_BONUS : 1) * M.payMult(state))}</b><span>${M.idleBay(state) >= 0 ? 'Print ›' : 'Queue ›'}</span></span></button>`;
   }
   html += '</div>';
@@ -1150,8 +1431,9 @@ function ordersPanel() {
     for (const o of state.orders) {
       const c = product(o);
       const pill = o.status === 'Ready' ? '<span class="pill ready">Ready</span>' : o.status === 'Printing' ? `<span class="pill printing">${bayName(o.bay)}</span>` : '<span class="pill queued">Queued</span>';
-      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${o.rush ? ' ⚡' : ''}${o.mult > 1 ? ' 🔥' : ''}</b><span>#${String(o.id).padStart(3, '0')} · ${esc(c.client)}</span></span>${pill}
-        ${o.status === 'Ready' && state.carrying !== o.id ? `<button class="mini" data-act="ship" data-id="${o.id}">Ship</button>` : ''}${o.status === 'Queued' ? `<button class="mini" data-act="cancel" data-id="${o.id}">✕</button>` : ''}</div>`;
+      const g = o.grp && state.groups.find(g => g.gid === o.grp);
+      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${o.rush ? ' ⚡' : ''}${o.mult > 1 ? ' 🔥' : ''} ${filTag(c)}</b><span>#${String(o.id).padStart(3, '0')} · ${g ? M.ASSEMBLIES[g.kind].icon + ' part of the ' + esc(M.ASSEMBLIES[g.kind].name.toLowerCase()) : esc(c.client)}</span></span>${pill}
+        ${o.status === 'Ready' && state.carrying !== o.id ? `<button class="mini" data-act="ship" data-id="${o.id}">${g ? 'Pack' : 'Ship'}</button>` : ''}${o.status === 'Queued' && !g ? `<button class="mini" data-act="cancel" data-id="${o.id}">✕</button>` : ''}</div>`;
     }
     html += '</div>';
   }
@@ -1177,8 +1459,16 @@ function buildPanel() {
     });
     html += `</div><p class="note">Each printer runs its own batch. Tap a machine on the floor to use that bay.${state.expanded ? '' : ' Buy the <b>Foundry annex</b> under Upgrades for six more bays.'}</p>`;
   } else if (ui.sub === 'supplies') {
-    for (const [k, p] of Object.entries(SUPPLIES)) html += row(k, p, p.summary);
-    html += `</div><p class="note">On hand: <b>${grams(state.material)}</b>. Every batch consumes filament when it starts.${state.supply ? ' Your supply contract restocks below 1,500 g.' : ''}</p>`;
+    const used = M.filamentsInUse(state);
+    for (const f of M.FIL_KEYS) {
+      const F = M.FILAMENTS[f], have = M.stock(state, f), users = CONTRACTS.filter(c => M.filOf(c) === f && !M.designLock(state, c));
+      const buyBtn = k => { const b = M.blocker(state, k); return `<button class="buy" data-act="buy" data-key="${k}" ${b ? 'disabled' : ''}>${SUPPLIES[k].grams / 1000} kg · ${b || money(M.costOf(state, k))}</button>`; };
+      html += `<div class="item filrow" style="--fc:${F.color}"><span class="ic sm filchip">${F.name}</span><span class="tx"><b>${F.name} · ${grams(have)}${have < 1500 && used.has(f) ? ' <i class="lowtag">low</i>' : ''}</b>
+        <span>${F.desc}${users.length ? ' · used by ' + users.slice(0, 3).map(c => esc(c.name.toLowerCase())).join(', ') + (users.length > 3 ? ` +${users.length - 3}` : '') : f === 'pla' ? '' : ' · nothing unlocked needs it yet'}</span>
+        ${state.supply ? `<label class="minitoggle"><input type="checkbox" data-act="supplymix" data-f="${f}" ${state.supplyOff[f] ? '' : 'checked'}> Auto-restock${f === 'pla' ? '' : ' when in use'}</label>` : ''}</span>
+        <span class="btns">${buyBtn(M.spoolKey(f))}${buyBtn(M.bulkKey(f))}</span></div>`;
+    }
+    html += `</div><p class="note">Each product prints in one filament type; special types cost more and pay more. <kbd>R</kbd> restocks whichever type is holding a job up.${state.supply ? ' Your supply contract tops up each ticked type below 1,500 g.' : ' A <b>supply contract</b> (Upgrades) restocks automatically.'}${M.twist(state).fil ? ' 🧵 Supplier glut: filament is half price.' : ''}</p>`;
   } else {
     for (const [k, p] of Object.entries(UPGRADES)) html += row(k, p, p.summary + (k === 'staff' ? ` (${state.staff}/3 hired)` : ''));
     html += '</div>';
@@ -1195,10 +1485,12 @@ function careerPanel() {
       <div class="lbl"><span>Level ${lvl}</span><b>${M.xpInLevel(state)} / ${M.xpNeed(state)} XP</b></div><div class="track"><i style="width:${M.xpPct(state).toFixed(1)}%"></i></div></div>
     <div class="tiles"><div><small>Revenue</small><b>${money(state.revenue)}</b></div><div><small>Shipped</small><b>${state.completed}</b></div><div><small>Hot orders</small><b>${state.hotShipped || 0}</b></div></div>
     <div class="row2" style="margin-top:10px"><button class="cta alt" style="margin:0;font-size:14px" data-act="map">🗺️ District map</button><button class="cta alt" style="margin:0;font-size:14px" data-act="journal">⭐ Journal ${state.district.relics.length}/${D.RELICS.length}</button></div>
+    ${dailyCard()}
     <div class="sec">Franchise <span class="meta">⭐ ${state.stars || 0} star${state.stars === 1 ? '' : 's'} · +${(state.stars || 0) * 15}% payouts</span></div>
+    ${state.twist ? `<div class="twistnow"><span>${M.TWISTS[state.twist].icon}</span><div><b>This shop: ${M.TWISTS[state.twist].name}</b><small>${M.TWISTS[state.twist].desc}</small></div></div>` : ''}
     <div class="franchise ${canF ? 'ready' : ''}"><img src="${art('star')}" alt="">
       <div class="tx"><b>${canF ? `Sell for +${avail} brand star${avail > 1 ? 's' : ''}` : 'Grow this shop to franchise'}</b>
-      <p>Start shop #${(state.franchises || 0) + 2} with ${money(500 + 500 * ((state.stars || 0) + Math.max(1, avail)) + 5000 * M.perk(state, 'investor'))}, and every payout +15% per star, forever. Districts, blueprints, Easter eggs, objectives and your catalog carry over.</p>
+      <p>Start shop #${(state.franchises || 0) + 2} with ${money(500 + 500 * ((state.stars || 0) + Math.max(1, avail)) + 5000 * M.perk(state, 'investor'))}, and every payout +15% per star, forever. You pick a twist for the new shop. Districts, blueprints, Easter eggs, objectives and your catalog carry over.${D.harborOpen(state) ? '' : ' <b>Your first franchise opens Harbour Row.</b>'}</p>
       <div class="track"><i style="width:${Math.min(100, (state.runRevenue || 0) / (canF ? nextStar : M.FRANCHISE_MIN) * 100).toFixed(1)}%"></i></div>
       <small>${money(state.runRevenue || 0)} this shop · ${canF ? 'next star at ' + money(nextStar) : 'franchise at ' + money(M.FRANCHISE_MIN)}</small></div>
       ${canF ? '<button class="buy" data-act="franchise">Franchise</button>' : ''}</div>
@@ -1221,6 +1513,45 @@ function careerPanel() {
   return html + '</div>';
 }
 
+function dailyCard() {
+  if (level(state) < 2) return '';
+  const now = Date.now(), d = state.daily, plan = M.dailyPlan(state, M.dayKey(now)), mod = M.DAILY_MODS[plan.mod];
+  const played = d.lastKey === plan.key, best = d.key === plan.key ? d.best : 0;
+  const on = M.dailyOn(state, now);
+  return `<div class="sec">📅 Daily rush <span class="meta">🔥 ${d.streak || 0}-day streak${d.top ? ' · best ever ' + money(d.top) : ''}</span></div>
+    <div class="daily ${on ? 'live' : ''}"><div class="feat">${plan.feat.map(k => { const c = contract(k); return `<span><img src="${art(c.key, c.hue)}" alt="">${esc(c.name)}</span>`; }).join('')}</div>
+      <p><b>${mod.name}</b> · ${mod.desc} Three minutes, using your own shop. Score = everything you ship.${played ? '' : ' First run today pays a streak bonus.'}</p>
+      ${on ? `<p class="live">Running · score <b>${money(d.run.score)}</b> · <em data-until="${d.run.until}"></em> left</p>` : `<button class="buy" data-act="daily">${played ? `Play again · today’s best ${money(best)}` : '▶ Start today’s rush'}</button>`}</div>`;
+}
+function openDaily() {
+  const now = Date.now();
+  if (M.dailyOn(state, now)) { setTab('career'); return toast(`📅 Daily rush running · score ${money(state.daily.run.score)}.`, 'gold'); }
+  const plan = M.dailyPlan(state, M.dayKey(now)), mod = M.DAILY_MODS[plan.mod];
+  openModal(`<div class="kicker">${M.dayKey(now)} · same picks for everyone at your level</div><h2>📅 Daily rush</h2>
+    <div class="daily"><div class="feat">${plan.feat.map(k => { const c = contract(k); return `<span><img src="${art(c.key, c.hue)}" alt="">${esc(c.name)}</span>`; }).join('')}</div>
+    <p><b>${mod.name}</b> · ${mod.desc}</p></div>
+    <p class="note">You get 3 minutes. Everything you ship counts toward your score, and the featured products pay extra. The first run each day adds a bonus of 10% of your score per streak day (up to 50%). Tip: queue featured products on every bay before you start.</p>
+    <button class="cta" data-act="dailygo">▶ Start the 3-minute rush</button>`);
+}
+function startDaily() {
+  const r = M.startDaily(state, Date.now());
+  if (!r) return;
+  closeModal(); sfx.fanfare();
+  banner('📅 Daily rush', `${r.feat.map(k => contract(k).name).join(' + ')} · ${M.DAILY_MODS[r.mod].name} · 3:00`, 'gold');
+  ui.featured = r.feat[0]; setTab('orders');
+  commit();
+}
+function dailyStep(now) {
+  const res = M.finishDaily(state, now);
+  if (!res) return;
+  sfx.fanfare(); celebrate(res.newBest ? 1.6 : 0.8);
+  openModal(`<div class="kicker">Daily rush · ${M.DAILY_MODS[res.mod].name}</div><h2>${res.newBest ? '🏅 New best for today!' : 'Time!'}</h2>
+    <div class="tiles"><div><small>Score</small><b class="up">${money(res.score)}</b></div><div><small>Today’s best</small><b>${money(res.best)}</b></div><div><small>Streak</small><b>🔥 ${res.streak}</b></div></div>
+    ${res.bonus ? `<p class="note">Streak bonus paid: <b>${money(res.bonus)}</b> (${Math.min(5, res.streak) * 10}% of your score).</p>` : res.first ? '' : '<p class="note">The streak bonus is paid on your first run each day. Replays only chase your best.</p>'}
+    <p class="note">Come back tomorrow for new picks and to keep your streak going.</p>
+    <button class="cta green" data-act="close">Back to work</button>`);
+  commit();
+}
 function ticketHTML() {
   const i = ui.bay < state.machines.length ? ui.bay : 0;
   const o = orderOnBay(i);
@@ -1229,10 +1560,10 @@ function ticketHTML() {
     const co = state.orders.find(x => x.id === state.carrying); c = product(co);
     small = 'Carrying'; name = c.name; detail = 'Drop at the shipping belt · +10%'; btn = `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="walkbelt">🚚 Deliver</button>`;
   } else if (o?.status === 'Ready') {
-    c = product(o); small = `${bayName(i)} · Ready`; name = c.name; detail = `${money(M.payout(state, o).total)} · box waiting`;
-    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="ship" data-id="${o.id}">💵 Ship</button>`;
+    c = product(o); small = `${bayName(i)} · Ready`; name = c.name; detail = o.grp ? 'Assembly part · pack it' : `${money(M.payout(state, o).total)} · box waiting`;
+    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="ship" data-id="${o.id}">${o.grp ? '📦 Pack' : '💵 Ship'}</button>`;
   } else if (o?.status === 'Printing') {
-    c = product(o); small = `${bayName(i)} · Printing${o.mult > 1 ? ' · 🔥' : ''}`; name = c.name; detail = `${money(M.payout(state, o).total)} · <span data-left="${i}"></span> left`;
+    c = product(o); small = `${bayName(i)} · Printing${o.mult > 1 ? ' · 🔥' : ''}`; name = c.name; detail = `${o.grp ? 'Assembly part' : money(M.payout(state, o).total)} · <span data-left="${i}"></span> left`;
     btn = o.tune ? '' : `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="tune" data-id="${o.id}">📈 Tune printer</button>`;
   } else {
     c = contract(ui.featured); small = 'Next batch'; name = c.name; detail = `${money(c.pay * M.payMult(state))} · ${c.qty} pieces`;
@@ -1260,8 +1591,9 @@ function renderUI() {
   const ev = eventBarHTML(Date.now());
   if (ev !== ui.eventHTML) { $('eventBar').innerHTML = ev; $('eventBar').hidden = !ev; ui.eventHTML = ev; $('eventBar').className = 'eventbar ' + (state.power > Date.now() || state.machines.some(m => m.jam > Date.now()) ? 'alert' : 'fest'); }
   const isStalled = stalled();
-  $('material').closest('.vital').classList.toggle('low', isStalled || state.material < 300);
-  if (isStalled && !ui.stallWarned) { ui.stallWarned = true; sfx.error(); toast('🧵 Out of filament — bays are stalled. Press R to restock.', 'warn', 4200); }
+  const inUse = [...M.filamentsInUse(state)];
+  $('material').closest('.vital').classList.toggle('low', isStalled || inUse.some(f => M.stock(state, f) < 300));
+  if (isStalled && !ui.stallWarned) { ui.stallWarned = true; sfx.error(); toast(`🧵 Out of ${M.FILAMENTS[restockType()].name} — bays are stalled. Press R to restock.`, 'warn', 4200); }
   if (!isStalled) ui.stallWarned = false;
   $('combo').hidden = !(state.combo > 1); $('combo').textContent = `🎯 Combo ×${state.combo}`;
   const g = ui.step ? `<i class="arr">➤</i><span class="gi">${ui.step.icon}</span><span class="gt"><small>Next step</small><b>${esc(ui.step.text)}</b></span><em class="gd"></em>` : '';
@@ -1284,7 +1616,8 @@ function renderUI() {
   if (!hot2 && ob) ob.remove();
   if (state.district.view === 'first') { if (fp) { fp.focusKey = null; } } else world.game.onHint(world.near);
   // HUD
-  $('material').textContent = grams(state.material);
+  const mat = grams(state.material) + inUse.filter(f => f !== 'pla').map(f => `<i class="fdot f-${f}${M.stock(state, f) < 300 ? ' low' : ''}" title="${M.FILAMENTS[f].name}: ${grams(M.stock(state, f))}">${(M.stock(state, f) / 1000).toFixed(1)}k</i>`).join('');
+  if (mat !== ui.matHTML) { $('material').innerHTML = mat; ui.matHTML = mat; $('material').title = M.FIL_KEYS.map(f => `${M.FILAMENTS[f].name}: ${grams(M.stock(state, f))}`).join(' · '); }
   $('level').textContent = pad2(level(state));
   $('xpFill').style.width = M.xpPct(state).toFixed(1) + '%';
   $('stars').hidden = !state.stars; $('stars').textContent = '⭐' + state.stars;
@@ -1357,7 +1690,19 @@ document.addEventListener('click', e => {
     case 'buy': buy(d.key); break;
     case 'upgrade': upgradeBay(+d.bay); break;
     case 'claim': claim(d.id); break;
-    case 'franchise': franchise(b); break;
+    case 'franchise': franchise(); break;
+    case 'twistpick': franchiseWith(d.id); break;
+    case 'asm': acceptAssembly(+d.i); break;
+    case 'supplymix': state.supplyOff = { ...state.supplyOff, [d.f]: !b.checked }; if (b.checked) delete state.supplyOff[d.f]; sfx.click(); commit(); break;
+    case 'daily': openDaily(); break;
+    case 'dailygo': startDaily(); break;
+    case 'exportsave': exportSave(); sfx.click(); break;
+    case 'copysave': copySave(); break;
+    case 'importsave': importPrompt(); sfx.click(); break;
+    case 'loadsave': loadSave(b); break;
+    case 'krakenmenu': openKraken(); break;
+    case 'krakenstart': startKraken(d.diff); break;
+    case 'hatch': krakenHatch(+d.h); break;
     case 'express': ui.express = d.v === '1'; sfx.click(); break;
     case 'guide': followStep(); break;
     case 'collect': { closeModal(); const off = state.offline; state.offline = null; if (off?.earned > 0) { sfx.cash(); coins(Math.min(16, 4 + off.shipped)); } commit(); break; }
@@ -1503,7 +1848,7 @@ try {
   state.district.view = 'overview';
 }
 setView(state.district.view);
-window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; } };
+window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; } };
 
 let last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -1529,13 +1874,15 @@ function frame(t) {
       if (isFirst()) fp.shipAnim(true); else world.shipAnim();
       clerkAcc = clerkAcc || { n: 0, total: 0, at: now };
       clerkAcc.n += r.shipped.length; clerkAcc.total += total; clerkAcc.name = product(r.shipped[0].order).name.toLowerCase();
+      for (const x of r.shipped) if (x.groupDone) assemblyShipped(x, true);
       const lv = Math.max(0, ...r.shipped.map(x => x.levelUp));
       if (lv) levelUp(lv);
       commit();
     }
     if (clerkAcc && now - clerkAcc.at > 2500) { toast(`🧾 Clerk shipped ${clerkAcc.n > 1 ? clerkAcc.n + ' orders' : clerkAcc.name} · +${money(clerkAcc.total)}`, 'good'); clerkAcc = null; }
     if (r.rescued) { flash('material'); toast('🧵 Out of filament and cash: your supplier fronted you a free 1,000 g spool.', 'gold', 4200); commit(); }
-    if (r.bought) { flash('material'); toast(`🚚 Supply contract delivered ${r.bought * 5} kg of filament · −${money(r.bought * SUPPLIES.bulk.cost)}`); commit(); }
+    if (r.bought) { flash('material'); toast(`🚚 Supply contract delivered ${r.bought} bulk box${r.bought > 1 ? 'es' : ''} of filament.`); commit(); }
+    for (const g of r.expired || []) { sfx.error(); toast(`😞 The ${M.ASSEMBLIES[g.kind].name.toLowerCase()} customer gave up waiting. Parts scrapped, rating ${stars(state.rep)}.`, 'warn', 5000); commit(); }
   }
   if (hotAcc > 1) {
     hotAcc = 0;
@@ -1545,6 +1892,9 @@ function frame(t) {
     if (fresh.length || state.hot.length !== n0) dirty = true;
     for (const h of fresh) if (h.mult >= 2) toast(`🔥 2× hot order: ${contract(h.key).name.toLowerCase()} · ${h.client}`, 'gold', 3600);
     eventStep(); checkAch();
+    if (M.refreshAssembly(state, now)) dirty = true;
+    if (state.daily.run && state.daily.run.until <= now && !$('modal').classList.contains('open')) dailyStep(now);
+    if (state.groups.length || M.dailyOn(state, now)) dirty = true;
     if (ui.eventHTML || (state.power === 0 && ui.lastPower)) dirty = true;
     ui.lastPower = state.power;
   }

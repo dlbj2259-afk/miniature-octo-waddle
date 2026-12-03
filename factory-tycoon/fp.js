@@ -5,8 +5,8 @@ import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
-import { DISTRICTS, RELICS, districtAt, CHANNELS } from './district.js';
-import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money } from './model.js';
+import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD } from './district.js';
+import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
   [-5, -13.5], [-8.8, -13.5], [-5, -9], [-8.8, -9], [-5, -4.5], [-8.8, -4.5],
@@ -17,6 +17,7 @@ const GATES = {
   market: { in: [-17, 4.6], out: [-17, 1.5] },
   garage: { in: [17, 4.6], out: [17, 1.5] },
   vault: { in: [0, 23.6], out: [0, 20.5] },
+  harbor: { in: [37, 4.8], out: [37, 1.5] },
 };
 const EYE = 1.62, R = 0.3, TAU = Math.PI * 2;
 const DAY_LEN = 480;                               // real seconds per in-game day
@@ -500,23 +501,25 @@ export class FirstPerson {
     const T = this.tex;
     // Ground, sidewalks, roads, curbs
     this.box(-60, -60, 120, 140, -0.2, 0.2, '#b9c0cc', { tex: T.pavers, tile: 2.2, shadow: false });
-    this.box(-27, 0, 54, 3, -0.15, 0.17, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
+    this.box(-27, 0, 73.5, 3, -0.15, 0.17, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
     this.box(-2.5, 3, 5, 19, -0.15, 0.17, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
-    for (let x = -26; x < 27; x += 3) if (Math.abs(x + 0.7) > 3) this.box(x, 1.42, 1.4, 0.16, 0.02, 0.02, '#eed198', { shadow: false });
+    for (let x = -26; x < 46; x += 3) if (Math.abs(x + 0.7) > 3) this.box(x, 1.42, 1.4, 0.16, 0.02, 0.02, '#eed198', { shadow: false });
     for (let z = 4; z < 22; z += 3) this.box(-0.08, z, 0.16, 1.4, 0.02, 0.02, '#eed198', { shadow: false });
     for (let i = 0; i < 6; i++) this.box(-2.3 + i * 0.8, 3.2, 0.45, 1.6, 0.02, 0.02, '#f4f0e4', { shadow: false });   // crosswalk
     const curb = '#b8bcc2';
-    this.box(-27, -0.16, 15, 0.16, 0, 0.12, curb); this.box(12, -0.16, 15, 0.16, 0, 0.12, curb);
-    this.box(-27, 3, 24.5, 0.16, 0, 0.12, curb); this.box(2.5, 3, 24.5, 0.16, 0, 0.12, curb);
+    this.box(-27, -0.16, 15, 0.16, 0, 0.12, curb); this.box(12, -0.16, 34.5, 0.16, 0, 0.12, curb);
+    this.box(-27, 3, 24.5, 0.16, 0, 0.12, curb); this.box(2.5, 3, 44, 0.16, 0, 0.12, curb);
     this.box(-2.66, 3.16, 0.16, 18.8, 0, 0.12, curb); this.box(2.5, 3.16, 0.16, 18.8, 0, 0.12, curb);
     // Bounds walls + skyline
-    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, 27.5, -20.2], [-27.5, 40.2, 27.5, 40.5], [-27.8, -20.5, -27.5, 40.5], [27.5, -20.5, 27.8, 40.5]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    const E = WORLD.x1;
+    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, 40.2, E, 40.5], [-27.8, -20.5, -27.5, 40.5], [E, -20.5, E + 0.3, 40.5]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
     this.buildSkyline();
     this.buildStreetFurniture();
     this.buildFoundry();
     this.buildMarket();
     this.buildGarage();
     this.buildVault();
+    this.buildHarbor();
     this.buildOutskirts();
   }
   buildSkyline() {
@@ -792,6 +795,68 @@ export class FirstPerson {
     this.serpentRig();
     this.sign(0, 29.08, 9.6, 0.9, 0.55, signTexture('CHIEF PONTIAC.EXE', { bg: '#20262c', fg: '#f5e7cf', stripe: '#ff6b7a', h: 160 }), 'south');
   }
+  // ---------- Harbour Row: east along Pike Street, past Motor Works ----------
+  buildHarbor() {
+    const a = DISTRICTS.find(d => d.id === 'harbor'), T = this.tex;
+    const water = this.waterMat = new THREE.MeshStandardMaterial({ color: '#1d5f86', emissive: new THREE.Color('#0b2e44'), roughness: 0.08, metalness: 0.4, transparent: true, opacity: 0.92 });
+    this.box(a.x, a.z, a.w, a.d, -0.05, 0.07, '#c9b48f', { tex: T.pavers, tile: 1.4, shadow: false });
+    this.enclosure(a, 'south', 34, 40, 4.4, '#7fb6cf', T.panel, 1);
+    this.box(33, 3.7, 8, 0.3, 4.5, 1.2, '#123a4a');
+    this.sign(37, 3.68, 7.6, 1.1, 5.1, signTexture('HARBOUR ROW', { bg: '#123a4a', fg: '#9fe6ff', stripe: '#5fc8e8' }), 'south');
+    this.sign(37, 4.02, 7.6, 1.1, 5.1, signTexture('HARBOUR ROW', { bg: '#123a4a', fg: '#9fe6ff', stripe: '#5fc8e8' }), 'north');
+    // The deep berth: a walled basin on the east side where the Kraken lives.
+    this.box(38.5, 8, 6.2, 13.7, 0.0, 0.04, '#fff', { mat: water, shadow: false });
+    const rim = '#6b7480';
+    this.box(38.2, 7.7, 6.5, 0.3, 0, 0.6, rim, { solid: true, tex: T.concrete, tile: 1 });
+    this.box(38.2, 7.7, 0.3, 14, 0, 0.6, rim, { solid: true, tex: T.concrete, tile: 1 });
+    for (let z = 8.6; z < 21.5; z += 2.2) { this.cylinder(38.05, z, 0.16, 0.6, 0.5, this.mat('#2b333a', null, { rough: 0.5, metal: 0.5 })); }
+    // Gantry crane over the basin
+    const steel = this.mat('#f0a830', null, { rough: 0.4, metal: 0.5 });
+    for (const z of [9.0, 20.6]) this.box(37.2, z, 0.45, 0.45, 0, 7.6, '#fff', { mat: steel, solid: true });
+    this.box(37.2, 9.0, 0.45, 12.05, 7.6, 0.45, '#fff', { mat: steel });
+    this.box(37.2, 14.6, 7.3, 0.5, 7.4, 0.6, '#fff', { mat: steel });
+    this.box(43.0, 14.45, 1.2, 0.8, 6.6, 0.8, '#fff', { mat: this.mat('#3a3f4a') });
+    this.box(43.55, 14.8, 0.06, 0.06, 3.2, 3.4, '#20262c');
+    this.box(43.25, 14.5, 0.7, 0.7, 2.6, 0.6, '#fff', { mat: this.mat('#e04f5f', null, { rough: 0.4, metal: 0.4 }) });
+    // Shipping containers on the west side
+    const cont = (x, z, y, col) => { this.box(x, z, 3.6, 1.5, y, 1.5, '#fff', { solid: y === 0, mat: this.mat(col, null, { rough: 0.6, metal: 0.3 }) }); for (let i = 0; i < 7; i++) this.box(x + 0.2 + i * 0.5, z - 0.02, 0.08, 0.02, y + 0.1, 1.3, '#00000033', { mat: this.mat('#1b1f26') }); };
+    cont(29.4, 20.2, 0, '#2f7bd6'); cont(29.4, 20.2, 1.5, '#e04f5f'); cont(29.4, 18.5, 0, '#3fc4ad'); cont(29.4, 16.8, 0, '#f0a830'); cont(29.4, 18.5, 1.5, '#8a96a3');
+    // Blueprint counter + the Kraken horn terminal
+    this.counter(31, 13.1, 'harbor', '#5fc8e8');
+    this.box(36.4, 14.8, 1.0, 1.6, 0, 1.1, '#123a4a', { solid: true, station: { kind: 'kraken' } });
+    this.box(36.38, 15.0, 0.05, 1.2, 1.1, 0.5, '#ff8fb8', { mat: this.mat('#ff8fb8', '#ff4f8f', { glow: 2 }), station: { kind: 'kraken' } });
+    this.cylinder(36.9, 15.6, 0.22, 1.1, 0.9, this.mat('#c9a26b', null, { rough: 0.3, metal: 0.8 }));
+    this.sign(36.36, 15.6, 2.2, 0.45, 1.85, signTexture('KRAKEN HORN', { bg: '#2a0f1f', fg: '#ffb3cf', stripe: '#ff8fb8', h: 120 }), 'west');
+    const hl = new THREE.PointLight('#5fc8e8', 18, 16, 1.6); hl.position.set(41.5, 4, -15); this.scene.add(hl); this.points.push(hl); this.harborLight = hl;
+    this.krakenRig();
+    // Waterfront south of Pike Street: open water, a railing and a couple of moored boats.
+    this.box(27.6, -19.8, 18.8, 18.9, 0.0, 0.03, '#fff', { mat: water, shadow: false });
+    this.box(27.4, -0.9, 19.1, 0.2, 0, 1.0, '#9aa1a8', { solid: true, mat: this.mat('#9aa1a8', null, { rough: 0.4, metal: 0.6 }) });
+    this.box(27.4, -20, 0.2, 19.1, 0, 1.0, '#9aa1a8', { solid: true, mat: this.mat('#9aa1a8', null, { rough: 0.4, metal: 0.6 }) });
+    for (const [x, z, col] of [[31, -8, '#e8e4dc'], [39, -14, '#e04f5f'], [42, -5, '#2f7bd6']]) {
+      this.box(x, z, 4.2, 1.6, 0, 0.7, '#fff', { mat: this.mat(col, null, { rough: 0.4 }) });
+      this.box(x + 1.2, z + 0.3, 1.6, 1.0, 0.7, 0.7, '#fff', { mat: this.mat('#f4f0e4') });
+      this.box(x + 1.9, z + 0.75, 0.08, 0.08, 1.4, 2.4, '#3a3f4a');
+    }
+  }
+  krakenRig() {
+    const g = new THREE.Group(); g.position.set(41.6, 0, -14.8); this.scene.add(g); this.kraken = g;
+    const mat = this.krakenMat = new THREE.MeshStandardMaterial({ color: '#a8366a', emissive: new THREE.Color('#ff4f8f'), emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.1 });
+    const geo = new THREE.SphereGeometry(1, 12, 10);
+    this.tentacles = [];
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * TAU, segs = [];
+      for (let i = 0; i < 8; i++) {
+        const m = new THREE.Mesh(geo, mat), r = 0.42 * (1 - i / 9.5);
+        m.scale.setScalar(r); m.castShadow = true; m.userData.station = { kind: 'kraken' }; this.pickables.push(m);
+        g.add(m); segs.push(m);
+      }
+      this.tentacles.push({ a, segs, phase: k * 1.37 });
+    }
+    const head = new THREE.Mesh(geo, mat); head.scale.set(1.5, 0.8, 1.5); head.position.y = -0.1; g.add(head); this.krakenHead = head;
+    const eye = this.krakenEye = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: new THREE.Color('#ffb020'), emissiveIntensity: 2 });
+    for (const x of [-0.5, 0.5]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), eye); e.position.set(x, 0.45, 1.15); g.add(e); }
+  }
   serpentRig() {
     const g = new THREE.Group(); this.scene.add(g); this.serpent = g;
     g.position.set(-6.6, 0, -36.2);
@@ -1014,7 +1079,7 @@ export class FirstPerson {
   // ---------- dynamic: printers, pad, relics ----------
   refresh() {
     const s = this.s;
-    const sig = [s.machines.map(m => m.type + m.lvl).join('/'), s.expanded, s.district.relics.join('/'), s.district.patterns.join('/'), s.district.bossWon].join('|');
+    const sig = [s.machines.map(m => m.type + m.lvl).join('/'), s.expanded, s.district.relics.join('/'), s.district.patterns.join('/'), s.district.bossWon, s.supply, s.clerk, s.boost, s.staff].join('|');
     if (sig === this.sig) return;
     this.sig = sig;
     this.dyn.clear();
@@ -1072,12 +1137,94 @@ export class FirstPerson {
       const sg = this.sign(3.5, -7, 3.2, 0.6, 1.6, signTexture('ANNEX · ' + money(UPGRADES.expand.cost), { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'west', this.dyn);
       sg.userData.station = st; sg.userData.dyn = true; this.pickables.push(sg);
     }
+    this.buildAutomation(D);
     this.relicMeshes = [];
     for (const r of RELICS) {
       if (s.district.relics.includes(r.id)) continue;
       const col = { spool: '#ffd166', tape: '#e04f5f', car: '#ffb05c', token: '#c77dff' }[r.id];
       const m = D(r.x - 0.18, r.z - 0.18, 0.36, 0.36, 0.05, 0.28, col, { mat: this.mat(col, col, { glow: 1.2 }), station: { kind: 'relic', id: r.id } });
       this.relicMeshes.push(m);
+    }
+  }
+
+  // ---------- visible automation: conveyors, robot arms, coolant lines ----------
+  buildAutomation(D) {
+    const s = this.s, metal = c => this.mat(c, null, { rough: 0.35, metal: 0.7 });
+    this.auto = { carriers: [], boxes: [], arms: [], beltArm: null };
+    const rail = (x, z0, z1, col) => {
+      D(x - 0.1, Math.min(z0, z1), 0.2, Math.abs(z1 - z0), 3.45, 0.12, col, { mat: metal(col), shadow: false });
+      for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 3) D(x - 0.04, z, 0.08, 0.08, 3.57, 1.45, '#3a3f4a', { shadow: false });
+    };
+    // Supply contract: an overhead monorail carries spools from the rack up the west bay row.
+    if (s.supply) {
+      rail(-6.9, -18.0, -3.2, '#5fd48f');
+      const cols = [...filamentsInUse(s)].map(f => FILAMENTS[f].color);
+      for (let i = 0; i < 6; i++) {
+        const g = new THREE.Group(); this.dyn.add(g);
+        const trolley = new THREE.Mesh(this.geo, metal('#2b333a')); trolley.scale.set(0.3, 0.16, 0.36); trolley.position.y = 3.37; g.add(trolley);
+        const hang = new THREE.Mesh(this.geo, metal('#9aa1a8')); hang.scale.set(0.04, 0.5, 0.04); hang.position.y = 3.05; g.add(hang);
+        const sp = new THREE.Mesh(this.cyl, this.mat(cols[i % cols.length], null, { rough: 0.4 })); sp.scale.set(0.22, 0.16, 0.22); sp.rotation.z = Math.PI / 2; sp.position.y = 2.7; g.add(sp);
+        this.auto.carriers.push({ g, u: i / 6 });
+      }
+    }
+    // Shipping clerk: boxes ride an overhead line down the east row to a robot arm at the belt.
+    if (s.clerk) {
+      rail(7.25, -17.2, -2.4, '#ffd166');
+      D(7.0, -17.6, 0.5, 0.5, 1.1, 2.4, '#3a3f4a', { mat: metal('#3a3f4a'), shadow: false });
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Mesh(this.geo, this.mat('#c98d53', null, { rough: 0.8 })); b.scale.set(0.45, 0.32, 0.4); this.dyn.add(b);
+        this.auto.boxes.push({ m: b, u: i / 4 });
+      }
+      this.auto.beltArm = this.robotArm(6.2, -18.55, 0.0, '#ffd166', 1.15);
+    }
+    // Bays at level 4+ get a pick-and-place arm on the base; level 5 arms are gold.
+    s.machines.forEach((m, i) => {
+      if ((m.lvl || 1) < 4) return;
+      const [cx, cz] = FP_BAYS[i];
+      const arm = this.robotArm(cx + 0.78, cz + 0.52, 0.9, m.lvl >= MAX_LVL ? '#ffd166' : '#79bdff', 0.55);
+      arm.bay = i; this.auto.arms.push(arm);
+    });
+    // High-flow kit: glowing coolant lines over every occupied bay row.
+    if (s.boost > 1) {
+      const glow = this.mat('#5be0c6', '#2fd0b0', { glow: 1.6 });
+      const rows = new Set(s.machines.map((_, i) => FP_BAYS[i][1] + ':' + (FP_BAYS[i][0] < 0 ? 'w' : 'e')));
+      for (const r of rows) { const [z, side] = r.split(':'); D(side === 'w' ? -10 : 4.2, +z - 0.9, 6.4, 0.1, 3.1, 0.1, '#5be0c6', { mat: glow, shadow: false }); }
+    }
+  }
+  robotArm(x, z, y, col, size = 1) {
+    const base = new THREE.Group(); base.position.set(x, y, -z); this.dyn.add(base);
+    const metal = this.mat(col, null, { rough: 0.35, metal: 0.6 }), dark = this.mat('#2b333a', null, { rough: 0.4, metal: 0.6 });
+    const foot = new THREE.Mesh(this.cyl, dark); foot.scale.set(0.2 * size, 0.12 * size, 0.2 * size); foot.position.y = 0.06 * size; base.add(foot);
+    const turn = new THREE.Group(); turn.position.y = 0.12 * size; base.add(turn);
+    const upper = new THREE.Group(); turn.add(upper);
+    const u = new THREE.Mesh(this.geo, metal); u.scale.set(0.12 * size, 0.7 * size, 0.12 * size); u.position.y = 0.35 * size; upper.add(u);
+    const fore = new THREE.Group(); fore.position.y = 0.7 * size; upper.add(fore);
+    const f = new THREE.Mesh(this.geo, metal); f.scale.set(0.1 * size, 0.1 * size, 0.6 * size); f.position.z = 0.3 * size; fore.add(f);
+    const claw = new THREE.Mesh(this.geo, dark); claw.scale.set(0.16 * size, 0.12 * size, 0.08 * size); claw.position.set(0, -0.06 * size, 0.62 * size); fore.add(claw);
+    return { base, turn, upper, fore, phase: Math.random() * TAU };
+  }
+  updateAutomation(dt) {
+    const A = this.auto; if (!A) return;
+    const s = this.s, busy = s.machines.some(m => m.job);
+    for (const c of A.carriers) {
+      c.u = (c.u + dt * (busy ? 0.07 : 0.025)) % 1;
+      c.g.position.set(-6.9, 0, -(-18.0 + c.u * 14.8));
+      c.g.children[2].rotation.x += dt * 2;
+    }
+    const ready = s.orders.some(o => o.status === 'Ready');
+    for (const b of A.boxes) {
+      b.u = (b.u + dt * (ready ? 0.12 : 0.04)) % 1;
+      const z = -2.4 - b.u * 14.8;
+      b.m.position.set(7.25, 3.12, -z);
+      b.m.visible = b.u < 0.97;
+    }
+    const t = this.t;
+    if (A.beltArm) { const a = A.beltArm; a.turn.rotation.y = -0.9 + Math.sin(t * 1.6) * 0.9; a.upper.rotation.x = -0.2 + Math.sin(t * 3.2) * 0.25; a.fore.rotation.x = 0.4 + Math.sin(t * 3.2 + 1) * 0.3; }
+    for (const a of A.arms) {
+      const on = !!s.machines[a.bay]?.job, sp = on ? 2.4 : 0.5;
+      a.turn.rotation.y = Math.PI + Math.sin(t * sp + a.phase) * (on ? 1.1 : 0.25);
+      a.upper.rotation.x = -0.35 + Math.sin(t * sp * 1.7 + a.phase) * (on ? 0.35 : 0.08);
+      a.fore.rotation.x = 0.6 + Math.sin(t * sp * 1.7 + a.phase + 1.2) * (on ? 0.3 : 0.05);
     }
   }
 
@@ -1096,6 +1243,8 @@ export class FirstPerson {
     add({ kind: 'boss' }, 0, 29.2, 0, 27.9, 'Chief Pontiac.EXE', 2.6);
     add({ kind: 'serpent' }, -8.1, 26, -6.6, 26, 'Spool Serpent', 2.4);
     add({ kind: 'race' }, 11.3, 17, 11.3, 15.4, 'Drag race sim');
+    add({ kind: 'scan', id: 'harbor' }, 32.4, 13.6, 32.4, 12.1, 'Harbour Row blueprints');
+    add({ kind: 'kraken' }, 36.9, 15.6, 35.5, 15.6, 'Kraken horn', 2.4);
     add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
@@ -1226,7 +1375,7 @@ export class FirstPerson {
 
   // ---------- update ----------
   collide(x, z) {
-    if (x < -27.2 || x > 27.2 || z < -19.9 || z > 39.9) return true;
+    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > 39.9) return true;
     for (const b of this.solids) if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
     return false;
   }
@@ -1272,6 +1421,7 @@ export class FirstPerson {
     if (zone !== this.zone) { this.zone = zone; this.game.onEnter(zone); }
     this.updatePeople(dt);
     this.updateFx(dt);
+    this.updateAutomation(dt);
     // Focus: what the crosshair points at, else the nearest station in reach.
     let focus = null;
     const aim = this.pick(0, 0);
@@ -1389,6 +1539,24 @@ export class FirstPerson {
     this.boss.position.y = Math.sin(this.t * (chief ? 4 : 1.2)) * (chief ? 0.18 : 0.08);
     this.boss.position.x = chief && !calm ? (Math.random() - 0.5) * this.rage * 0.25 : 0;
     if (this.bossLight) this.bossLight.intensity = 30 + (this.bossMode ? 25 + Math.sin(this.t * 9) * 15 + this.rage * 60 : 0);
+    if (this.kraken) {
+      const km = this.bossMode === 'kraken', tamed = s.district.boss3Won && !km;
+      const h = km ? 1.0 + this.rage * 0.35 : tamed ? 0.3 : 0.5, sp = km ? 3.4 + this.rage * 2 : 0.9;
+      for (const tn of this.tentacles) {
+        tn.segs.forEach((m, i) => {
+          const f = i / 7, wig = Math.sin(this.t * sp + tn.phase + f * 3.2) * (0.35 + f * (km ? 1.2 : 0.6));
+          const r = 1.0 + f * (km ? 1.6 : 1.1);
+          m.position.set(Math.cos(tn.a) * r + Math.cos(tn.a + 1.57) * wig, -0.2 + f * h * 6, Math.sin(tn.a) * r + Math.sin(tn.a + 1.57) * wig);
+        });
+      }
+      this.krakenHead.position.y = -0.1 + (km ? 0.6 + Math.sin(this.t * 4) * 0.3 : Math.sin(this.t) * 0.1);
+      this.kraken.position.x = 41.6 + (km && !calm ? (Math.random() - 0.5) * this.rage * 0.3 : 0);
+      this.krakenMat.emissiveIntensity = km ? 1 + Math.sin(this.t * 10) * 0.4 + this.rage * 1.6 : tamed ? 0.2 : 0.4;
+      this.krakenEye.emissiveIntensity = km ? 3 + this.rage * 3 : 1.5 + (Math.sin(this.t * 2) > 0.9 ? 2 : 0);
+      if (this.harborLight) this.harborLight.color.set(km ? (this.rage > 0.5 ? '#ff4f8f' : '#ff8fb8') : '#5fc8e8');
+      if (this.harborLight) this.harborLight.intensity = 18 + (km ? 30 + this.rage * 50 : 0);
+      if (this.waterMat) this.waterMat.emissiveIntensity = 0.8 + Math.sin(this.t * 1.3) * 0.2 + (km ? this.rage : 0);
+    }
     if (this.serpent) {
       const sm = this.bossMode === 'serpent', tamed = s.district.boss2Won && !sm;
       this.serpent.rotation.y = this.t * (sm ? 1.8 : 0.35);

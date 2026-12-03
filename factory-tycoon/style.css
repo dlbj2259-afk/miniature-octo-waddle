@@ -516,3 +516,79 @@ body.cb .tune .perfect { background: #7fd3ff; box-shadow: 0 0 16px #7fd3ff; }
 body.cb .tune .result.perfect { color: #7fd3ff; } body.cb .tune .result.good { color: #ffd166; } body.cb .tune .result.miss { color: #ff9f43; }
 body.cb .meters .sh i.live, body.cb .fp-tag.alert, body.cb .eventbar.alert { background: #ff9f43; border-color: #ffd39a; color: #2a1a05; }
 body.cb .relays button { border-style: dashed; }
+
+/* ---------- filament types ---------- */
+.fil { font-style: normal; font: 700 10px ui-monospace, monospace; letter-spacing: .04em; padding: 1px 6px; border-radius: 99px; margin-left: 4px; vertical-align: 1px; color: #10202c; background: var(--fc, #ff9b54); }
+.fil.f-petg { --fc: #5be0c6; } .fil.f-tpu { --fc: #bc9cfc; } .fil.f-silk { --fc: #ffd166; } .fil.f-pla { --fc: #ff9b54; }
+.fil.short { outline: 2px solid #ff6b7a; outline-offset: 1px; }
+.fdot { font-style: normal; font: 700 10px ui-monospace, monospace; margin-left: 5px; padding: 1px 4px; border-radius: 5px; color: #10202c; }
+.fdot.f-petg { background: #5be0c6; } .fdot.f-tpu { background: #bc9cfc; } .fdot.f-silk { background: #ffd166; }
+.fdot.low { background: #ff6b7a; color: #fff; }
+.filrow .filchip { background: var(--fc); color: #10202c; font: 800 11px ui-monospace, monospace; }
+.filrow { flex-wrap: wrap; }
+.filrow .tx { flex: 1 1 0; min-width: 0; }
+.filrow .btns { display: flex; gap: 6px; flex: 1 0 100%; padding-left: 52px; }
+.filrow .btns .buy { flex: 1; min-width: 0; white-space: nowrap; font-size: 14px; padding-inline: 8px; }
+.lowtag { font-style: normal; font: 700 10px ui-monospace, monospace; background: #ff6b7a; color: #fff; border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+.minitoggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.minitoggle input { accent-color: var(--green); }
+
+/* ---------- assemblies ---------- */
+.item .ic.big { font-size: 28px; }
+.item.asm { align-items: flex-start; border-color: #6c5a2a; background: linear-gradient(180deg, #2c3a4c, var(--card)); }
+.item.asm.late { border-color: #ff6b7a; }
+.item.asm .tx b small { font: 600 11px ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
+.item.asm .tx em { font-style: normal; font-weight: 700; color: var(--cream); }
+.parts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.part { font-size: 11px !important; padding: 2px 7px; border-radius: 99px; background: #33455c; color: var(--text) !important; }
+.part.done { background: #2f6b4a; } .part.ready { background: #6c5a2a; } .part.printing { background: #2b4e6e; } .part.short { background: #6b2b3a; }
+.item.asmoffer:disabled { opacity: .6; }
+.stars { color: #ffd166; letter-spacing: 1px; }
+
+/* ---------- away report ---------- */
+.idlerep { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.idlebar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: #33455c; }
+.idlebar i { display: block; height: 100%; }
+.idlebar .busy, .idlerep li.busy::before { background: var(--green); }
+.idlebar .fil, .idlerep li.fil::before { background: #ff6b7a; }
+.idlebar .none, .idlerep li.none::before { background: #8a96a3; }
+.idlebar .paused, .idlerep li.paused::before { background: #ffd166; }
+.idlebar .ship, .idlerep li.ship::before { background: #b08cff; }
+.idlerep ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.idlerep li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.idlerep li::before { content: ''; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.idlerep li b { margin-left: auto; font: 600 12px ui-monospace, monospace; color: var(--muted); }
+body.cb .idlebar .fil, body.cb .idlerep li.fil::before { background: #ff9b2f; }
+body.cb .idlebar .busy, body.cb .idlerep li.busy::before { background: #3d8bff; }
+
+/* ---------- franchise twists ---------- */
+.twists { display: grid; gap: 8px; margin-top: 10px; }
+.twists button { display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 10px; text-align: left; padding: 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.twists button:hover { border-color: var(--accent); }
+.twists button span { grid-row: span 2; font-size: 28px; align-self: center; }
+.twists button small { color: var(--muted); font-size: 12px; }
+.twistnow { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 8px; border-radius: 10px; background: #2a2540; border: 1px solid #5d4a8a; }
+.twistnow span { font-size: 24px; } .twistnow small { display: block; color: var(--muted); font-size: 12px; }
+
+/* ---------- daily rush ---------- */
+.daily { padding: 12px; border-radius: 10px; background: linear-gradient(135deg, #2b2a4a, #22324a); border: 1px solid #4a4a7a; }
+.daily.live { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255,173,90,.25); }
+.daily .feat { display: flex; gap: 8px; flex-wrap: wrap; }
+.daily .feat span { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 99px; background: rgba(255,255,255,.07); font-size: 13px; font-weight: 600; }
+.daily .feat img { width: 28px; height: 28px; }
+.daily p { font-size: 13px; color: var(--muted); margin: 8px 0; }
+.daily p b { color: var(--text); }
+.daily p.live em { font-style: normal; color: var(--accent); font-weight: 700; }
+.daily .buy { width: 100%; }
+
+/* ---------- save codes ---------- */
+#saveBox textarea { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: #0f1828; color: var(--text); font: 11px ui-monospace, monospace; resize: vertical; word-break: break-all; }
+#saveBox .cta { margin-top: 8px; }
+
+/* ---------- Kraken ---------- */
+.bossintel.kraken { border-color: #ff8fb8; }
+.krakcv { touch-action: none; cursor: crosshair; }
+.hatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.hatches button { padding: 8px 0; border-radius: 8px; background: #132d3d; border: 1px solid #2f6f8f; color: #9fd6ff; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.hatches button:active { background: #1d4a63; }
+.hatches small { font: 600 10px ui-monospace, monospace; opacity: .7; }
