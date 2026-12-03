@@ -22,6 +22,7 @@ const GATES = {
 const EYE = 1.62, R = 0.3, TAU = Math.PI * 2;
 const DAY_LEN = 480;                               // real seconds per in-game day
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const escH = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const C = hex => new THREE.Color(hex);
 const rng = seed => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -154,15 +155,21 @@ const PANTS = ['#2b3a55', '#3b3b44', '#5a4a3a', '#24304a', '#4a5560'];
 const SKINS = ['#f1c7a5', '#d9a17a', '#a8704e', '#7a4a32', '#e8b48e'];
 const HAIRS = ['#2b211c', '#5a3a22', '#c9a26b', '#1b1b1f', '#8a8f96'];
 export const NPCS = [
-  { name: 'Dana', lane: [[-25, 0.5], [25, 0.5]] },
-  { name: 'Marcus', lane: [[24, 2.5], [-24, 2.5]] },
-  { name: 'Priya', lane: [[-1.9, 3.8], [-1.9, 20.6]] },
-  { name: 'Theo', lane: [[1.9, 20.6], [1.9, 3.8]] },
-  { name: 'Rosa', lane: [[-17, 6], [-17, 12.8], [-14.15, 12.8], [-14.15, 6]], loop: true },
-  { name: 'Jamal', lane: [[17, 6], [17, 12.6], [12.6, 12.6], [12.6, 6]], loop: true },
-  { name: 'Coach Lee', lane: [[-24, 1.4], [-12.5, 1.4]] },
-  { name: 'Vic', lane: [[-6, 24.6], [6, 24.6]] },
+  { name: 'Dana', role: 'jogger', lane: [[-25, 0.5], [25, 0.5]], speed: 1.9 },
+  { name: 'Marcus', role: 'courier', lane: [[24, 2.5], [-24, 2.5]] },
+  { name: 'Priya', role: 'artist', lane: [[-1.9, 3.8], [-1.9, 20.6]] },
+  { name: 'Theo', role: 'mechanic', lane: [[1.9, 20.6], [1.9, 3.8]] },
+  { name: 'Rosa', role: 'vendor', lane: [[-17, 6], [-17, 12.8], [-14.15, 12.8], [-14.15, 6]], loop: true },
+  { name: 'Jamal', role: 'racer', lane: [[17, 6], [17, 12.6], [12.6, 12.6], [12.6, 6]], loop: true },
+  { name: 'Coach Lee', role: 'coach', lane: [[-24, 1.4], [-12.5, 1.4]] },
+  { name: 'Vic', role: 'guard', lane: [[-6, 24.6], [6, 24.6]] },
+  { name: 'Nell', role: 'fisher', lane: [[33.5, 6.2], [39.5, 6.2]], hat: '#f2c94c' },
+  { name: 'Ollie', role: 'kid', lane: [[28, 1.2], [44, 1.2]], kid: true },
 ];
+const GREETS = { day: ['Hey there!', 'Morning, boss!', 'Oh hi!', '👋 Hiya!', 'Busy day?'], night: ['Evening!', 'Working late?', '👋 Night, boss!', 'Still printing?'] };
+const SMALLTALK = [['Did you see the Foundry sign?', 'Hard to miss!'], ['Coffee later?', 'Always.'], ['Big game this weekend!', 'Go Pontiac! 🏈'], ['My printer jammed again.', 'Wiggle the nozzle!'],
+  ['Nice jacket!', 'Silk-printed buttons 😎'], ['Heard the vault hum last night.', 'Creepy…'], ['How’s business?', 'Booming, thanks to the Foundry!'], ['Lovely day.', 'Perfect printing weather.']];
+const CHEERS = ['🎉', 'Woo!', 'Nice one!', '👏', 'Yes!', '🙌', 'Go Foundry!'];
 
 export class FirstPerson {
   constructor(root, game) {
@@ -204,7 +211,7 @@ export class FirstPerson {
   }
   get s() { return this.game.state; }
   get pose() { return this.s.district.pose; }
-  get active() { return this.s.district.view === 'first' && !this.game.blocked(); }
+  get active() { return this.s.district.view === 'first' && !this.game.blocked() && !this.cine; }
 
   // ---------- quality ----------
   get tierName() {
@@ -952,7 +959,7 @@ export class FirstPerson {
   }
 
   // ---------- people: pedestrians, assistants, shipping clerk ----------
-  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null }) {
+  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false }) {
     const g = new THREE.Group();
     const part = (w, h, d, col, parent, x, y, z) => { const m = new THREE.Mesh(this.geo, this.mat(col, null, { rough: 0.85 })); m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m; };
     const legs = [-0.11, 0.11].map(x => { const hip = new THREE.Group(); hip.position.set(x, 0.86, 0); g.add(hip); part(0.17, 0.84, 0.2, pants, hip, 0, -0.42, 0); part(0.18, 0.1, 0.28, '#24262c', hip, 0, -0.81, -0.04); return hip; });
@@ -960,17 +967,23 @@ export class FirstPerson {
     torso.castShadow = true;
     if (vest) part(0.48, 0.48, 0.28, vest, g, 0, 1.2, 0);
     const arms = [-0.3, 0.3].map(x => { const sh = new THREE.Group(); sh.position.set(x, 1.44, 0); g.add(sh); part(0.13, 0.6, 0.15, shirt, sh, 0, -0.3, 0); part(0.12, 0.12, 0.12, skin, sh, 0, -0.64, 0); return sh; });
-    const head = part(0.3, 0.32, 0.3, skin, g, 0, 1.66, 0);
-    for (const x of [-0.07, 0.07]) part(0.05, 0.05, 0.01, '#1b1f26', g, x, 1.69, -0.152);
-    if (hat) { part(0.34, 0.13, 0.34, hat, g, 0, 1.86, 0); part(0.36, 0.03, 0.2, hat, g, 0, 1.8, -0.2); }
-    else part(0.32, 0.09, 0.32, hair, g, 0, 1.84, 0.01);
+    // The head sits on its own pivot so it can turn, nod and look down at a phone.
+    const hg = new THREE.Group(); hg.position.set(0, 1.66, 0); g.add(hg);
+    const head = part(0.3, 0.32, 0.3, skin, hg, 0, 0, 0);
+    for (const x of [-0.07, 0.07]) part(0.05, 0.05, 0.01, '#1b1f26', hg, x, 0.03, -0.152);
+    part(0.08, 0.02, 0.01, '#8a4a3a', hg, 0, -0.07, -0.152);
+    if (hat) { part(0.34, 0.13, 0.34, hat, hg, 0, 0.2, 0); part(0.36, 0.03, 0.2, hat, hg, 0, 0.14, -0.2); }
+    else part(0.32, 0.09, 0.32, hair, hg, 0, 0.18, 0.01);
+    const phone = part(0.07, 0.12, 0.02, '#1b1f26', arms[1], 0, -0.72, -0.06); phone.visible = false;
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.tex.blob, transparent: true, depthWrite: false }));
     blob.position.y = 0.04; g.add(blob);
+    if (kid) g.scale.setScalar(0.72);
     this.scene.add(g);
-    return { g, legs, arms, torso, head, phase: Math.random() * 6 };
+    return { g, legs, arms, torso, head, hg, phone, phase: Math.random() * 6, lift: 0 };
   }
   pose3(p, x, z, yaw) { p.g.position.x = x; p.g.position.z = -z; p.g.rotation.y = -yaw; }
   animate(p, dt, speed, work = 0) {
+    const k = Math.min(1, dt * 10);
     if (speed > 0.05) {
       p.phase += dt * speed * 5.2;
       const a = Math.sin(p.phase) * Math.min(1, speed / 1.3) * 0.6;
@@ -981,76 +994,203 @@ export class FirstPerson {
       p.arms[1].rotation.x = work ? -1.1 + Math.sin(this.t * 7 + p.phase) * 0.25 * work : p.arms[1].rotation.x * 0.85;
       if (work) p.arms[0].rotation.x = -0.9 + Math.cos(this.t * 6 + p.phase) * 0.2;
     }
-    p.g.position.y = speed > 0.05 ? Math.abs(Math.sin(p.phase)) * 0.04 : 0;
+    p.arms[0].rotation.z += (0 - p.arms[0].rotation.z) * k; p.arms[1].rotation.z += (0 - p.arms[1].rotation.z) * k;
+    // Breathing, plus a little hop when someone celebrates.
+    p.torso.scale.y = 0.62 * (1 + Math.sin(this.t * 2.2 + p.phase) * 0.018);
+    p.g.position.y = (speed > 0.05 ? Math.abs(Math.sin(p.phase)) * 0.04 : 0) + p.lift;
+  }
+  // Turn the head toward a world yaw (relative to the body), clamped to what a neck can do.
+  lookYaw(p, bodyYaw, want, dt, pitch = 0) {
+    const rel = clamp(Math.atan2(Math.sin(want - bodyYaw), Math.cos(want - bodyYaw)), -1.1, 1.1);
+    const k = Math.min(1, dt * 5);
+    p.hg.rotation.y += (-rel - p.hg.rotation.y) * k;
+    p.hg.rotation.x += (pitch - p.hg.rotation.x) * k;
   }
   buildPeople() {
     const r = rng(77);
     this.npcs = NPCS.map((n, i) => {
-      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null });
+      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid });
       for (const m of [p.torso, p.head]) { m.userData.station = { kind: 'npc', id: i }; this.pickables.push(m); }
       const [x, z] = n.lane[0];
-      return { ...n, i: 1, dir: 1, x, z, yaw: 0, p, speed: 1.05 + r() * 0.4, wait: r() * 2, talk: 0 };
+      return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0 };
     });
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
     this.pose3(this.clerk.p, 4.3, -18.85, 0);
+    this.buildDog();
+    this.chatterT = 6;
   }
-  talk(id) { const n = this.npcs[id]; if (n) n.talk = 4.5; }
+  // Biscuit the dog trots along behind Dana; walk up and press E to pet him.
+  buildDog() {
+    const g = new THREE.Group(), fur = '#c98d53', dark = '#6b4a2b';
+    const part = (w, h, d, col, parent, x, y, z) => { const m = new THREE.Mesh(this.geo, this.mat(col, null, { rough: 0.9 })); m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); m.castShadow = true; m.userData.station = { kind: 'dog' }; this.pickables.push(m); return m; };
+    const body = part(0.28, 0.24, 0.56, fur, g, 0, 0.42, 0);
+    const head = new THREE.Group(); head.position.set(0, 0.6, -0.34); g.add(head);
+    part(0.24, 0.22, 0.24, fur, head, 0, 0, 0); part(0.14, 0.1, 0.14, dark, head, 0, -0.04, -0.17);
+    part(0.06, 0.12, 0.05, dark, head, -0.1, 0.14, 0.02); part(0.06, 0.12, 0.05, dark, head, 0.1, 0.14, 0.02);
+    for (const x of [-0.06, 0.06]) { const e = new THREE.Mesh(this.geo, this.mat('#14161a')); e.scale.set(0.04, 0.04, 0.01); e.position.set(x, 0.04, -0.121); head.add(e); }
+    const legs = [[-0.09, -0.18], [0.09, -0.18], [-0.09, 0.18], [0.09, 0.18]].map(([x, z]) => { const hip = new THREE.Group(); hip.position.set(x, 0.32, z); g.add(hip); part(0.08, 0.32, 0.08, fur, hip, 0, -0.16, 0); return hip; });
+    const tail = new THREE.Group(); tail.position.set(0, 0.5, 0.28); g.add(tail); part(0.05, 0.05, 0.22, fur, tail, 0, 0.04, 0.1).rotation.x = 0.5;
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9).rotateX(-Math.PI / 2), this.blobMat); blob.position.y = 0.04; g.add(blob);
+    this.scene.add(g);
+    void body;
+    this.dog = { g, head, legs, tail, x: -25, z: 1.2, yaw: 0, phase: 0, pet: 0, sit: 0, say: '', sayT: 0, barkCd: 0, name: 'Biscuit' };
+  }
+  petDog() { const d = this.dog; if (!d) return; d.pet = 2.4; d.say = '❤️ Woof!'; d.sayT = 2.2; this.sparks.burst(d.x, 1, d.z, ['#ff7aa8', '#ffd1e0'], 24, 1.2, 2, 0.8); }
+  updateDog(dt) {
+    const d = this.dog, o = this.npcs[0], P = this.pose; if (!d || !o) return;
+    // Follow a spot just behind the owner; sit when she stops.
+    const tx = o.x - Math.sin(o.yaw) * 1.1 + Math.cos(o.yaw) * 0.5, tz = o.z - Math.cos(o.yaw) * 1.1 - Math.sin(o.yaw) * 0.5;
+    const dx = tx - d.x, dz = tz - d.z, dist = Math.hypot(dx, dz);
+    let speed = 0;
+    if (d.pet > 0) { d.pet -= dt; const want = Math.atan2(P.x - d.x, P.z - d.z); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 6); }
+    else if (dist > 0.25) {
+      speed = Math.min(o.speed * 1.35, dist * 2.2); const st = Math.min(dist, speed * dt);
+      d.x += dx / dist * st; d.z += dz / dist * st;
+      const want = Math.atan2(dx, dz); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 8);
+    }
+    d.sit += ((speed < 0.1 && d.pet <= 0 ? 1 : 0) - d.sit) * Math.min(1, dt * 3);
+    d.phase += dt * (speed * 9 + 0.0);
+    const a = speed > 0.1 ? Math.sin(d.phase) * 0.6 : 0;
+    d.legs[0].rotation.x = a; d.legs[3].rotation.x = a; d.legs[1].rotation.x = -a; d.legs[2].rotation.x = -a - d.sit * 1.2; d.legs[3].rotation.x -= d.sit * 1.2;
+    d.g.rotation.x = 0; d.g.position.y = speed > 0.1 ? Math.abs(Math.sin(d.phase)) * 0.05 : 0;
+    d.tail.rotation.y = Math.sin(this.t * (d.pet > 0 ? 22 : speed > 0.1 ? 10 : 5)) * (d.pet > 0 ? 0.8 : 0.45);
+    d.head.rotation.x = d.sit * 0.15 + (d.pet > 0 ? Math.sin(this.t * 8) * 0.12 : 0);
+    // Bark at the player now and then when close by.
+    d.barkCd -= dt; d.sayT -= dt;
+    if (d.barkCd <= 0 && Math.hypot(P.x - d.x, P.z - d.z) < 3.2) { d.barkCd = 14 + Math.random() * 10; d.say = Math.random() < 0.5 ? 'Woof!' : '🐾 Arf!'; d.sayT = 1.8; }
+    d.g.position.x = d.x; d.g.position.z = -d.z; d.g.rotation.y = -d.yaw;
+  }
+  talk(id, line) { const n = this.npcs[id]; if (n) { n.talk = Math.max(4.5, line ? 2 + line.length * 0.05 : 0); n.wave = 1.1; if (line) { n.say = line; n.sayT = n.talk; } n.chat = 0; } }
+  // Everyone nearby celebrates a shipment, level-up or boss win.
+  cheer(x, z, r = 14) {
+    for (const n of this.npcs || []) if (x == null || Math.hypot(n.x - x, n.z - z) < r) { n.cheer = 1.4 + Math.random() * 0.6; if (Math.random() < 0.6) { n.say = CHEERS[Math.floor(Math.random() * CHEERS.length)]; n.sayT = 1.8; } }
+    for (const w of this.workers || []) if (x == null || Math.hypot(w.x - x, w.z - z) < r) w.cheer = 1.4;
+    if (this.dog && (x == null || Math.hypot(this.dog.x - x, this.dog.z - z) < r)) { this.dog.pet = Math.max(this.dog.pet, 1.2); this.dog.say = 'Woof! Woof!'; this.dog.sayT = 1.5; }
+  }
+  say(n, text, t = 4) { n.say = text; n.sayT = t; }
   updatePeople(dt) {
-    const p = this.pose;
-    for (const n of this.npcs) {
-      let speed = 0;
+    const p = this.pose, night = (this.night || 0) > 0.5;
+    const npcs = this.npcs;
+    // Pedestrians who cross paths sometimes stop for a quick chat.
+    for (const n of npcs) n.chatCd -= dt;
+    for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {
+      const a = npcs[i], b = npcs[j];
+      if (a.chat > 0 || b.chat > 0 || a.talk > 0 || b.talk > 0 || a.chatCd > 0 || b.chatCd > 0 || a.kid !== b.kid && Math.random() < 0.5) continue;
+      if (Math.hypot(a.x - b.x, a.z - b.z) < 1.9) {
+        a.chatCd = b.chatCd = 25 + Math.random() * 20;
+        if (Math.random() < 0.55) {
+          const lines = SMALLTALK[Math.floor(Math.random() * SMALLTALK.length)], dur = 5 + Math.random() * 2;
+          a.chat = b.chat = dur; a.mate = j; b.mate = i;
+          this.say(a, lines[0], 2.6); b.pending = { text: lines[1], at: dur - 2.6 };
+        }
+      }
+    }
+    // Ambient chatter: someone near the player comments on what is going on.
+    this.chatterT -= dt;
+    if (this.chatterT <= 0) {
+      this.chatterT = 7 + Math.random() * 8;
+      const near = npcs.filter(n => !n.sayT || n.sayT <= 0).filter(n => Math.hypot(n.x - p.x, n.z - p.z) < 13 && n.talk <= 0);
+      const n = near[Math.floor(Math.random() * near.length)];
+      const line = n && this.game.chatter?.(n);
+      if (line) this.say(n, line, 2.5 + line.length * 0.045);
+    }
+    for (const n of npcs) {
+      let speed = 0, pitch = 0, lookAt = null;
+      const dP = Math.hypot(p.x - n.x, p.z - n.z), toP = Math.atan2(p.x - n.x, p.z - n.z);
+      n.sayT -= dt; n.greetCd -= dt;
+      if (n.pending && n.chat > 0 && n.chat <= n.pending.at) { this.say(n, n.pending.text, 2.6); n.pending = null; }
+      if (n.cheer > 0) {
+        n.cheer -= dt;
+        n.p.lift = Math.abs(Math.sin(n.cheer * 9)) * 0.22;
+        n.p.arms[0].rotation.x = -2.8; n.p.arms[1].rotation.x = -2.8; n.p.arms[0].rotation.z = -0.3; n.p.arms[1].rotation.z = 0.3;
+        lookAt = toP;
+      } else n.p.lift *= 0.8;
       if (n.talk > 0) {
         n.talk -= dt;
-        const want = Math.atan2(p.x - n.x, p.z - n.z);
-        n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 6);
-      } else if (n.wait > 0) n.wait -= dt;
-      else {
+        n.yaw += Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw)) * Math.min(1, dt * 6);
+        lookAt = toP;
+      } else if (n.chat > 0) {
+        n.chat -= dt;
+        const m = npcs[n.mate], want = Math.atan2(m.x - n.x, m.z - n.z);
+        n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 5);
+        lookAt = want;
+      } else if (n.wait > 0) {
+        n.wait -= dt; n.idleT += dt;
+        if (n.idle === 'look') lookAt = n.yaw + Math.sin(n.idleT * 1.3) * 1.0;
+        if (n.idle === 'phone') pitch = -0.45;
+      } else {
         const [tx, tz] = n.lane[n.i], dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
         if (d < 0.15) {
           if (n.loop) n.i = (n.i + 1) % n.lane.length;
           else { if (n.i + n.dir >= n.lane.length || n.i + n.dir < 0) n.dir *= -1; n.i += n.dir; }
-          if (Math.random() < 0.35) n.wait = 1 + Math.random() * 3;
+          if (Math.random() < 0.45) { n.wait = 2 + Math.random() * 4; n.idle = ['look', 'phone', 'stretch', 'look'][Math.floor(Math.random() * 4)]; n.idleT = 0; }
         } else {
-          const ahead = Math.hypot(p.x - n.x, p.z - n.z) < 1.1 && (p.x - n.x) * dx + (p.z - n.z) * dz > 0;
-          speed = ahead ? 0 : n.speed;
+          const ahead = dP < 1.1 && (p.x - n.x) * dx + (p.z - n.z) * dz > 0;
+          speed = ahead ? 0 : n.speed * (night ? 0.85 : 1);
           n.x += dx / d * speed * dt; n.z += dz / d * speed * dt;
           const want = Math.atan2(dx, dz);
           n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 8);
+          if (ahead && n.greetCd <= 0) { n.greetCd = 30; this.say(n, 'Pardon me!', 1.6); }
+        }
+      }
+      // Notice the player walking up: look over, and wave hello now and then.
+      if (lookAt == null && dP < 5 && Math.abs(Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw))) < 1.9) {
+        lookAt = toP;
+        if (dP < 3.2 && n.greetCd <= 0 && n.chat <= 0) {
+          n.greetCd = 35 + Math.random() * 20; n.wave = 1.2;
+          const g = GREETS[night ? 'night' : 'day']; this.say(n, g[Math.floor(Math.random() * g.length)], 1.8);
         }
       }
       this.animate(n.p, dt, speed);
-      if (n.talk > 3.4) n.p.arms[1].rotation.x = -2.6 + Math.sin(this.t * 12) * 0.3;
-      this.pose3(n.p, n.x, n.z, n.yaw);
+      this.lookYaw(n.p, n.yaw, lookAt ?? n.yaw, dt, pitch);
+      const P = n.p;
+      P.phone.visible = n.wait > 0 && n.idle === 'phone' && n.talk <= 0 && n.chat <= 0;
+      if (P.phone.visible) P.arms[1].rotation.x = -1.9 + Math.sin(this.t * 3) * 0.05;
+      if (n.wait > 0 && n.idle === 'stretch' && n.idleT < 1.6 && n.talk <= 0) { const k = Math.sin(Math.min(1, n.idleT / 1.6) * Math.PI); P.arms[0].rotation.x = P.arms[1].rotation.x = -3 * k; }
+      if (n.chat > 0) P.arms[(n.id & 1)].rotation.x = -0.6 + Math.sin(this.t * 5 + n.id) * 0.35;
+      if (n.wave > 0) { n.wave -= dt; P.arms[1].rotation.x = -2.6; P.arms[1].rotation.z = 0.25 + Math.sin(this.t * 14) * 0.3; }
+      this.pose3(P, n.x, n.z, n.yaw);
     }
+    this.updateDog(dt);
     // Assistants: one per hire, each tending its own block of four bays.
     const s = this.s;
     while (this.workers.length < s.staff) {
       const k = this.workers.length;
-      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33' }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1 });
+      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33' }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
     }
     while (this.workers.length > s.staff) this.scene.remove(this.workers.pop().p.g);
     this.workers.forEach((w, k) => {
       let speed = 0, work = 0;
+      w.sayT -= dt;
       if (w.wait > 0) { w.wait -= dt; work = w.bay >= 0 && s.machines[w.bay]?.job ? 1 : 0.3; if (w.face != null) w.yaw += Math.atan2(Math.sin(w.face - w.yaw), Math.cos(w.face - w.yaw)) * Math.min(1, dt * 6); }
       else if (!w.path.length) this.planWorker(w, k);
       else {
         const [tx, tz] = w.path[0], dx = tx - w.x, dz = tz - w.z, d = Math.hypot(dx, dz);
-        if (d < 0.12) { w.path.shift(); if (!w.path.length) w.wait = 2.5 + Math.random() * 3.5; }
-        else {
+        if (d < 0.12) {
+          w.path.shift();
+          if (!w.path.length) {
+            w.wait = 2.5 + Math.random() * 3.5;
+            const ready = s.orders.some(o => o.bay === w.bay && o.status === 'Ready'), m = s.machines[w.bay];
+            if (Math.hypot(p.x - w.x, p.z - w.z) < 12 && Math.random() < 0.45) this.say(w, ready ? `Bay ${String(w.bay + 1).padStart(2, '0')}’s box is ready to ship!` : m?.jam > Date.now() ? 'This one’s jammed, boss!' : m?.job ? ['Looking good.', 'Nice layers 👌', 'Nozzle’s nice and hot.', 'Almost there…'][Math.floor(Math.random() * 4)] : 'This bay needs a job.', 2.6);
+          }
+        } else {
           speed = 1.7; const st = Math.min(d, speed * dt);
           w.x += dx / d * st; w.z += dz / d * st;
           const want = Math.atan2(dx, dz);
           w.yaw += Math.atan2(Math.sin(want - w.yaw), Math.cos(want - w.yaw)) * Math.min(1, dt * 9);
         }
       }
-      this.animate(w.p, dt, speed, work);
+      this.animate(w.p, dt, speed, w.cheer > 0 ? 0 : work);
+      if (w.cheer > 0) { w.cheer -= dt; w.p.lift = Math.abs(Math.sin(w.cheer * 9)) * 0.2; w.p.arms[0].rotation.x = w.p.arms[1].rotation.x = -2.8; } else w.p.lift *= 0.8;
+      this.lookYaw(w.p, w.yaw, w.yaw, dt, work > 0.5 ? -0.25 : 0);
       this.pose3(w.p, w.x, w.z, w.yaw);
     });
     const c = this.clerk;
     c.p.g.visible = !!s.clerk;
     if (c.p.g.visible) {
       this.animate(c.p, dt, 0, 0);
+      this.lookYaw(c.p, 0, Math.hypot(p.x - 4.3, p.z + 18.85) < 6 ? Math.atan2(p.x - 4.3, p.z + 18.85) : Math.sin(this.t * 0.4) * 0.6, dt);
       if (c.wave > 0) { c.wave -= dt; c.p.arms[1].rotation.x = -2.4 + Math.sin(this.t * 14) * 0.35; c.p.arms[0].rotation.x = -1.2; }
     }
   }
@@ -1248,6 +1388,7 @@ export class FirstPerson {
     add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
+    if (this.dog) add({ kind: 'dog' }, this.dog.x, this.dog.z, this.dog.x, this.dog.z, 'Biscuit the dog', 1.7);
     return out;
   }
   same(a, b) { return a && b && a.kind === b.kind && a.bay === b.bay && a.id === b.id; }
@@ -1305,6 +1446,9 @@ export class FirstPerson {
   }
   celebrate(kind, x, z) {
     const P = this.pose;
+    if (kind === 'level' || kind === 'boss') this.cheer(kind === 'boss' ? null : P.x, kind === 'boss' ? null : P.z, 16);
+    else if (kind === 'ship' && Math.random() < 0.35) this.cheer(x ?? 11, z ?? -18.4, 12);
+    else if (kind === 'relic') this.cheer(P.x, P.z, 10);
     if (kind === 'ship') this.confetti.burst(x ?? 11, 1.4, z ?? -18.4, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9'], 50, 2.2, 3.4, 2.2);
     if (kind === 'level') for (let i = 0; i < 4; i++) this.confetti.burst(P.x + Math.sin(P.yaw) * 2.2 + (i - 1.5) * 0.7, 2.6, P.z + Math.cos(P.yaw) * 2.2, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9', '#ffffff'], 60, 2.6, 2.6, 3);
     if (kind === 'ready' || kind === 'buy') this.sparks.burst(x, 1.9, z, kind === 'buy' ? ['#ffb05c', '#ffe1a8'] : ['#ffd166', '#ffb05c'], 50, 2.4, 3.2, 0.9);
@@ -1417,6 +1561,7 @@ export class FirstPerson {
         } else this.stuck = 0;
       }
     } else this.moving = false;
+    this.updateScene();
     const zone = districtAt(p.x, p.z).id;
     if (zone !== this.zone) { this.zone = zone; this.game.onEnter(zone); }
     this.updatePeople(dt);
@@ -1483,6 +1628,61 @@ export class FirstPerson {
   }
   faceTo(x, z) { this.pose.yaw = Math.atan2(x - this.pose.x, z - this.pose.z); }
 
+  // ---------- cutscenes ----------
+  // A shot glides the camera from `from` to `to` while looking from `look` to `lookTo` (world x, y, z).
+  // 'eye' means the player's own eye position and view. Optional: start(), tick(f, dt), end(), shake, cap.
+  playScene(shots, done) {
+    const list = shots.slice();
+    const last = list[list.length - 1];
+    if (!last.noReturn) list.push({ from: 'prev', to: 'eye', look: 'prev', lookTo: 'eye', dur: 1.1, ease: 'inout' });
+    this.cine = { shots: list, i: -1, t: 0, done, prevPos: null, prevLook: null };
+    this.keys.clear(); this.axis.x = this.axis.z = 0;
+    this.nextShot();
+  }
+  eyeLook() { const p = this.pose; return [p.x + Math.sin(p.yaw) * Math.cos(p.pitch) * 5, EYE + Math.sin(p.pitch) * 5, p.z + Math.cos(p.yaw) * Math.cos(p.pitch) * 5]; }
+  nextShot() {
+    const c = this.cine;
+    const cur = c.shots[c.i];
+    if (cur) { cur.end?.(); c.prevPos = cur._to; c.prevLook = cur._lookTo; }
+    c.i++; c.t = 0;
+    const sh = c.shots[c.i];
+    if (!sh) return this.endScene();
+    const eye = [this.pose.x, EYE, this.pose.z], el = this.eyeLook();
+    const res = (v, prev, e) => v === 'prev' ? (prev || e) : v === 'eye' ? e : v;
+    sh._from = res(sh.from, c.prevPos, eye); sh._to = res(sh.to || sh.from, c.prevPos, eye);
+    sh._look = res(sh.look, c.prevLook, el); sh._lookTo = res(sh.lookTo || sh.look, c.prevLook, el);
+    sh.start?.();
+    this.game.onShot?.(sh, c.i, c.shots.length);
+  }
+  skipScene() {
+    const c = this.cine; if (!c) return;
+    for (let i = Math.max(0, c.i); i < c.shots.length; i++) { const sh = c.shots[i]; if (i > c.i) sh.start?.(); sh.end?.(); }
+    c.i = c.shots.length; c.shots.length = 0;
+    this.endScene();
+  }
+  endScene() { const c = this.cine; if (!c) return; this.cine = null; this.tagsHTML = null; c.done?.(); }
+  updateScene() {
+    const c = this.cine; if (!c) return;
+    const sh = c.shots[c.i]; if (!sh) return;
+    // Wall-clock timing, so a slow device doesn't drag the scene out.
+    const now = performance.now(), dt = Math.min(0.25, (now - (c.last || now)) / 1000); c.last = now;
+    c.t += dt;
+    sh.tick?.(Math.min(1, c.t / sh.dur), dt);
+    if (c.t >= sh.dur) this.nextShot();
+  }
+  sceneCamera(cam, calm) {
+    const c = this.cine, sh = c?.shots[c.i]; if (!sh) return false;
+    let f = Math.min(1, c.t / sh.dur);
+    f = sh.ease === 'inout' ? f * f * (3 - 2 * f) : 1 - Math.pow(1 - f, 2.2) * 0.85 - 0.15 * (1 - f);
+    if (calm && sh.from !== 'prev') f = 1;
+    const L = (a, b) => a + (b - a) * f;
+    const P = sh._from.map((v, i) => L(v, sh._to[i])), K = sh._look.map((v, i) => L(v, sh._lookTo[i]));
+    const sk = calm ? 0 : (sh.shake || 0) * (1 - f * 0.5);
+    cam.position.set(P[0] + (Math.random() - 0.5) * sk, P[1] + (Math.random() - 0.5) * sk, -P[2]);
+    cam.lookAt(K[0], K[1], -K[2]);
+    return true;
+  }
+
   // ---------- render ----------
   resize() {
     const r = this.root.getBoundingClientRect();
@@ -1507,10 +1707,11 @@ export class FirstPerson {
     const powerOut = s.power > Date.now();
     this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.12;
     cam.rotation.set(p.pitch, -p.yaw, 0);
+    const inScene = this.sceneCamera(cam, calm);
     this.sky.position.copy(cam.position);
     this.hand.position.y = -0.27 + bob * 0.4;
-    this.carryBox.visible = s.carrying !== null;
-    this.hand.visible = s.carrying === null;
+    this.carryBox.visible = s.carrying !== null && !inScene;
+    this.hand.visible = s.carrying === null && !inScene;
     (this.bays || []).forEach((b, i) => {
       const m = s.machines[i]; if (!m) return;
       const o = m.job ? s.orders.find(o => o.id === m.job.id) : null;
@@ -1580,7 +1781,7 @@ export class FirstPerson {
     const B = this.beacon, g = this.game.guide?.();
     const st = g?.st && this.stationFor(g.st);
     const p = this.pose;
-    if (!st || Math.hypot(st.x - p.x, st.z - p.z) < 2.2) { B.g.visible = false; return; }
+    if (this.cine || !st || Math.hypot(st.x - p.x, st.z - p.z) < 2.2) { B.g.visible = false; return; }
     B.g.visible = true;
     B.g.position.set(st.x, 0, -st.z);
     const top = st.kind === 'boss' ? 10.2 : st.kind === 'serpent' ? 6.4 : st.kind === 'bay' ? 3.4 : 2.6;
@@ -1591,6 +1792,7 @@ export class FirstPerson {
     B.ring.material.opacity = 0.7 * (1 - (this.t * 0.8 % 1));
   }
   drawTags(now) {
+    if (this.cine) { if (this.tagsHTML !== '') { this.tagsEl.innerHTML = ''; this.tagsHTML = ''; } return; }
     const s = this.s, out = [], v = new THREE.Vector3(), w = this.root.clientWidth, h = this.root.clientHeight;
     const push = (x, y, z, text, cls = '') => {
       v.set(x, y, -z).project(this.camera);
@@ -1616,7 +1818,12 @@ export class FirstPerson {
     if (!s.district.patterns.includes('market')) push(-17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (!s.district.patterns.includes('garage')) push(17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (s.carrying !== null) push(8.9, 2.2, -18.4, 'Drop box here · +10%', 'ready');
-    for (const n of this.npcs) if (n.talk > 0) push(n.x, 2.25, n.z, '💬 ' + n.name, 'npc');
+    for (const n of this.npcs) {
+      if (n.sayT > 0 && n.say) push(n.x, n.kid ? 1.75 : 2.3, n.z, `<b>${escH(n.name)}</b>${escH(n.say)}`, 'say' + (n.talk > 0 ? ' talk' : ''));
+      else if (n.talk > 0) push(n.x, 2.25, n.z, '💬 ' + n.name, 'npc');
+    }
+    for (const w of this.workers) if (w.sayT > 0 && w.say) push(w.x, 2.3, w.z, `<b>${w.name}</b>${escH(w.say)}`, 'say crew');
+    const d = this.dog; if (d && d.sayT > 0) push(d.x, 1.15, d.z, `<b>Biscuit</b>${escH(d.say)}`, 'say dog');
     const html = out.join('');
     if (html !== this.tagsHTML) { this.tagsEl.innerHTML = html; this.tagsHTML = html; }
   }

@@ -56,6 +56,8 @@ export class Sfx {
   bite() { this.tone(180, 0.14, 'sawtooth', 0, 0.4, -120); this.tone(90, 0.2, 'square', 0.03, 0.3); }
   // 0 = off, 1 = boss fight, 2 = final phase (faster and brighter).
   setBoss(level) { this.boss = level; }
+  whoosh() { this.tone(160, 0.45, 'triangle', 0, 0.16, 380); }
+  sting() { [196, 247, 294, 392].forEach((f, i) => this.tone(f, 1.1, 'triangle', i * 0.05, 0.14)); }
   chat() { [0, 1, 2].forEach(i => this.tone(300 + Math.random() * 260, 0.05, 'triangle', i * 0.07, 0.18)); }
 
   // ---------- music ----------

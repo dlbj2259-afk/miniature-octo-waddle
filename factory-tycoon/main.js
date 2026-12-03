@@ -38,6 +38,80 @@ const NPC_RELIC = {
   token: 'There’s a violet conduit in the Signal Vault. Follow it to the very end.',
 };
 
+// Each neighbour has a personality: things they say in passing, a story they tell when you chat,
+// and a thank-you gift once you have chatted five times.
+const NPC_AMBIENT = {
+  jogger: ['Lap seven! Biscuit’s still not tired.', 'Pike Street is the best running loop in town.', 'Phew… is it warm in here or is that the printers?'],
+  courier: ['Three parcels for Maker Row, two for the Garage…', 'Your boxes are the neatest on my route.', 'Who orders 40 keychains at once? Love it.'],
+  artist: ['That silk filament shimmer… gorgeous.', 'I’m sketching the Foundry sign today.', 'Could you print my sculpture one day?'],
+  mechanic: ['Hear that? A healthy nozzle hums.', 'Grease, gears and good coffee.', 'An A1 and an X1C walk into a bar…'],
+  vendor: ['Fresh team scarves! Well… printed ones.', 'Market’s busy today!', 'Stadium lightboxes sell out every game night.'],
+  racer: ['Zero to sixty in a pit pass? Hah.', 'Race you to the garage!', 'Those scale kits are getting really good.'],
+  coach: ['Hustle! Hustle!', 'Championship trophy season is coming.', 'Teamwork makes the dream work!'],
+  guard: ['Nothing to see here. Probably.', 'The vault hums at night. I don’t like it.', 'Badges, please. Just kidding.'],
+  fisher: ['The tide’s strange today.', 'Something big bumped my boat last night.', 'Buoy lights keep the boats safe. Good work.'],
+  kid: ['Whoa, is that a robot arm?!', 'I want a printer for my birthday!', 'Mum says I can’t ride the conveyor. 😔'],
+};
+const NPC_STORY = {
+  Dana: ['I run Pike Street every morning. Biscuit sets the pace.', 'Before the Foundry reopened, this street was so quiet.', 'Biscuit found a tennis ball by the Garage once. Best day of his life.', 'If you ever need a break, run a lap with us!'],
+  Marcus: ['I deliver for half of Pontiac. The Foundry is my favourite pickup.', 'A box that ships fast makes a customer for life.', 'Express orders? I’ll get them there. You just print!', 'Ever heard the vault hum at 3 am? I have.'],
+  Priya: ['I’m studying sculpture. 3D printing is the future of art!', 'Silk filament catches the light like nothing else.', 'I’m painting a mural of the Foundry on the market wall.', 'Some day I want a gallery right here on Pike Street.'],
+  Theo: ['Thirty years fixing engines. Printers are just tiny engines!', 'A jam is a printer asking for attention.', 'Upgrade those bays — a level-5 printer purrs.', 'Want a tip? Never skip a nozzle tune.'],
+  Rosa: ['My stall’s been on Maker Row for twenty years.', 'Your lightboxes sell out every game night.', 'The secret to a good market: smile and keep stock.', 'Come by the pop-up stall when you have spare stock!'],
+  Jamal: ['Motor Works is my garage. Speed is my business.', 'The drag race track has a record with your name on it… soon.', 'Scale kits sell better than the real cars, honestly.', 'Never trust a car with no cup holders.'],
+  'Coach Lee': ['Twenty-two seasons coaching the Pontiac Panthers!', 'The kids love their printed jersey tags.', 'Assemblies are like teams — every part has to show up on time.', 'Win or lose, we print the trophy anyway.'],
+  Vic: ['I guard the Signal Vault. Mostly from tourists.', 'The Chief was a factory robot once. Then something… changed.', 'Below the vault there’s a lower deck. Something coils down there.', 'Don’t tell anyone, but I root for you.'],
+  Nell: ['Fifty years on these docks, love.', 'The Tidewater Kraken? Oh, it’s real. Ate my best net.', 'It hates the horn. Blow it and it comes up angry.', 'Ship-in-a-bottle kits! My grandkids adore them.'],
+  Ollie: ['I’m Ollie! I’m seven and three-quarters.', 'When I grow up I’m gonna run a factory like you!', 'Did you know octopuses have three hearts?!', 'My mum works on the boats. She’s the best.'],
+};
+const NPC_GIFTS = {
+  Dana: { what: '$500 from her running club’s tip jar', line: 'The running club voted: this is for keeping Pike Street lively!', give: () => { state.cash += 500; } },
+  Marcus: { what: '1 kg of PETG he got from a returned parcel', line: 'Nobody claimed this parcel. It’s PETG. Yours!', give: () => M.addStock(state, 'petg', 1000) },
+  Priya: { what: '1 kg of silk filament', line: 'I bought too much silk. Make something beautiful!', give: () => M.addStock(state, 'silk', 1000) },
+  Theo: { what: '+250 XP of printer know-how', line: 'Here, my old notebook of printer tricks. Read every page.', give: () => { state.xp += 250; } },
+  Rosa: { what: '2 kg of PLA from her stall', line: 'Leftover stock from the market. Put it to work!', give: () => M.addStock(state, 'pla', 2000) },
+  Jamal: { what: '$800 in race winnings', line: 'I won a bet thanks to your pit passes. Fair’s fair.', give: () => { state.cash += 800; } },
+  'Coach Lee': { what: 'a half-star boost to your customer rating', line: 'I told every coach in the county about you.', give: () => { state.rep = Math.min(5, (state.rep || 0) + 0.5); } },
+  Vic: { what: '+300 XP and a vault rumour', line: 'Here’s the truth: the Chief’s relays repeat. Watch the pattern.', give: () => { state.xp += 300; } },
+  Nell: { what: '1 kg of TPU from her net-repair kit', line: 'Flexible stuff. Good for tags and passes, they tell me.', give: () => M.addStock(state, 'tpu', 1000) },
+  Ollie: { what: 'a crayon drawing of your factory (+$50, priceless)', line: 'I drew you! That’s you, and that’s a robot.', give: () => { state.cash += 50; } },
+};
+const lc1 = t => t[0].toLowerCase() + t.slice(1);
+function chatter(n) {
+  const s = state, now = Date.now(), pool = [];
+  if (n.role === 'kid' && Math.random() < 0.5) return NPC_AMBIENT.kid[Math.floor(Math.random() * 3)];
+  if (s.power > now) pool.push('⚡ Lights out again?', 'Whole block lost power!');
+  if (s.daily.run) pool.push('Go go go! Daily rush!', 'Look at them hustle!');
+  if (M.festivalOn(s, null, now)) pool.push(`🎪 Festival! Everyone wants ${lc1(contract(s.festival.key).name)}!`);
+  if (s.hot.length) pool.push(`Someone needs ${lc1(contract(s.hot[0].key).name)}, fast!`);
+  if (s.carrying !== null) pool.push('Is that box for the belt?', 'Careful with that box!');
+  if (s.machines.some(m => m.jam > now)) pool.push('Something’s rattling in the Foundry…');
+  if ((fp?.night || 0) > 0.5) pool.push('The street glows at night.', '🌙 Quiet night.');
+  if (n.role === 'guard') pool.push(s.district.bossWon ? 'Since you beat the Chief, the vault’s been quiet. Too quiet.' : 'The Chief’s eyes went red again…');
+  if (n.role === 'fisher' && s.district.boss3Won) pool.push('The Kraken’s sulking under the dock since you thrashed it!');
+  if ((s.friends[n.name] || 0) >= 3) pool.push(`Hey, ${s.style.name}! 👋`);
+  pool.push(...(NPC_AMBIENT[n.role] || []), ...(NPC_AMBIENT[n.role] || []));
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+function chatWith(id, name) {
+  const f = state.friends[name] = Math.min(999, (state.friends[name] || 0) + 1);
+  sfx.chat();
+  let line, gift = null;
+  if (f >= 5 && NPC_GIFTS[name] && !state.gifts.includes(name)) {
+    gift = NPC_GIFTS[name]; state.gifts.push(name); gift.give(); line = gift.line;
+  } else {
+    const story = NPC_STORY[name] || [], left = D.RELICS.filter(r => !state.district.relics.includes(r.id));
+    if (story.length && (f <= story.length || Math.random() < 0.35)) line = story[(f - 1) % story.length];
+    else if (left.length && Math.random() < 0.4) line = NPC_RELIC[left[Math.floor(Math.random() * left.length)].id];
+    else line = NPC_TIPS[(id * 5 + f) % NPC_TIPS.length];
+  }
+  fp?.talk(id, line);
+  const hearts = '❤️'.repeat(Math.min(5, f)) + '🤍'.repeat(Math.max(0, 5 - f));
+  toast(`💬 ${name} ${hearts}  “${line}”`, '', Math.min(8000, 2500 + line.length * 45));
+  if (gift) { sfx.fanfare(); setTimeout(() => { toast(`🎁 ${name} gave you ${gift.what}!`, 'gold', 5000); banner(`🎁 Gift from ${name}`, gift.what, 'gold'); }, 600); fp?.celebrate('relic'); }
+  commit();
+}
+
 // ---------- helpers ----------
 const unlocked = () => CONTRACTS.filter(c => !M.designLock(state, c));
 const bayName = i => `Bay ${pad2(i + 1)}`;
@@ -281,6 +355,8 @@ function franchiseWith(pick) {
   banner(`Franchise #${state.franchises + 1} open`, `+${gained} brand star${gained > 1 ? 's' : ''} · every payout +${state.stars * 15}%${tw.name ? ' · ' + tw.icon + ' ' + tw.name : ''}`, 'gold');
   if (state.franchises === 1) setTimeout(() => toast('⚓ Harbour Row is now open to you, east along Pike Street: new blueprints and the Tidewater Kraken.', 'gold', 6000), 2500);
   if (isFirst()) { fp.teleport('foundry'); fp.celebrate('level'); }
+  queueScene(() => playScene('franchise' + state.franchises, SCENES.franchise()));
+  if (state.franchises === 1) queueScene(() => playScene('harbor', SCENES.harbor()));
   commit();
 }
 function baySpot(i) { const st = world.stations().find(s => s.kind === 'bay' && s.bay === i); return st ? [st.x, st.y] : [5, 5]; }
@@ -331,16 +407,16 @@ function useStation(st) {
     banner('⭐ ' + r.title, r.detail, 'gold');
     toast(`⭐ Found ${r.title} · ${r.detail}`, 'good', 4000); return commit();
   }
-  if (st.kind === 'boss') return openBoss();
-  if (st.kind === 'serpent') return openSerpent();
-  if (st.kind === 'kraken') return openKraken();
+  if (st.kind === 'boss') return bossIntro('chief', openBoss);
+  if (st.kind === 'serpent') return bossIntro('serpent', openSerpent);
+  if (st.kind === 'kraken') return bossIntro('kraken', openKraken);
   if (st.kind === 'race') return openRace();
   if (st.kind === 'stall') return openStall();
-  if (st.kind === 'npc') {
-    fp?.talk(st.id); sfx.chat();
-    const left = D.RELICS.filter(r => !state.district.relics.includes(r.id));
-    const line = left.length && Math.random() < 0.4 ? NPC_RELIC[left[Math.floor(Math.random() * left.length)].id] : NPC_TIPS[(st.id * 5 + (ui.chats = (ui.chats || 0) + 1)) % NPC_TIPS.length];
-    return toast(`💬 ${st.label}: “${line}”`, '', Math.min(7000, 2000 + line.length * 45));
+  if (st.kind === 'npc') return chatWith(st.id, st.label);
+  if (st.kind === 'dog') {
+    fp?.petDog(); sfx.chat(); state.friends.Biscuit = Math.min(999, (state.friends.Biscuit || 0) + 1);
+    const n = state.friends.Biscuit; commit();
+    return toast(n === 1 ? '🐕 Biscuit sniffs your hand… then wags like crazy. You made a friend!' : ['🐕 Good boy, Biscuit!', '🐕 Biscuit rolls over for belly rubs.', '🐕 Biscuit wags so hard his whole body wiggles.', `🐕 Pets given: ${n}. Biscuit approves.`][n % 4], 'good', 3200);
   }
 }
 
@@ -352,6 +428,7 @@ function hintText(st) {
     return o?.status === 'Ready' ? `Collect box · ${name}` : m.job ? (o && !o.tune ? `Tune printer · ${name}` : `${name} printing`) : `Start print · ${name}`;
   }
   if (st.kind === 'npc') return `Chat with ${st.label}`;
+  if (st.kind === 'dog') return 'Pet Biscuit';
   return {
     belt: state.carrying !== null ? 'Ship box · +10%' : 'Shipping belt', desk: 'Dispatch desk', pad: 'Build a printer', shelf: 'Buy filament',
     annex: 'Foundry annex', scan: state.district.patterns.includes(st.id) ? 'Blueprints scanned' : 'Scan blueprints', relic: 'Inspect odd object',
@@ -450,7 +527,11 @@ function setView(v) {
 function onEnter(zone) {
   const d = D.districtById(zone) || D.STREET;
   if (state.district.view === 'first') $('placeName').textContent = d.name;
-  if (D.visit(state, zone)) { sfx.good(); toast(`📍 Discovered ${d.name} — ${d.detail}.`, 'gold', 3600); banner(d.name, d.detail); commit(); }
+  if (D.visit(state, zone)) {
+    sfx.good(); toast(`📍 Discovered ${d.name} — ${d.detail}.`, 'gold', 3600); commit();
+    if (state.cutscenes !== false && isFirst() && SCENES.district(zone)) queueScene(() => playScene('district:' + zone, SCENES.district(zone)));
+    else banner(d.name, d.detail);
+  }
 }
 function travel(id) {
   if (state.district.view !== 'first') setView('first');
@@ -535,6 +616,85 @@ function openOffline(o) {
     ${o.waiting ? `<p class="note">📦 ${o.waiting} finished box${o.waiting > 1 ? 'es are' : ' is'} waiting to ship.</p>` : ''}
     ${state.clerk || rep.includes('shipping clerk') ? '' : '<p class="note">Tip: hire a <b>shipping clerk</b> and your boxes ship themselves while you’re away.</p>'}
     <button class="cta green" data-act="collect">💵 Back to work</button>`);
+}
+
+
+// ---------- cutscenes ----------
+// Short camera moves with letterbox bars and captions. Each plays once (state.seen), can be skipped
+// (Esc / Space / the Skip button) and turned off in Settings. They only run in first-person view.
+let cine = null;
+const sceneQueue = [];
+function playScene(id, shots, then, { force = false, once = true } = {}) {
+  const ok = fp && shots?.length && isFirst() && (force || state.cutscenes !== false) && !(once && id && state.seen.includes(id)) && !cine && !$('modal').classList.contains('open');
+  if (!ok) { then?.(); return false; }
+  if (once && id) state.seen.push(id);
+  cine = { id, then };
+  document.body.classList.add('cinema'); $('cine').hidden = false; $('cineCap').className = 'cap';
+  $('fpUse').hidden = true; $('hint').classList.remove('show');
+  sfx.ensure(); sfx.whoosh();
+  fp.playScene(shots, () => {
+    const t = cine?.then; cine = null;
+    document.body.classList.remove('cinema'); $('cine').hidden = true; fp.focusKey = null; dirty = true;
+    commit(); t?.();
+  });
+  commit(); return true;
+}
+function onShot(sh) {
+  const c = $('cineCap');
+  if (sh.sfx) sfx[sh.sfx]?.();
+  if (!sh.cap) { c.className = 'cap'; return; }
+  const [k, t, sub] = sh.cap;
+  c.innerHTML = `${k ? `<small>${esc(k)}</small>` : ''}<b>${esc(t)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
+  c.className = 'cap'; void c.offsetWidth; c.className = 'cap show';
+}
+const skipScene = () => { if (cine) fp.skipScene(); };
+const queueScene = fn => { if (sceneQueue.length < 6) sceneQueue.push(fn); };
+const rageOn = (which, level = 1) => ({ start: () => fp.setBossMode(which), tick: () => { fp.rage = Math.max(fp.rage, level); }, end: () => { if (!ui.duelOpen) fp.setBossMode(null); } });
+const SCENES = {
+  intro: () => [
+    { from: [0, 30, 34], to: [0, 19, 12], look: [0, 0, -6], lookTo: [0, 1, -10], dur: 5, sfx: 'sting', cap: ['Pontiac, Michigan', `${state.style.name} Print Works`, 'One street. Five districts. A whole lot of filament.'] },
+    { from: [-24, 2.4, 1.6], to: [-6, 2.4, 1.6], look: [-14, 1.6, 10], lookTo: [10, 1.6, 10], dur: 4.6, cap: ['Pike Street', 'Meet the neighbours', 'Chat with them. They have tips, stories… and gifts for friends.'] },
+    { from: [-1.2, 4.2, -1.5], to: [-1.2, 3.6, -14], look: [-7, 1, -3], lookTo: [-7, 1, -14], dur: 4.6, cap: ['The Foundry', 'Your printer bays', 'Start with one printer. Fill all twelve.'] },
+    { from: [0, 2, 13], to: [0, 3.2, 20], look: [0, 5, 32], lookTo: [0, 7.4, 32], dur: 4.2, shake: 0.03, sfx: 'roar', cap: ['Signal Vault', 'Chief Pontiac.EXE', 'Something in there is watching the relays…'], ...rageOn('chief', 0.8) },
+    { from: [4, 4.5, -9], to: 'eye', look: [0, 1.4, -18], lookTo: 'eye', dur: 2.8, ease: 'inout', noReturn: true, cap: ['', 'Let’s get printing', 'Walk up to a printer bay and press E (or tap it) to start your first job.'] },
+  ],
+  district: id => {
+    const d = D.districtById(id);
+    const shot = { market: [[-10, 6, 4.5], [-12.5, 4, 7.5], [-18, 1.2, 14]], garage: [[10, 6, 4.5], [12.5, 4, 7.5], [18, 1.2, 14]],
+      vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
+    return shot ? [{ from: shot[0], to: shot[1], look: shot[2], dur: 3.8, sfx: 'chime', cap: ['New district', d.name, d.detail] }] : null;
+  },
+  meet: {
+    chief: () => [
+      { from: [0, 1.8, 22.5], to: [0, 2.6, 25.5], look: [0, 4, 32], lookTo: [0, 7.4, 32], dur: 3.2, shake: 0.02, sfx: 'roar', cap: ['Signal Vault', 'CHIEF PONTIAC.EXE', 'Rogue factory automaton'], ...rageOn('chief', 1) },
+      { from: [-2.5, 7.8, 25.5], to: [1.5, 7.7, 27.6], look: [0, 7.6, 32], dur: 2.6, shake: 0.06, cap: ['', '“YOUR RELAYS… ARE MINE.”'], ...rageOn('chief', 1.4) },
+    ],
+    serpent: () => [
+      { from: [-2.5, 2, 27], to: [-4.8, 3, 31], look: [-6.6, 2.5, 36.2], lookTo: [-6.6, 5, 36.2], dur: 3.4, shake: 0.03, sfx: 'roar', cap: ['Signal Vault · lower deck', 'THE SPOOL SERPENT', 'A runaway filament feed, coiled and furious'], ...rageOn('serpent', 1.2) },
+    ],
+    kraken: () => [
+      { from: [35, 2.2, 7], to: [38, 3, 10.5], look: [41.6, 1, 14.8], lookTo: [41.6, 4.5, 14.8], dur: 3.6, shake: 0.04, sfx: 'roar', cap: ['Harbour Row · the deep berth', 'THE TIDEWATER KRAKEN', 'Something big lives under the dock'], ...rageOn('kraken', 1.2) },
+    ],
+  },
+  win: {
+    chief: () => [{ from: [-7, 3, 25], to: [7, 4, 25], look: [0, 6.5, 32], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', 0, 32.4), cap: ['Victory', 'Chief Pontiac.EXE is offline', 'Reactor core lamps unlocked · something stirs on the lower deck…'] }],
+    serpent: () => [{ from: [-12, 3, 31], to: [-1, 3.5, 31], look: [-6.6, 3.5, 36.2], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', -6.6, 36.2), cap: ['Victory', 'The Spool Serpent is tamed', 'Serpent coil lamps unlocked'] }],
+    kraken: () => [{ from: [33, 3, 8.5], to: [40, 3.5, 7], look: [41.6, 1.5, 14.8], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', 40.5, 17), cap: ['Victory', 'The Kraken sinks back into the deep', 'Kraken trophies unlocked'] }],
+  },
+  harbor: () => [
+    { from: [8, 7, 1.5], to: [30, 5, 1.5], look: [20, 2, 1.5], lookTo: [40, 2, 8], dur: 4.6, sfx: 'chime', cap: ['New district unlocked', 'Harbour Row', 'East along Pike Street: buoy lights and ship kits…'] },
+    { from: [34, 3, 7], to: [37.5, 3, 10.5], look: [41.6, 1, 14.8], lookTo: [41.6, 4.5, 14.8], dur: 3.8, shake: 0.03, sfx: 'roar', cap: ['', '…and something under the dock', 'The Tidewater Kraken answers franchise owners. That’s you now.'], ...rageOn('kraken', 0.9) },
+  ],
+  franchise: () => {
+    const tw = M.twist(state);
+    return [{ from: [0, 5, 4], to: [0, 21, 18], look: [0, 2, -10], lookTo: [0, 0, -8], dur: 5, sfx: 'fanfare', start: () => fp.celebrate('level'),
+      cap: [`Franchise #${state.franchises + 1}`, `${state.style.name} opens a new shop`, tw.name ? `${tw.icon} Twist: ${tw.name} — ${tw.desc}` : 'Same street, fresh start, a bigger brand.'] }];
+  },
+};
+function bossIntro(which, open) {
+  const can = { chief: () => D.canDuel(state), serpent: () => D.canSerpent(state), kraken: () => D.canKraken(state) }[which];
+  if (!can()) return open();
+  playScene('meet:' + which, SCENES.meet[which](), open);
 }
 
 // ---------- Signal Vault bosses ----------
@@ -654,6 +814,7 @@ function winBoss(boss, diff, show) {
     : w.hard ? `Hard-mode win! +${money(w.cash)} · +${w.xp} XP · streak ×${w.streak}` : `Rematch won · +${money(w.cash)} · +${w.xp} XP`;
   banner(w?.hard ? '☠️ Hard mode cleared' : w?.first ? 'Boss defeated' : 'Rematch won', text, 'gold');
   toast('🏆 ' + text, 'good', 5000);
+  if (w?.first) queueScene(() => playScene('win:' + boss, SCENES.win[boss]()));
   show(text); commit();
 }
 
@@ -1118,6 +1279,7 @@ function openTune(id) {
 
 // ---------- modals ----------
 function openModal(html, closable = true) {
+  if (cine) skipScene();
   if (ui.duelOpen) abandonFight();
   ui.keys = null; clearDuelTimers();
   $('sheet').classList.remove('overclock');
@@ -1140,6 +1302,7 @@ function openHelp() {
   openModal(`
     <div class="kicker">The Foundry</div><h2>How to play</h2>
     <div class="steps">
+      <div><span>👋</span><b>Meet the neighbours</b><p>Walk up to someone and press <b>E</b> to chat. They have tips and stories, and after five chats each gives you a gift. Pet Biscuit the dog!</p></div>
       <div><span>🧭</span><b>Follow the next step</b><p>The gold pill under the shop name always shows a good next move. Tap it to walk there, and follow the light beam in first person.</p></div>
       <div><span>🖨️</span><b>Start a batch</b><p>Tap <b>Start print</b> for a contract. The bay loads filament and starts printing.</p></div>
       <div><span>📈</span><b>Tune for a bonus</b><p>While a printer runs, tap <b>Tune this print</b>. Lock the marker in green for a faster finish and extra cash.</p></div>
@@ -1179,6 +1342,8 @@ function openSettings() {
     <label class="toggle">Next-step guide <input type="checkbox" id="guideToggle" ${state.guideOn !== false ? 'checked' : ''}></label>
     <label class="toggle">Reduce motion (no shake, confetti or flying coins) <input type="checkbox" id="calmToggle" ${state.reduceMotion ? 'checked' : ''}></label>
     <label class="toggle">Colour-blind friendly colours <input type="checkbox" id="cbToggle" ${state.cbMode ? 'checked' : ''}></label>
+    <label class="toggle">Cutscenes (first visits, boss intros and victories) <input type="checkbox" id="cineToggle" ${state.cutscenes !== false ? 'checked' : ''}></label>
+    <button class="cta alt" data-act="replayintro">🎬 Replay the intro</button>
     <div class="sec">Save code</div>
     <p class="note">Progress saves automatically in this browser only. Copy a save code to keep a backup or move your shop to another device, then paste it there.</p>
     <div class="row2"><button class="cta alt" data-act="exportsave">📤 Show my save code</button><button class="cta alt" data-act="importsave">📥 Load a save code</button></div>
@@ -1190,6 +1355,7 @@ function openSettings() {
   $('guideToggle').onchange = e => { state.guideOn = e.target.checked; ui.guideHTML = null; commit(); };
   $('calmToggle').onchange = e => { state.reduceMotion = e.target.checked; applyStyle(); commit(); };
   $('cbToggle').onchange = e => { state.cbMode = e.target.checked; applyStyle(); commit(); };
+  $('cineToggle').onchange = e => { state.cutscenes = e.target.checked; commit(); };
   $('sndToggle').onchange = e => { sfx.enabled = e.target.checked; syncSound(); commit(); };
   $('musToggle').onchange = e => { state.music = e.target.checked; syncSound(); commit(); };
   $('vol').oninput = e => { sfx.volume = +e.target.value; sfx.ensure(); sfx.click(); commit(); };
@@ -1751,6 +1917,8 @@ document.addEventListener('click', e => {
     case 'settings': openSettings(); break;
     case 'help': openHelp(); break;
     case 'close': closeModal(); break;
+    case 'cineskip': skipScene(); break;
+    case 'replayintro': closeModal(); if (!isFirst()) setView('first'); queueScene(() => playScene('intro', SCENES.intro(), null, { force: true, once: false })); break;
     case 'reset':
       if (b.dataset.armed) { try { store.removeItem(M.SAVE_KEY); } catch {} resetting = true; location.reload(); }
       else { b.dataset.armed = '1'; b.textContent = 'Tap again to erase everything'; }
@@ -1760,6 +1928,7 @@ document.addEventListener('click', e => {
 });
 $('modal').addEventListener('pointerdown', e => { if (e.target === $('modal') && !ui.lock) closeModal(); });
 addEventListener('keydown', e => {
+  if (cine) { if (['Escape', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); if (!e.repeat) skipScene(); } return; }
   if ($('modal').classList.contains('open')) {
     if (e.key === 'Escape') closeModal();
     if (ui.keys && ui.keys(e)) return;
@@ -1834,7 +2003,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
-    stalled, activityTag, calm,
+    stalled, activityTag, calm, chatter, onShot,
     onHint: (st, near) => {
       const b = $('fpUse');
       if (!st || state.district.view !== 'first') { b.hidden = true; return; }
@@ -1848,11 +2017,13 @@ try {
   state.district.view = 'overview';
 }
 setView(state.district.view);
-window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; } };
+window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
 
 let last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  if (!ui.introQueued && t > 1500) { ui.introQueued = true; queueScene(() => playScene('intro', SCENES.intro())); }
+  if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
   if (tickAcc > 0.1) {

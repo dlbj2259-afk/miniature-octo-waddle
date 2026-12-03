@@ -69,6 +69,14 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Sound**: synthesized effects and a procedural lo-fi soundtrack that shifts to a darker mix at night.
 - **Your shop**: rename it and pick an accent colour in Settings. The guide can be hidden, and there are
   reduce-motion and colour-blind (patterned bands, blue/orange palette) options.
+- **Living street**: neighbours turn their heads to watch you, wave hello, check their phones, stretch, stop to
+  chat with each other, comment on what's happening (power cuts, hot orders, festivals, night shifts) and cheer
+  your shipments, level-ups and boss wins. Each has their own personality and story; chat with someone five
+  times and they give you a thank-you gift. Dana's dog Biscuit follows her around Pike Street. Walk up and pet him.
+  Nell fishes at Harbour Row and young Ollie hangs around Pike Street's east end.
+- **Cutscenes**: a letterboxed intro, first visits to each district, a first-meeting scene for each boss, a
+  victory scene after each first clear, the Harbour Row reveal and a scene for every franchise. Each plays
+  once; skip with `Esc`/`Space` or the Skip button, turn them off or replay the intro in Settings.
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
 

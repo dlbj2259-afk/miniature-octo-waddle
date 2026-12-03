@@ -204,6 +204,7 @@ export function fresh() {
     fil: { petg: 0, tpu: 0, silk: 0 }, supplyOff: {},
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
+    seen: [], cutscenes: true, friends: {}, gifts: [],
   };
 }
 export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
@@ -236,6 +237,10 @@ export function load(storage, now = Date.now()) {
   s.supplyOff = Object.fromEntries(FIL_KEYS.filter(f => raw.supplyOff?.[f] === true).map(f => [f, true]));
   s.rep = Math.min(5, Math.max(0, Number(raw.rep) || 0));
   s.twist = TWISTS[raw.twist] ? raw.twist : null;
+  s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
+  s.cutscenes = raw.cutscenes !== false;
+  s.friends = Object.fromEntries(Object.entries(raw.friends && typeof raw.friends === 'object' ? raw.friends : {}).filter(([k, v]) => typeof k === 'string' && k.length < 20 && Number.isFinite(v)).slice(0, 20).map(([k, v]) => [k, Math.max(0, Math.min(999, v | 0))]));
+  s.gifts = (Array.isArray(raw.gifts) ? raw.gifts : []).filter(x => typeof x === 'string').slice(0, 20);
   s.groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(g => ASSEMBLIES[g?.kind] && Number.isFinite(g.due)).slice(0, MAX_GROUPS);
   s.asmOffers = (Array.isArray(raw.asmOffers) ? raw.asmOffers : []).filter(o => ASSEMBLIES[o?.kind]).slice(0, 2);
   const dr = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
@@ -597,6 +602,7 @@ export function franchise(s, pick = null) {
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
+    seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
