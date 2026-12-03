@@ -551,7 +551,9 @@ export class FactoryFloor {
       const [x, y] = BAY_SLOTS[i];
       const ready = s.orders.find(o => o.bay === i && o.status === 'Ready' && s.carrying !== o.id);
       const name = `BAY ${String(i + 1).padStart(2, '0')}`;
-      if (ready) this.tag(x + 0.6, y + 0.8, 2.85, 'READY · ' + name, { bg: '#ffb05c', fg: '#2a1f12', border: '#fff1d8' });
+      if (m.jam > Date.now()) this.tag(x + 0.6, y + 0.8, 2.85, 'JAMMED · ' + name, { bg: '#ff6b7a', fg: '#2a0f12', border: '#ffd6da' });
+      else if (s.power > Date.now() && m.job) this.tag(x + 0.6, y + 0.8, 2.85, 'POWER OUT', { bg: '#ff6b7a', fg: '#2a0f12', border: '#ffd6da' });
+      else if (ready) this.tag(x + 0.6, y + 0.8, 2.85, 'READY · ' + name, { bg: '#ffb05c', fg: '#2a1f12', border: '#fff1d8' });
       else if (m.job) {
         const left = Math.max(0, Math.ceil((m.job.endAt - now) / 1000));
         this.tag(x + 0.6, y + 0.6, 2.2, `${name} · ${left}s`, { bar: progress(m.job, now) });

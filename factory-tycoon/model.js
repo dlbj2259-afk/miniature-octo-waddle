@@ -53,6 +53,37 @@ export function costOf(s, key) {
 // XP rewards time on the machine, not the size of the cheque, so big contracts don't snowball levels.
 export const xpOf = c => 10 + Math.round(c.t / 2);
 export const starMult = s => 1 + 0.15 * (s.stars || 0);
+
+// ---------- legacy perks: big cash sinks that survive every franchise ----------
+export const PERKS = {
+  brand:    { name: 'Billboard campaign', icon: '📣', hue: '#ff9b54', max: 5, base: 150000, grow: 2.6, desc: L => `+${5 * L}% on every payout` },
+  recycler: { name: 'Filament recycler',  icon: '♻️', hue: '#5fd48f', max: 5, base: 80000,  grow: 2.4, desc: L => `Batches use ${8 * L}% less filament` },
+  hands:    { name: 'Steady hands',       icon: '🎯', hue: '#7fc8ff', max: 3, base: 60000,  grow: 3,   desc: L => `Wider tune bands (+${10 * L}%)` },
+  express:  { name: 'Express desk',       icon: '🧾', hue: '#ffd166', max: 3, base: 50000,  grow: 3,   desc: L => `Clerk ships ${L} s sooner` },
+  school:   { name: 'Trade school',       icon: '🎓', hue: '#bc9cfc', max: 5, base: 120000, grow: 2.5, desc: L => `+${10 * L}% XP` },
+  investor: { name: 'Investor network',   icon: '💼', hue: '#ff6b7a', max: 5, base: 100000, grow: 2.2, desc: L => `New franchises start with +${money(5000 * L)}` },
+};
+export const perk = (s, id) => (s.perks && s.perks[id]) || 0;
+export const perkCost = (s, id) => r10(PERKS[id].base * Math.pow(PERKS[id].grow, perk(s, id)));
+export function perkBlocker(s, id) {
+  if (!PERKS[id]) return 'Unavailable';
+  if (perk(s, id) >= PERKS[id].max) return 'Maxed';
+  const c = perkCost(s, id);
+  return s.cash < c ? 'Need ' + money(c - s.cash) : '';
+}
+export function buyPerk(s, id) {
+  if (perkBlocker(s, id)) return false;
+  s.cash -= perkCost(s, id);
+  s.perks = { ...(s.perks || {}), [id]: perk(s, id) + 1 };
+  log(s, `${PERKS[id].name} upgraded to level ${s.perks[id]}.`);
+  return true;
+}
+export const payMult = s => starMult(s) * (1 + 0.05 * perk(s, 'brand'));
+export const gramsFor = (s, c) => Math.round(c.g * (1 - 0.08 * perk(s, 'recycler')));
+export const clerkDelay = s => CLERK_DELAY - 1000 * perk(s, 'express');
+export const xpMult = s => 1 + 0.1 * perk(s, 'school');
+export const FESTIVAL_MULT = 1.5;
+export const festivalOn = (s, key, now = Date.now()) => !!(s.festival && s.festival.until > now && (!key || s.festival.key === key));
 export const FRANCHISE_MIN = 1000000;
 export const STAR_REV = 100000;    // stars = floor(sqrt(revenue this shop / STAR_REV)): $1M → 3, $2.5M → 5, $10M → 10
 export const starsAvailable = s => Math.floor(Math.sqrt((s.runRevenue || 0) / STAR_REV));
@@ -74,6 +105,11 @@ export const MISSIONS = [
   { id: 'hot', name: 'Hot streak', desc: 'Ship 5 hot orders.', goal: 5, read: s => s.hotShipped || 0, prize: 400 },
   { id: 'tuned', name: 'Fully tuned', desc: 'Upgrade any printer to level 5.', goal: 5, read: s => Math.max(...s.machines.map(m => m.lvl || 1)), prize: 600 },
   { id: 'autopilot', name: 'Autopilot', desc: 'Hire an assistant, a shipping clerk and a supply contract.', goal: 3, read: s => (s.staff > 0) + !!s.clerk + !!s.supply, prize: 500 },
+  { id: 'overclock', name: 'Overclocked', desc: 'Beat Chief Pontiac.EXE on Overclocked difficulty.', goal: 1, read: s => Number(s.district.hardWins > 0 || !!s.ach?.overclock), prize: 2000 },
+  { id: 'serpent', name: 'Snake charmer', desc: 'Defeat the Spool Serpent in the Signal Vault.', goal: 1, read: s => Number(s.district.boss2Won), prize: 1500 },
+  { id: 'combo', name: 'In the zone', desc: 'Build a ×5 tune combo (perfect tunes in a row).', goal: 5, read: s => s.bestCombo || 0, prize: 800 },
+  { id: 'crit', name: 'Under pressure', desc: 'Ship 3 critical jobs that you tuned.', goal: 3, read: s => s.critShipped || 0, prize: 900 },
+  { id: 'street', name: 'Street life', desc: 'Run the Motor Works race and the Maker Row pop-up stall.', goal: 2, read: s => (s.district.runs.race > 0) + (s.district.runs.stall > 0), prize: 600 },
   { id: 'aftermarket', name: 'District manufacturer', desc: 'Ship every new district product at least once.', goal: EXPANSION.length, read: s => EXPANSION.filter(c => s.collection[c.key] > 0).length, prize: 1800 },
 ];
 
@@ -106,6 +142,9 @@ export function fresh() {
     orders: [], log: [], collection: {}, claimed: [],
     player: { x: 3.2, y: 5.2 }, carrying: null,
     sound: true, volume: 0.7, music: true, quality: 'auto', autoTier: null,
+    perks: {}, ach: {}, combo: 0, bestCombo: 0, critShipped: 0, jamsFixed: 0, festShipped: 0, fastBreaker: 0,
+    festival: null, power: 0, lastTick: 0, eventNext: 0,
+    style: { accent: '#ffad5a', name: 'WoogzMadeit' }, guideOn: true, reduceMotion: false, cbMode: false,
   };
 }
 
@@ -125,9 +164,14 @@ export function load(storage, now = Date.now()) {
     s.v = 4;
   }
   s.machines = raw.machines.filter(m => PRINTERS[m?.type]).slice(0, 12)
-    .map(m => ({ type: m.type, job: m.job || null, lvl: Math.min(MAX_LVL, Math.max(1, m.lvl | 0 || 1)), last: contract(m.last) ? m.last : null }));
+    .map(m => ({ type: m.type, job: m.job || null, lvl: Math.min(MAX_LVL, Math.max(1, m.lvl | 0 || 1)), last: contract(m.last) ? m.last : null, jam: 0 }));
   if (!s.machines.length) s.machines = [{ type: 'a1', job: null, lvl: 1, last: null }];
   if (s.boost > 1) s.boost = BOOST;
+  s.perks = Object.fromEntries(Object.keys(PERKS).filter(k => (raw.perks?.[k] | 0) > 0).map(k => [k, Math.min(PERKS[k].max, raw.perks[k] | 0)]));
+  s.ach = raw.ach && typeof raw.ach === 'object' ? Object.fromEntries(Object.entries(raw.ach).filter(([k, v]) => ACHIEVEMENTS.some(a => a.id === k) && Number.isFinite(v))) : {};
+  s.style = { accent: /^#[0-9a-f]{6}$/i.test(raw.style?.accent) ? raw.style.accent : '#ffad5a', name: String(raw.style?.name || 'WoogzMadeit').slice(0, 24) || 'WoogzMadeit' };
+  s.machines.forEach((m, i) => { m.jam = Number.isFinite(raw.machines[i]?.jam) ? raw.machines[i].jam : 0; });
+  if (s.festival && !(s.festival.until > 0 && contract(s.festival.key))) s.festival = null;
   if (!Number.isFinite(raw.runRevenue)) s.runRevenue = s.revenue || 0;
   s.hot = Array.isArray(raw.hot) ? raw.hot.filter(h => contract(h?.key) && Number.isFinite(h.until)) : [];
   s.orders = raw.orders.filter(o => contract(o?.key)).slice(0, MAX_ORDERS);
@@ -154,7 +198,9 @@ export function simulate(s, from, to) {
     tick(s, t);
     let next = Infinity;
     for (const m of s.machines) if (m.job) next = Math.min(next, m.job.endAt);
-    if (s.clerk) for (const o of s.orders) if (o.status === 'Ready' && o.readyAt) next = Math.min(next, o.readyAt + CLERK_DELAY);
+    if (s.clerk) for (const o of s.orders) if (o.status === 'Ready' && o.readyAt) next = Math.min(next, o.readyAt + clerkDelay(s));
+    if (s.power > t) next = Math.min(next, s.power);
+    for (const m of s.machines) if (m.jam > t) next = Math.min(next, m.jam);
     if (!(next <= to) || next <= t) { if (next <= t) { t += 1; continue; } break; }
     t = next;
   }
@@ -178,10 +224,10 @@ export function refreshHot(s, now = Date.now(), rnd = Math.random) {
   return 1;
 }
 const HOT_CLIENTS = ['Rush order from Detroit', 'Pop-up shop in Royal Oak', 'Festival vendor', 'Local news feature', 'Wedding favors', 'School spirit week', 'Car club meetup', 'Gift shop restock'];
-export function acceptHot(s, i, now = Date.now(), bay = -1) {
+export function acceptHot(s, i, now = Date.now(), bay = -1, crit = false) {
   const h = s.hot[i];
   if (!h || h.until <= now) return null;
-  const o = accept(s, h.key, false, now, bay, h.mult);
+  const o = accept(s, h.key, false, now, bay, h.mult, crit);
   if (o) { s.hot.splice(i, 1); s.hotNext = Math.max(s.hotNext || 0, now + (25 + Math.random() * 35) * 1000); }
   return o;
 }
@@ -193,7 +239,7 @@ export function save(storage, s) {
 export function log(s, line) { s.log.unshift(line); s.log.length = Math.min(s.log.length, 20); }
 
 export const idleBay = s => s.machines.findIndex(m => !m.job);
-export const canAfford = (s, c) => s.material >= c.g;
+export const canAfford = (s, c) => s.material >= gramsFor(s, c);
 export const CLERK_DELAY = 4000;
 export const jobDuration = (s, c, m) => Math.ceil((c.t * 1000) / PRINTERS[m.type].speed / lvlSpeed(m.lvl) / s.boost);
 
@@ -204,7 +250,7 @@ export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
   const c = product(o);
   if (!canAfford(s, c)) return false;
   const dur = jobDuration(s, c, m);
-  s.material -= c.g;
+  s.material -= gramsFor(s, c);
   o.status = 'Printing';
   o.bay = bay;
   m.job = { id, startAt: now, endAt: now + dur };
@@ -215,10 +261,10 @@ export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
   return true;
 }
 
-export function accept(s, key, rush = false, now = Date.now(), bay = -1, mult = 1) {
+export function accept(s, key, rush = false, now = Date.now(), bay = -1, mult = 1, crit = false) {
   const c = contract(key);
   if (!c || designLock(s, c) || s.orders.length >= MAX_ORDERS) return null;
-  const o = { id: s.nextId++, key, status: 'Queued', rush, deadline: 0, tune: '', bay: -1, mult, readyAt: 0 };
+  const o = { id: s.nextId++, key, status: 'Queued', rush, deadline: 0, tune: '', bay: -1, mult, readyAt: 0, crit: !!crit, combo: 0 };
   s.orders.push(o);
   const target = s.machines[bay] && !s.machines[bay].job ? bay : idleBay(s);
   if (!startJob(s, o.id, now, target)) log(s, `Queued ${c.name.toLowerCase()}.`);
@@ -233,6 +279,16 @@ export function cancel(s, id) {
 }
 
 export function tick(s, now = Date.now()) {
+  // Power cuts and jams pause jobs: push their finish time back by the paused span.
+  const last = s.lastTick && s.lastTick <= now ? s.lastTick : now;
+  for (const m of s.machines) {
+    const until = Math.max(s.power || 0, m.jam || 0);
+    if (m.job && until > last) { const d = Math.min(now, until) - last; m.job.startAt += d; m.job.endAt += d; }
+    if (m.jam && m.jam <= now) m.jam = 0;
+  }
+  if (s.power && s.power <= now) s.power = 0;
+  if (s.festival && s.festival.until <= now) s.festival = null;
+  s.lastTick = now;
   const ready = [];
   for (const m of s.machines) {
     if (!m.job || m.job.endAt > now) continue;
@@ -244,7 +300,7 @@ export function tick(s, now = Date.now()) {
   const shipped = [];
   if (s.clerk) {
     for (const o of s.orders.slice()) {
-      if (o.status === 'Ready' && s.carrying !== o.id && now - (o.readyAt || now) >= CLERK_DELAY) {
+      if (o.status === 'Ready' && s.carrying !== o.id && now - (o.readyAt || now) >= clerkDelay(s)) {
         const r = ship(s, o.id, now, false);
         if (r) { r.auto = true; shipped.push(r); }
       }
@@ -257,7 +313,7 @@ export function tick(s, now = Date.now()) {
   }
   if (bought) log(s, `Supply contract delivered ${bought * 5} kg of filament.`);
   // Safety net: never leave a shop with no filament, no money and nothing in the pipeline.
-  const minG = Math.min(...CONTRACTS.map(c => c.g));
+  const minG = Math.min(...CONTRACTS.map(c => gramsFor(s, c)));
   let rescued = false;
   if (s.material < minG && s.cash < SUPPLIES.spool.cost && !s.machines.some(m => m.job) && !s.orders.some(o => o.status === 'Ready') && s.carrying === null) {
     s.material += SUPPLIES.spool.grams; rescued = true;
@@ -289,13 +345,24 @@ export const progress = (job, now = Date.now()) =>
 // value is the marker position in 0..1. Green zone is the centre.
 export const TUNE_PERFECT = [0.45, 0.57];
 export const TUNE_GOOD = [0.33, 0.69];
+// Steady-hands perk widens both bands around the centre.
+export function tuneBands(s) {
+  const w = 1 + 0.1 * perk(s, 'hands'), c = 0.51;
+  return { perfect: [c - 0.06 * w, c + 0.06 * w], good: [c - 0.18 * w, c + 0.18 * w] };
+}
+export const COMBO_STEP = 0.03, COMBO_MAX = 0.3;
 export function tune(s, id, value, now = Date.now()) {
   const o = s.orders.find(o => o.id === id);
   const job = s.machines.find(m => m.job?.id === id)?.job;
   if (!o || !job || o.status !== 'Printing' || o.tune || job.endAt <= now) return null;
-  const band = value >= TUNE_PERFECT[0] && value <= TUNE_PERFECT[1] ? 'perfect'
-    : value >= TUNE_GOOD[0] && value <= TUNE_GOOD[1] ? 'good' : 'miss';
+  const B = tuneBands(s);
+  const band = value >= B.perfect[0] && value <= B.perfect[1] ? 'perfect'
+    : value >= B.good[0] && value <= B.good[1] ? 'good' : 'miss';
   o.tune = band;
+  // Perfect tunes in a row build a combo; a miss breaks it.
+  if (band === 'perfect') s.combo = (s.combo || 0) + 1; else if (band === 'miss') s.combo = 0;
+  s.bestCombo = Math.max(s.bestCombo || 0, s.combo || 0);
+  o.combo = band === 'miss' ? 0 : s.combo || 0;
   if (band !== 'miss') {
     s.tunes++;
     const remaining = job.endAt - now;
@@ -310,13 +377,18 @@ export function tune(s, id, value, now = Date.now()) {
 
 export function payout(s, o, now = Date.now(), byHand = false) {
   const c = product(o);
-  const base = Math.round(c.pay * (o.mult || 1));
+  const fest = festivalOn(s, o.key, now);
+  const base = Math.round(c.pay * (o.mult || 1) * (fest ? FESTIVAL_MULT : 1));
+  const tuned = o.tune === 'perfect' || o.tune === 'good';
   const tuneBonus = Math.round(base * (o.tune === 'perfect' ? 0.2 : o.tune === 'good' ? 0.1 : 0));
+  const comboBonus = tuned ? Math.round(base * Math.min(COMBO_MAX, COMBO_STEP * (o.combo || 0))) : 0;
+  // Critical jobs pay +60% when tuned and lose 40% when they aren't.
+  const critBonus = o.crit ? Math.round(base * (tuned ? 0.6 : -0.4)) : 0;
   const rushBonus = o.rush && o.deadline && now <= o.deadline ? Math.round(base * RUSH_BONUS) : 0;
   const handBonus = byHand ? Math.round(base * HAND_BONUS) : 0;
-  const sub = base + tuneBonus + rushBonus + handBonus;
-  const starBonus = Math.round(sub * (starMult(s) - 1));
-  return { base, tuneBonus, rushBonus, handBonus, starBonus, hot: (o.mult || 1) > 1, total: sub + starBonus };
+  const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus;
+  const starBonus = Math.round(sub * (payMult(s) - 1));
+  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, starBonus, fest, hot: (o.mult || 1) > 1, total: sub + starBonus };
 }
 
 export function pickUp(s, id) {
@@ -333,7 +405,7 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   const c = product(o);
   const pay = payout(s, o, now, byHand && s.carrying === id);
   if (s.carrying === id) s.carrying = null;
-  const xp = xpOf(c) + (pay.rushBonus ? 10 : 0);
+  const xp = Math.round((xpOf(c) + (pay.rushBonus ? 10 : 0)) * xpMult(s));
   const before = level(s);
   s.cash += pay.total;
   s.revenue += pay.total;
@@ -343,6 +415,8 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   s.completed++;
   s.collection[o.key] = (s.collection[o.key] || 0) + 1;
   if (pay.rushBonus) s.rushes++;
+  if (o.crit && pay.critBonus > 0) s.critShipped = (s.critShipped || 0) + 1;
+  if (pay.fest) s.festShipped = (s.festShipped || 0) + 1;
   s.orders.splice(i, 1);
   log(s, `${c.name} shipped · ${money(pay.total)} · +${xp} XP`);
   return { ...pay, xp, order: o, levelUp: level(s) > before ? level(s) : 0 };
@@ -408,13 +482,91 @@ export function franchise(s) {
   const keep = {
     district: s.district, collection: s.collection, claimed: s.claimed, revenue: s.revenue, completed: s.completed,
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
+    perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
+    style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
   const f = fresh();
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, f, keep);
-  s.cash = 500 + 500 * s.stars;
+  s.cash = 500 + 500 * s.stars + 5000 * perk(s, 'investor');
   s.runRevenue = 0;
   log(s, `Opened franchise #${s.franchises + 1} with ${s.stars} brand stars.`);
   return gained;
+}
+
+// ---------- shop events: power cuts, printer jams, festivals ----------
+export const EVENT_MIN_LEVEL = 3;
+// Called about once a second while the game is open. Returns the new event or null.
+export function rollEvent(s, now = Date.now(), rnd = Math.random) {
+  if (level(s) < EVENT_MIN_LEVEL) return null;
+  if (!s.eventNext) { s.eventNext = now + (90 + rnd() * 90) * 1000; return null; }
+  if (now < s.eventNext || s.power > now || festivalOn(s, null, now) || s.machines.some(m => m.jam > now)) return null;
+  s.eventNext = now + (150 + rnd() * 180) * 1000;
+  const printing = s.machines.map((m, i) => (m.job ? i : -1)).filter(i => i >= 0);
+  const r = rnd();
+  if (r < 0.3 && printing.length >= 2) {
+    s.power = now + 25000;
+    log(s, 'Power cut! Printers paused until the breaker is reset.');
+    return { type: 'power', until: s.power };
+  }
+  if (r < 0.65 && printing.length) {
+    const bay = printing[Math.floor(rnd() * printing.length)];
+    s.machines[bay].jam = now + (s.staff ? 35000 : 60000);
+    log(s, `Bay ${bay + 1} jammed.`);
+    return { type: 'jam', bay, until: s.machines[bay].jam };
+  }
+  const pool = CONTRACTS.filter(c => !designLock(s, c));
+  const c = pool[Math.floor(rnd() * pool.length)];
+  s.festival = { key: c.key, until: now + 240000 };
+  log(s, `City festival: ${c.name.toLowerCase()} pay ×${FESTIVAL_MULT} for 4 minutes.`);
+  return { type: 'festival', key: c.key, until: s.festival.until };
+}
+export function fixPower(s, now = Date.now(), since = 0) {
+  if (!(s.power > now)) return false;
+  tick(s, now);
+  s.power = 0;
+  if (since && now - since < 5000) s.fastBreaker = (s.fastBreaker || 0) + 1;
+  return true;
+}
+export function fixJam(s, bay, now = Date.now()) {
+  const m = s.machines[bay];
+  if (!m || !(m.jam > now)) return false;
+  tick(s, now);
+  m.jam = 0;
+  s.jamsFixed = (s.jamsFixed || 0) + 1;
+  return true;
+}
+
+// ---------- achievements: a permanent log with unlock dates ----------
+export const ACHIEVEMENTS = [
+  { id: 'first', icon: '📦', name: 'Open for business', desc: 'Ship your first order', test: s => s.completed >= 1 },
+  { id: 'hundred', icon: '💯', name: 'Century', desc: 'Ship 100 orders', test: s => s.completed >= 100 },
+  { id: 'thousand', icon: '🏭', name: 'Mass production', desc: 'Ship 1,000 orders', test: s => s.completed >= 1000 },
+  { id: 'combo5', icon: '🎯', name: 'In the zone', desc: 'Reach a ×5 tune combo', test: s => (s.bestCombo || 0) >= 5 },
+  { id: 'combo10', icon: '🔥', name: 'Unshakeable', desc: 'Reach a ×10 tune combo', test: s => (s.bestCombo || 0) >= 10 },
+  { id: 'crit', icon: '⚠️', name: 'Under pressure', desc: 'Ship 10 tuned critical jobs', test: s => (s.critShipped || 0) >= 10 },
+  { id: 'rev100k', icon: '💵', name: 'Six figures', desc: 'Earn $100,000 in total', test: s => s.revenue >= 1e5 },
+  { id: 'rev1m', icon: '💰', name: 'Millionaire', desc: 'Earn $1,000,000 in total', test: s => s.revenue >= 1e6 },
+  { id: 'rev10m', icon: '🏦', name: 'Pontiac mogul', desc: 'Earn $10,000,000 in total', test: s => s.revenue >= 1e7 },
+  { id: 'full', icon: '🖨️', name: 'Full house', desc: 'Run 12 printers', test: s => s.machines.length >= 12 },
+  { id: 'maxed', icon: '⬆️', name: 'Maxed out', desc: 'Get six printers to level 5', test: s => s.machines.filter(m => m.lvl >= MAX_LVL).length >= 6 },
+  { id: 'franchise', icon: '⭐', name: 'Franchisee', desc: 'Open your first franchise', test: s => (s.franchises || 0) >= 1 },
+  { id: 'stars10', icon: '🌟', name: 'Star brand', desc: 'Hold 10 brand stars', test: s => (s.stars || 0) >= 10 },
+  { id: 'legacy', icon: '🏛️', name: 'Legacy', desc: 'Buy a legacy perk', test: s => Object.keys(s.perks || {}).length > 0 },
+  { id: 'chief', icon: '🤖', name: 'Vault reclaimed', desc: 'Defeat Chief Pontiac.EXE', test: s => s.district.bossWon },
+  { id: 'overclock', icon: '⚡', name: 'Overclocked', desc: 'Beat a boss on its hardest difficulty', test: s => s.district.hardWins > 0 },
+  { id: 'serpent', icon: '🐍', name: 'Snake charmer', desc: 'Defeat the Spool Serpent', test: s => s.district.boss2Won },
+  { id: 'streak3', icon: '🔗', name: 'Unbroken', desc: 'Win 3 hard boss fights in a row', test: s => s.district.streak >= 3 },
+  { id: 'racer', icon: '🏁', name: 'Lightning reflexes', desc: 'Average under 230 ms at the Motor Works race', test: s => s.district.best.race > 0 && s.district.best.race < 230 },
+  { id: 'merchant', icon: '🛍️', name: 'Market regular', desc: 'Run the pop-up stall 5 times', test: s => s.district.runs.stall >= 5 },
+  { id: 'fixer', icon: '🔧', name: 'Jam buster', desc: 'Clear 5 printer jams', test: s => (s.jamsFixed || 0) >= 5 },
+  { id: 'breaker', icon: '💡', name: 'Lights on', desc: 'Reset the breaker within 5 seconds', test: s => (s.fastBreaker || 0) >= 1 },
+  { id: 'festival', icon: '🎪', name: 'Festival favourite', desc: 'Ship 10 festival orders', test: s => (s.festShipped || 0) >= 10 },
+  { id: 'relics', icon: '🗝️', name: 'The 248 collection', desc: 'Find all four Easter eggs', test: s => s.district.relics.length >= 4 },
+];
+export function checkAchievements(s, now = Date.now()) {
+  const fresh = [];
+  for (const a of ACHIEVEMENTS) if (!s.ach[a.id] && a.test(s)) { s.ach[a.id] = now; fresh.push(a); }
+  return fresh;
 }

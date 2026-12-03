@@ -725,6 +725,10 @@ export class FirstPerson {
       }
     }
     this.counter(-18.4, 13.6, 'market', '#73e1c6');
+    // Pop-up stall activity: the teal stall gets a till and a sign.
+    this.box(-23.4, 11.05, 1.2, 0.5, 1.0, 0.35, '#2a333d', { station: { kind: 'stall' } });
+    this.box(-23.3, 11.0, 1.0, 0.05, 1.12, 0.22, '#5be0c6', { mat: this.mat('#5be0c6', '#2fb79c', { glow: 1.6 }), station: { kind: 'stall' } });
+    this.sign(-23, 11.2, 2.8, 0.55, 2.95, signTexture('POP-UP STALL', { bg: '#1e3b33', fg: '#9ff3df', h: 130 }), 'north');
     this.box(-14, 21.4, 5, 0.3, 1.6, 2.2, '#2a333d');
     this.sign(-11.5, 21.35, 4.6, 1.9, 2.7, signTexture('GO 248!', { bg: '#79d9a9', fg: '#163c2c', h: 380, w: 900 }), 'south');
   }
@@ -747,6 +751,13 @@ export class FirstPerson {
     for (let i = 0; i < 4; i++) this.cylinder(9.4, 8.4 + (i % 2) * 0.9, 0.4, Math.floor(i / 2) * 0.34, 0.32, tire);
     this.solids.push({ x0: 9, z0: 8, x1: 9.8, z1: 9.7 });
     this.counter(15.6, 13.6, 'garage', '#79bdff');
+    // Race sim rig: seat, wheel and a five-light start gantry.
+    this.box(10.2, 16.5, 2.2, 1.0, 0, 0.9, '#20262c', { solid: true, station: { kind: 'race' } });
+    this.box(10.4, 16.6, 1.8, 0.1, 0.9, 1.2, '#1b2026', { station: { kind: 'race' } });
+    this.box(10.5, 16.55, 1.6, 0.05, 1.0, 0.9, '#0d1a26', { mat: this.mat('#163a5a', '#1d6fd6', { glow: 1.4 }), station: { kind: 'race' } });
+    for (let i = 0; i < 5; i++) this.box(10.45 + i * 0.32, 16.5, 0.2, 0.05, 2.25, 0.2, '#ff3b3b', { mat: this.mat('#ff4b4b', '#ff2020', { glow: 2.2 }), station: { kind: 'race' } });
+    this.box(10.3, 16.55, 2.0, 0.08, 2.15, 0.4, '#1b2026', { station: { kind: 'race' } });
+    this.sign(11.3, 16.45, 2.2, 0.45, 2.75, signTexture('DRAG RACE SIM', { bg: '#16324a', fg: '#9fd6ff', h: 120 }), 'south');
     for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) this.box(14 + i * 0.4, 21.65, 0.4, 0.04, 2 + j * 0.4, 0.4, (i + j) % 2 ? '#f4f0d8' : '#1b2026');
     this.box(9, 21.6, 7.5, 0.06, 3.7, 0.1, '#fff', { mat: this.mat('#4fb6ff', '#3aa0ff', { glow: 2.6 }), shadow: false });
   }
@@ -774,7 +785,32 @@ export class FirstPerson {
     this.bossRig();
     this.relays = CHANNELS.map((ch, i) => this.box(-3.6 + i * 3, 30.0, 1.2, 0.6, 0.5, 0.5, ch.color, { keep: true, mat: new THREE.MeshStandardMaterial({ color: ch.color, emissive: new THREE.Color(ch.color), emissiveIntensity: 0.2, roughness: 0.4 }) }));
     this.box(-5, 29.1, 10, 0.25, 0, 1.0, '#20262c', { solid: true, station: { kind: 'boss' } });
+    // The Spool Serpent's terminal and coiled body on the west side of the vault.
+    this.box(-8.6, 25.2, 1.0, 1.6, 0, 1.1, '#1f2a26', { solid: true, station: { kind: 'serpent' } });
+    this.box(-7.62, 25.4, 0.05, 1.2, 1.1, 0.5, '#7dffb0', { mat: this.mat('#7dffb0', '#2fd07a', { glow: 2 }), station: { kind: 'serpent' } });
+    this.sign(-7.58, 26.0, 2.2, 0.45, 1.85, signTexture('SPOOL SERPENT', { bg: '#132a1f', fg: '#9dffc8', stripe: '#7dffb0', h: 120 }), 'east');
+    this.serpentRig();
     this.sign(0, 29.08, 9.6, 0.9, 0.55, signTexture('CHIEF PONTIAC.EXE', { bg: '#20262c', fg: '#f5e7cf', stripe: '#ff6b7a', h: 160 }), 'south');
+  }
+  serpentRig() {
+    const g = new THREE.Group(); this.scene.add(g); this.serpent = g;
+    g.position.set(-6.6, 0, -36.2);
+    const body = new THREE.MeshStandardMaterial({ color: '#2b5f45', emissive: new THREE.Color('#3dff9a'), emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.4 });
+    this.serpentMat = body;
+    const seg = new THREE.TorusGeometry(0.55, 0.22, 10, 22);
+    for (let i = 0; i < 9; i++) {
+      const m = new THREE.Mesh(seg, body), a = i * 0.9;
+      m.position.set(Math.cos(a) * 1.3, 0.5 + i * 0.42, Math.sin(a) * 1.3);
+      m.rotation.set(Math.PI / 2, 0, a);
+      m.castShadow = true; m.userData.station = { kind: 'serpent' }; this.pickables.push(m);
+      g.add(m);
+    }
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, 1.2), body);
+    head.position.set(0, 4.6, 0.4); head.userData.station = { kind: 'serpent' }; this.pickables.push(head); g.add(head);
+    const eye = new THREE.MeshStandardMaterial({ color: '#ff6b7a', emissive: new THREE.Color('#ff3b5a'), emissiveIntensity: 3 });
+    this.serpentEye = eye;
+    for (const x of [-0.25, 0.25]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.05), eye); e.position.set(x, 4.72, 1.02); g.add(e); }
+    this.serpentHead = head;
   }
   bossRig() {
     const g = new THREE.Group(); this.scene.add(g); this.boss = g;
@@ -1058,6 +1094,9 @@ export class FirstPerson {
     add({ kind: 'scan', id: 'market' }, -17, 14.1, -17, 12.6, 'Maker Row blueprints');
     add({ kind: 'scan', id: 'garage' }, 17, 14.1, 17, 12.6, 'Motor Works blueprints');
     add({ kind: 'boss' }, 0, 29.2, 0, 27.9, 'Chief Pontiac.EXE', 2.6);
+    add({ kind: 'serpent' }, -8.1, 26, -6.6, 26, 'Spool Serpent', 2.4);
+    add({ kind: 'race' }, 11.3, 17, 11.3, 15.4, 'Drag race sim');
+    add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
     return out;
@@ -1123,6 +1162,9 @@ export class FirstPerson {
     if (kind === 'relic' || kind === 'boss') this.sparks.burst(x ?? P.x, kind === 'boss' ? 6 : 0.6, z ?? P.z, ['#c77dff', '#ffd166', '#79e7db'], 120, 3.5, 4.5, 1.4);
   }
   flash(ch, ms = 380) { this.flashCh = ch; this.flashUntil = performance.now() + ms; }
+  // Boss fights: rage drives camera shake, eye flicker and light pulses.
+  setBossMode(which) { this.bossMode = which || null; this.rage = which ? 0.4 : 0; }
+  bossHit(power = 1) { this.rage = Math.min(1.6, (this.rage || 0) + 0.7 * power); }
 
   // ---------- input ----------
   bind() {
@@ -1305,9 +1347,15 @@ export class FirstPerson {
     if (this.lastFrame) this.perf(t0 - this.lastFrame);
     this.lastFrame = t0;
     const s = this.s, p = this.pose, cam = this.camera;
+    const fdt = Math.min(0.1, (t0 - (this.prevT || t0)) / 1000); this.prevT = t0;
+    const calm = !!this.game.calm?.();
     this.updateSky();
-    const bob = this.moving ? Math.sin(this.t * 9) * 0.035 : 0;
-    cam.position.set(p.x, EYE + bob, -p.z);
+    const bob = this.moving && !calm ? Math.sin(this.t * 9) * 0.035 : 0;
+    this.rage = Math.max(this.bossMode ? 0.15 : 0, (this.rage || 0) - fdt * 1.2);
+    const shake = calm ? 0 : this.rage * 0.07;
+    cam.position.set(p.x + (Math.random() - 0.5) * shake, EYE + bob + (Math.random() - 0.5) * shake, -p.z);
+    const powerOut = s.power > Date.now();
+    this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.12;
     cam.rotation.set(p.pitch, -p.yaw, 0);
     this.sky.position.copy(cam.position);
     this.hand.position.y = -0.27 + bob * 0.4;
@@ -1325,7 +1373,9 @@ export class FirstPerson {
         b.head.position.x = b.x + 0.6 + 0.1 + Math.sin(this.t * 6 + i) * 0.35;
         b.head.position.y = 1.5 + 0.15 + 0.55 * pr;
       } else b.print.visible = false;
-      b.light.material.emissive.set(ready ? '#ff9b2f' : m.job ? (Math.sin(this.t * 6) > 0 ? '#2fe08a' : '#0f6a3c') : '#000000');
+      const jammed = m.jam > Date.now();
+      b.light.material.emissive.set(jammed || powerOut ? (Math.sin(this.t * 10) > 0 ? '#ff2020' : '#400000') : ready ? '#ff9b2f' : m.job ? (Math.sin(this.t * 6) > 0 ? '#2fe08a' : '#0f6a3c') : '#000000');
+      if (jammed) b.head.position.x = b.x + 0.7 + Math.sin(this.t * 40) * 0.03;
       b.box.visible = !!ready;
       if (ready) { b.box.position.y = 2.45 + Math.abs(Math.sin(this.t * 3)) * 0.2; b.box.rotation.y = this.t; }
     });
@@ -1333,11 +1383,24 @@ export class FirstPerson {
     const won = s.district.bossWon;
     this.bossEyeMat.color.set(won ? '#5fd48f' : '#ff6b7a');
     this.bossEyeMat.emissive.set(won ? '#2f9a5a' : '#ff3b5a');
-    this.bossEyeMat.emissiveIntensity = won ? 1.6 : 1.2 + (Math.sin(this.t * 3) > 0 ? 1.8 : 0);
-    this.boss.position.y = Math.sin(this.t * 1.2) * 0.08;
+    const chief = this.bossMode === 'chief';
+    this.bossEyeMat.emissiveIntensity = chief ? 2.5 + Math.random() * 3 * this.rage + (Math.sin(this.t * 14) > 0 ? 1.5 : 0) : won ? 1.6 : 1.2 + (Math.sin(this.t * 3) > 0 ? 1.8 : 0);
+    if (chief) { this.bossEyeMat.color.set('#ff6b7a'); this.bossEyeMat.emissive.set('#ff1f3f'); }
+    this.boss.position.y = Math.sin(this.t * (chief ? 4 : 1.2)) * (chief ? 0.18 : 0.08);
+    this.boss.position.x = chief && !calm ? (Math.random() - 0.5) * this.rage * 0.25 : 0;
+    if (this.bossLight) this.bossLight.intensity = 30 + (this.bossMode ? 25 + Math.sin(this.t * 9) * 15 + this.rage * 60 : 0);
+    if (this.serpent) {
+      const sm = this.bossMode === 'serpent', tamed = s.district.boss2Won && !sm;
+      this.serpent.rotation.y = this.t * (sm ? 1.8 : 0.35);
+      this.serpent.position.y = Math.sin(this.t * (sm ? 3 : 1)) * 0.25 + (sm && !calm ? (Math.random() - 0.5) * this.rage * 0.3 : 0);
+      this.serpentMat.emissive.set(tamed ? '#3dff9a' : sm ? '#a6ff3d' : '#3dff9a');
+      this.serpentMat.emissiveIntensity = (tamed ? 0.5 : 0.8) + (sm ? 1.2 + Math.sin(this.t * 12) * 0.6 + this.rage * 2 : 0);
+      this.serpentEye.emissiveIntensity = tamed ? 0.6 : 2.5 + (sm ? Math.random() * 3 : 0);
+      this.serpentHead.rotation.x = Math.sin(this.t * (sm ? 6 : 1.5)) * 0.25;
+    }
     const fl = performance.now() < this.flashUntil ? this.flashCh : -1;
     this.relays.forEach((r, i) => { r.material.emissiveIntensity = fl === i ? 3.5 : 0.2; r.scale.y = fl === i ? 0.8 : 0.5; });
-    if (this.bossLight) this.bossLight.color.set(fl >= 0 ? CHANNELS[fl].color : won ? '#7be0a6' : '#d38cff');
+    if (this.bossLight) this.bossLight.color.set(fl >= 0 ? CHANNELS[fl].color : this.bossMode === 'serpent' ? '#7dffb0' : chief ? (this.rage > 0.5 ? '#ff2f4f' : '#ff6b9a') : won ? '#7be0a6' : '#d38cff');
     this.blink.emissiveIntensity = Math.sin(this.t * 2.4) > 0.6 ? 4 : 0.2;
     this.scanScreen.material.emissiveIntensity = 1.2 + Math.sin(this.t * 4) * 0.4;
     this.drawBeacon(now);
@@ -1352,7 +1415,7 @@ export class FirstPerson {
     if (!st || Math.hypot(st.x - p.x, st.z - p.z) < 2.2) { B.g.visible = false; return; }
     B.g.visible = true;
     B.g.position.set(st.x, 0, -st.z);
-    const top = st.kind === 'boss' ? 10.2 : st.kind === 'bay' ? 3.4 : 2.6;
+    const top = st.kind === 'boss' ? 10.2 : st.kind === 'serpent' ? 6.4 : st.kind === 'bay' ? 3.4 : 2.6;
     B.arrow.position.y = top + Math.sin(this.t * 3) * 0.18;
     B.arrow.rotation.y = this.t * 1.5;
     B.beam.material.opacity = 0.14 + Math.sin(this.t * 2.5) * 0.06;
@@ -1371,11 +1434,17 @@ export class FirstPerson {
       const [x, z] = FP_BAYS[i], name = PRINTERS[m.type].name, lv = `<em>Lv ${m.lvl || 1}</em>`;
       const ready = s.orders.find(o => o.bay === i && o.status === 'Ready' && s.carrying !== o.id);
       const o = m.job && s.orders.find(o => o.id === m.job.id);
-      if (ready) push(x, 3.2, z, `${ready.mult > 1 ? '🔥 ' : ''}Ready · Bay ${String(i + 1).padStart(2, '0')}`, 'ready');
-      else if (m.job) push(x, 2.7, z, `${o?.mult > 1 ? '🔥 ' : ''}${name} ${lv} · ${Math.max(0, Math.ceil((m.job.endAt - now) / 1000))}s<i style="width:${(progress(m.job, now) * 100).toFixed(0)}%"></i>`, 'busy');
+      if (m.jam > now) push(x, 3.0, z, `🔧 JAMMED · Bay ${String(i + 1).padStart(2, '0')}`, 'alert');
+      else if (s.power > now && m.job) push(x, 3.0, z, '⚡ POWER OUT', 'alert');
+      else if (ready) push(x, 3.2, z, `${ready.mult > 1 ? '🔥 ' : ''}Ready · Bay ${String(i + 1).padStart(2, '0')}`, 'ready');
+      else if (!m.job && this.game.stalled?.()) push(x, 2.6, z, '🧵 NO FILAMENT', 'alert');
+      else if (m.job) push(x, 2.7, z, `${o?.crit && !o.tune ? '⚠️ ' : ''}${o?.mult > 1 ? '🔥 ' : ''}${name} ${lv} · ${Math.max(0, Math.ceil((m.job.endAt - now) / 1000))}s<i style="width:${(progress(m.job, now) * 100).toFixed(0)}%"></i>`, 'busy');
       else push(x, 2.4, z, `${name} ${lv}`);
     });
     push(0, 10, 32.6, 'Chief Pontiac.EXE', s.district.bossWon ? 'ok' : 'boss');
+    if (s.district.bossWon) push(-6.6, 5.6, 36.2, 'Spool Serpent', s.district.boss2Won ? 'ok' : 'boss');
+    push(11.3, 3.0, 16.5, this.game.activityTag?.('race') || 'Drag race', 'scan');
+    push(-22.9, 3.4, 11.2, this.game.activityTag?.('stall') || 'Pop-up stall', 'scan');
     if (!s.district.patterns.includes('market')) push(-17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (!s.district.patterns.includes('garage')) push(17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (s.carrying !== null) push(8.9, 2.2, -18.4, 'Drop box here · +10%', 'ready');

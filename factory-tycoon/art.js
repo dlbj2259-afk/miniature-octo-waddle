@@ -130,6 +130,21 @@ const DRAW = {
     c.fillStyle = '#ff6b7a'; c.fillRect(52, 28, 9, 6); c.fillRect(67, 28, 9, 6);
     c.fillStyle = '#26323a'; W(c, 47, 50, 0.85);
   },
+  serpent(c, hue) {
+    shadow(c, 64, 112, 34);
+    slab(c, rr(40, 92, 48, 14, 4), '#24323a', 6);
+    c.shadowColor = hue; c.shadowBlur = 22; c.lineCap = 'round';
+    c.strokeStyle = hue; c.lineWidth = 13; c.beginPath();
+    c.moveTo(44, 90); c.bezierCurveTo(20, 70, 100, 66, 74, 48); c.bezierCurveTo(56, 36, 50, 28, 66, 20); c.stroke();
+    c.shadowBlur = 0; c.strokeStyle = '#eafff2'; c.lineWidth = 4; c.stroke();
+    c.fillStyle = '#ff6b7a'; c.beginPath(); c.arc(70, 18, 4, 0, 7); c.fill();
+  },
+  perk(c, hue) {
+    shadow(c, 64, 110, 34);
+    slab(c, c2 => { c2.beginPath(); c2.moveTo(64, 18); c2.lineTo(100, 38); c2.lineTo(100, 74); c2.lineTo(64, 98); c2.lineTo(28, 74); c2.lineTo(28, 38); c2.closePath(); }, hue, 8);
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(64, 58, 14, 0, 7); c.fill();
+    c.fillStyle = shade(hue, 0.55); c.beginPath(); c.arc(64, 58, 7, 0, 7); c.fill();
+  },
   // Shop items
   a1(c) { printerIcon(c, '#ff9855', false); },
   x1(c) { printerIcon(c, '#62e1cf', true); },

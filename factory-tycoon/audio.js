@@ -4,9 +4,11 @@ const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
 const DAY_CHORDS = [[48, 55, 59, 64], [45, 52, 55, 60], [41, 48, 52, 57], [43, 50, 55, 59]];
 // Night shift: Am9 – Fmaj7 – Dm9 – Em7, darker and sparser.
 const NIGHT_CHORDS = [[45, 52, 55, 59], [41, 48, 52, 57], [38, 45, 48, 53], [40, 47, 50, 55]];
+// Boss fight: driving minor loop, Dm – B♭ – C – A.
+const BOSS_CHORDS = [[38, 45, 50, 53], [34, 41, 46, 50], [36, 43, 48, 52], [33, 40, 45, 49]];
 
 export class Sfx {
-  constructor() { this.ctx = null; this.enabled = true; this.volume = 0.7; this.musicWanted = true; this.night = false; }
+  constructor() { this.ctx = null; this.enabled = true; this.volume = 0.7; this.musicWanted = true; this.night = false; this.boss = 0; }
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -47,6 +49,13 @@ export class Sfx {
   level() { [392, 523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.16, 'square', i * 0.09, 0.22)); }
   fanfare() { [523, 659, 784, 1046, 784, 1046, 1319].forEach((f, i) => this.tone(f, i > 4 ? 0.3 : 0.14, 'square', i * 0.1, 0.2)); }
   upgrade() { [440, 554, 659, 880].forEach((f, i) => this.tone(f, 0.1, 'triangle', i * 0.05, 0.3)); }
+  alarm() { [0, 0.32, 0.64].forEach(w => { this.tone(880, 0.16, 'square', w, 0.25, -300); this.tone(660, 0.14, 'square', w + 0.16, 0.22, -200); }); }
+  clank() { this.tone(140, 0.12, 'sawtooth', 0, 0.35, -60); this.tone(95, 0.18, 'square', 0.06, 0.3, -40); }
+  chime() { [1047, 1319, 1568, 2093].forEach((f, i) => this.tone(f, 0.22, 'triangle', i * 0.08, 0.22)); }
+  roar() { this.tone(220, 0.5, 'sawtooth', 0, 0.35, -170); this.tone(110, 0.6, 'square', 0.05, 0.3, -60); }
+  bite() { this.tone(180, 0.14, 'sawtooth', 0, 0.4, -120); this.tone(90, 0.2, 'square', 0.03, 0.3); }
+  // 0 = off, 1 = boss fight, 2 = final phase (faster and brighter).
+  setBoss(level) { this.boss = level; }
   chat() { [0, 1, 2].forEach(i => this.tone(300 + Math.random() * 260, 0.05, 'triangle', i * 0.07, 0.18)); }
 
   // ---------- music ----------
@@ -83,9 +92,9 @@ export class Sfx {
     setTimeout(() => bus.disconnect(), 800);
   }
   schedule() {
-    const ac = this.ctx, spb = 60 / 86 / 2;               // eighth notes at 86 bpm
+    const ac = this.ctx, spb = 60 / (this.boss ? (this.boss > 1 ? 148 : 132) : 86) / 2;   // eighth notes
     if (this.nextT < ac.currentTime - 0.2) this.nextT = ac.currentTime + 0.05;   // tab was asleep
-    this.mlp.frequency.setTargetAtTime(this.night ? 1300 : 2600, ac.currentTime, 2);
+    this.mlp.frequency.setTargetAtTime(this.boss ? 4200 : this.night ? 1300 : 2600, ac.currentTime, this.boss ? 0.3 : 2);
     while (this.nextT < ac.currentTime + 0.45) { this.play(this.step, this.nextT, spb); this.nextT += spb; this.step++; }
   }
   voice(freq, t, dur, { type = 'triangle', gain = 0.05, attack = 0.01, detune = 0 } = {}) {
@@ -98,8 +107,27 @@ export class Sfx {
     o.start(t); o.stop(t + dur + 0.05);
   }
   play(step, t, spb) {
-    const chords = this.night ? NIGHT_CHORDS : DAY_CHORDS;
-    const bar = Math.floor(step / 8), beat = step % 8, chord = chords[Math.floor(bar / 2) % chords.length];
+    const boss = this.boss > 0, chords = boss ? BOSS_CHORDS : this.night ? NIGHT_CHORDS : DAY_CHORDS;
+    const bar = Math.floor(step / 8), beat = step % 8, chord = chords[Math.floor(bar / (boss ? 1 : 2)) % chords.length];
+    if (boss) {
+      // Pulsing saw bass on every eighth, kick on every beat, snare on 2 and 4, arpeggio on top.
+      this.voice(NOTE(chord[0] - 12), t, spb * 0.9, { type: 'sawtooth', gain: 0.09, attack: 0.005 });
+      if (beat % 2 === 0) {
+        const ac = this.ctx, o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.16);
+        g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(g).connect(this.mbus); o.start(t); o.stop(t + 0.25);
+      }
+      if (beat === 2 || beat === 6) {
+        const ac = this.ctx, src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+        src.buffer = this.noise; bp.type = 'bandpass'; bp.frequency.value = 1800;
+        g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        src.connect(bp).connect(g).connect(this.mbus); src.start(t, Math.random() * 0.3, 0.16);
+      }
+      const arp = chord[[1, 2, 3, 2][step % 4]] + (this.boss > 1 ? 24 : 12);
+      this.voice(NOTE(arp), t, spb * 0.8, { type: 'square', gain: 0.025, attack: 0.003 });
+      return;
+    }
     // Pad
     if (step % 16 === 0) chord.forEach((n, i) => this.voice(NOTE(n + 12), t, spb * 16, { type: 'sine', gain: 0.035, attack: 0.6, detune: (i - 1.5) * 4 }));
     // Bass
