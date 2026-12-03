@@ -136,7 +136,7 @@ export class FactoryFloor {
 
   // ---------- input ----------
   onKey(e, down) {
-    if (e.target.closest?.('input,textarea,select') || document.querySelector('.modal.open')) return;
+    if (this.s.district?.view === 'first' || e.target.closest?.('input,textarea,select') || document.querySelector('.modal.open')) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       down ? this.keys.add(k) : this.keys.delete(k);
@@ -146,6 +146,7 @@ export class FactoryFloor {
     if (down && k === 'e' && !e.repeat && this.near) this.game.onUse(this.near);
   }
   onPointer(e) {
+    if (this.s.district?.view === 'first') return;
     const r = this.canvas.getBoundingClientRect();
     const sx = e.clientX - r.left, sy = e.clientY - r.top;
     const hit = this.stationAt(sx, sy);

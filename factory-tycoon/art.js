@@ -89,6 +89,47 @@ const DRAW = {
     box(20, 70, 22, '#c98d53'); box(64, 70, 22, '#c98d53'); box(42, 50, 22, '#d9a066');
     c.fillStyle = hue; c.fillRect(56, 50, 16, 6);
   },
+  jersey(c, hue) {
+    shadow(c, 64, 106, 40);
+    slab(c, c => { c.beginPath(); c.moveTo(34, 30); c.lineTo(50, 24); c.quadraticCurveTo(64, 34, 78, 24); c.lineTo(94, 30); c.lineTo(102, 48); c.lineTo(88, 54); c.lineTo(88, 96); c.lineTo(40, 96); c.lineTo(40, 54); c.lineTo(26, 48); c.closePath(); }, hue, 8);
+    c.font = '900 34px Inter, system-ui, sans-serif'; c.fillStyle = '#1e3b33'; c.textAlign = 'center'; c.fillText('24', 64, 82);
+  },
+  stadium(c, hue) {
+    shadow(c, 64, 108, 46);
+    slab(c, rr(16, 30, 96, 62, 6), '#2a333d', 10);
+    c.shadowColor = hue; c.shadowBlur = 14; c.fillStyle = hue; c.fillRect(24, 38, 80, 46); c.shadowBlur = 0;
+    c.fillStyle = '#1e4a37'; c.fillRect(24, 64, 80, 20);
+    c.fillStyle = '#ffffff'; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(36 + i * 19, 46, 4, 0, 7); c.fill(); }
+  },
+  pitpass(c, hue) {
+    shadow(c, 64, 108, 34);
+    c.strokeStyle = '#e04f5f'; c.lineWidth = 6; c.beginPath(); c.moveTo(46, 8); c.lineTo(58, 40); c.moveTo(82, 8); c.lineTo(70, 40); c.stroke();
+    slab(c, rr(38, 38, 52, 64, 8), hue, 8);
+    c.fillStyle = '#16324a'; c.fillRect(46, 48, 36, 8);
+    c.strokeStyle = '#16324a'; c.lineWidth = 3; for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(56, 82, 5 + i * 6, -0.8, 0.8); c.stroke(); }
+  },
+  roadster(c, hue) {
+    shadow(c, 64, 100, 50);
+    slab(c, c => { c.beginPath(); c.moveTo(14, 78); c.lineTo(22, 62); c.lineTo(46, 58); c.lineTo(58, 44); c.lineTo(84, 44); c.lineTo(98, 58); c.lineTo(114, 64); c.lineTo(114, 80); c.closePath(); }, hue, 8);
+    c.fillStyle = '#bfe6ff'; c.beginPath(); c.moveTo(60, 48); c.lineTo(82, 48); c.lineTo(92, 58); c.lineTo(52, 58); c.closePath(); c.fill();
+    c.fillStyle = '#1b2026'; for (const x of [34, 94]) { c.beginPath(); c.arc(x, 84, 12, 0, 7); c.fill(); c.fillStyle = '#8a96a3'; c.beginPath(); c.arc(x, 84, 5, 0, 7); c.fill(); c.fillStyle = '#1b2026'; }
+    c.fillStyle = '#fff'; c.fillRect(60, 64, 16, 8);
+  },
+  corelamp(c, hue) {
+    shadow(c, 64, 110, 34);
+    slab(c, rr(40, 86, 48, 16, 4), '#3a3450', 6);
+    c.shadowColor = hue; c.shadowBlur = 26; c.fillStyle = hue; c.beginPath(); c.arc(64, 54, 28, 0, 7); c.fill(); c.shadowBlur = 0;
+    c.fillStyle = '#fff3ff'; c.beginPath(); c.arc(64, 54, 11, 0, 7); c.fill();
+    c.strokeStyle = '#3a3450'; c.lineWidth = 4; c.beginPath(); c.ellipse(64, 54, 34, 10, 0.3, 0, 7); c.stroke();
+  },
+  automaton(c, hue) {
+    shadow(c, 64, 112, 30);
+    c.fillStyle = '#4a5661'; c.fillRect(48, 86, 12, 22); c.fillRect(68, 86, 12, 22);
+    slab(c, rr(40, 50, 48, 40, 6), hue, 6);
+    slab(c, rr(46, 18, 36, 30, 6), '#5c6873', 6);
+    c.fillStyle = '#ff6b7a'; c.fillRect(52, 28, 9, 6); c.fillRect(67, 28, 9, 6);
+    c.fillStyle = '#26323a'; W(c, 47, 50, 0.85);
+  },
   // Shop items
   a1(c) { printerIcon(c, '#ff9855', false); },
   x1(c) { printerIcon(c, '#62e1cf', true); },

@@ -29,14 +29,26 @@
 <main class="workbench">
   <section class="viewport">
     <canvas id="world" aria-label="Interactive factory floor. Tap to walk or use a station."></canvas>
+    <div class="fp" id="fp" hidden>
+      <canvas aria-label="First-person view of the factory and Pike Street. Drag to look, tap a station to walk to it."></canvas>
+      <div class="fp-tags"></div>
+      <i class="crosshair"></i>
+      <div class="fp-stick"><i></i></div>
+      <button class="fp-use" id="fpUse" data-act="fpuse" hidden></button>
+    </div>
     <div class="map-heading">
       <span class="loc">📍 Pontiac, Michigan</span>
-      <h1>The Foundry</h1>
+      <h1 id="placeName">The Foundry</h1>
       <div class="floorbar"><i class="pilot"></i><span id="bayStatus">1 printer online</span><span class="meter" id="bayMeter"></span></div>
     </div>
     <div class="topright">
+      <div class="viewrow">
+        <button class="pillbtn" data-act="map" title="District map (M)">🗺️ Map <kbd>M</kbd></button>
+        <button class="pillbtn" data-act="scan" id="scanBtn" title="Field scanner (Q)">📡 Scan <kbd>Q</kbd></button>
+        <button class="pillbtn" data-act="view" id="viewBtn" title="Switch view (V)">🏭 Overview</button>
+        <button class="viewbtn" data-act="zoom" id="zoomBtn" title="Zoom (Z)">🔍</button>
+      </div>
       <button id="missionBar" class="missionbar" data-act="mission"></button>
-      <button class="viewbtn" data-act="zoom" id="zoomBtn" title="Zoom (Z)">🔍</button>
     </div>
     <div class="ticket" id="ticket"></div>
     <div class="hint" id="hint"></div>
@@ -49,7 +61,7 @@
 <footer class="dock">
   <div class="dock-left">
     <span id="saveState">💾 Saved on this device</span>
-    <span class="keys"><kbd>WASD</kbd> Move <kbd>E</kbd> Use station</span>
+    <span class="keys" id="keysHint"><kbd>WASD</kbd> Move <kbd>E</kbd> Use station</span>
   </div>
   <nav class="tabs">
     <button data-act="tab" data-tab="floor"><span>🏭</span>Floor<sup>1</sup></button>

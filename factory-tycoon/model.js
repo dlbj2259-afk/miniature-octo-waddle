@@ -1,9 +1,11 @@
 // Game rules and state. Pure functions over a plain save object so the whole
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
+import { EXPANSION, RELICS, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
+
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
 
-export const CONTRACTS = [
+const ORIGINAL = [
   { key: 'keys',      name: 'Custom keychains',       client: 'Pontiac Art Crawl',            qty: 20,  pay: 70,   g: 120,  t: 10,  lvl: 1, hue: '#ff9b54' },
   { key: 'sign',      name: 'Vintage LED sign',       client: 'Downtown coffee shop',         qty: 1,   pay: 120,  g: 220,  t: 18,  lvl: 1, hue: '#ffba5e' },
   { key: 'mold',      name: 'Silicone molds',         client: 'Pontiac soap studio',          qty: 2,   pay: 90,   g: 160,  t: 14,  lvl: 1, hue: '#6ee0c8' },
@@ -12,6 +14,9 @@ export const CONTRACTS = [
   { key: 'office',    name: 'Corporate signage',      client: 'Oakland County offices',       qty: 10,  pay: 1500, g: 2300, t: 78,  lvl: 5, hue: '#ed93c9' },
   { key: 'wholesale', name: 'Regional wholesale',     client: 'Southeast Michigan retailers', qty: 500, pay: 2800, g: 4200, t: 105, lvl: 8, hue: '#a1cdff' },
 ];
+
+export const CONTRACTS = [...ORIGINAL, ...EXPANSION];
+export const designLock = (s, c) => blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : '');
 
 export const PRINTERS = {
   a1: { name: 'Bambu A1',  cost: 250,  speed: 1,    color: '#ff9855', summary: 'Open-frame workhorse' },
@@ -37,8 +42,13 @@ export const MISSIONS = [
   { id: 'rush',   name: 'Special delivery',  desc: 'Ship an express order before its bonus expires.', goal: 1,  read: s => s.rushes, prize: 100 },
   { id: 'city',   name: 'Made in Pontiac',   desc: 'Deliver the 300-piece city contract.',            goal: 1,  read: s => s.collection.city || 0, prize: 300 },
   { id: 'crew',   name: 'Second shift',      desc: 'Hire a production assistant.',                    goal: 1,  read: s => s.staff, prize: 125 },
-  { id: 'range',  name: 'Full catalog',      desc: 'Ship all seven product designs.',                 goal: 7,  read: s => Object.values(s.collection).filter(n => n > 0).length, prize: 750 },
+  { id: 'range',  name: 'Full catalog',      desc: 'Ship all seven original product designs.',        goal: 7,  read: s => ORIGINAL.filter(c => s.collection[c.key] > 0).length, prize: 750 },
   { id: 'empire', name: 'Factory tycoon',    desc: 'Deliver 50 customer orders.',                     goal: 50, read: s => s.completed, prize: 1000 },
+  { id: 'districts', name: 'Across Pike Street', desc: 'Visit the Foundry, Maker Row, Motor Works and the Signal Vault.', goal: 4, read: s => s.district.visited.length, prize: 250 },
+  { id: 'suppliers', name: 'Open for business', desc: 'Scan the blueprint counters at both neighborhood shops.', goal: 2, read: s => s.district.patterns.length, prize: 200 },
+  { id: 'vault', name: 'Break the broadcast', desc: 'Defeat Chief Pontiac.EXE inside the Signal Vault.', goal: 1, read: s => Number(s.district.bossWon), prize: 500 },
+  { id: 'secrets', name: 'The 248 collection', desc: 'Find the four hidden Easter eggs.', goal: RELICS.length, read: s => s.district.relics.length, prize: 450 },
+  { id: 'aftermarket', name: 'District manufacturer', desc: 'Ship every new district product at least once.', goal: EXPANSION.length, read: s => EXPANSION.filter(c => s.collection[c.key] > 0).length, prize: 1800 },
 ];
 
 export const MAX_ORDERS = 12;
@@ -59,7 +69,7 @@ export const product = o => contract(o.key);
 
 export function fresh() {
   return {
-    v: 1, cash: 500, material: 1000, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
+    v: 2, district: freshDistrict(), cash: 500, material: 1000, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
     staff: 0, boost: 1, expanded: 0, nextId: 1,
     machines: [{ type: 'a1', job: null }],
     orders: [], log: [], collection: {}, claimed: [],
@@ -73,6 +83,7 @@ export function load(storage, now = Date.now()) {
   try { raw = JSON.parse(storage.getItem(SAVE_KEY)); } catch { raw = null; }
   if (!raw || !Array.isArray(raw.machines) || !Array.isArray(raw.orders)) return fresh();
   const s = Object.assign(fresh(), raw);
+  s.district = restoreDistrict(raw.district);
   s.machines = raw.machines.filter(m => PRINTERS[m?.type]).slice(0, 12);
   if (!s.machines.length) s.machines = [{ type: 'a1', job: null }];
   s.orders = raw.orders.filter(o => contract(o?.key)).slice(0, MAX_ORDERS);
@@ -113,7 +124,7 @@ export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
 
 export function accept(s, key, rush = false, now = Date.now(), bay = -1) {
   const c = contract(key);
-  if (!c || level(s) < c.lvl || s.orders.length >= MAX_ORDERS) return null;
+  if (!c || designLock(s, c) || s.orders.length >= MAX_ORDERS) return null;
   const o = { id: s.nextId++, key, status: 'Queued', rush, deadline: 0, tune: '', bay: -1 };
   s.orders.push(o);
   const target = s.machines[bay] && !s.machines[bay].job ? bay : idleBay(s);
