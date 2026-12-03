@@ -23,8 +23,8 @@ export const EXPANSION = [
   { key: 'stadium', name: 'Stadium lightboxes', client: 'Pontiac fan shop', qty: 8, pay: 920, g: 1250, t: 43, lvl: 5, hue: '#79d9a9', plan: 'market' },
   { key: 'pitpass', name: 'NFC pit passes', client: 'Pike Street race crew', qty: 32, pay: 320, g: 340, t: 25, lvl: 2, hue: '#74cfff', plan: 'garage' },
   { key: 'roadster', name: 'Scale race car kits', client: 'Motor Works garage', qty: 12, pay: 1650, g: 2100, t: 62, lvl: 7, hue: '#70adff', plan: 'garage' },
-  { key: 'corelamp', name: 'Reactor core lamps', client: 'Signal Vault lighting', qty: 6, pay: 2400, g: 2700, t: 69, lvl: 1, hue: '#dfa4ff', plan: 'boss' },
-  { key: 'automaton', name: 'Foundry collector figures', client: '248 collectors club', qty: 48, pay: 3300, g: 3500, t: 84, lvl: 1, hue: '#ffbb72', plan: 'relics' },
+  { key: 'corelamp', name: 'Reactor core lamps', client: 'Signal Vault lighting', qty: 6, pay: 2400, g: 2700, t: 90, lvl: 1, hue: '#dfa4ff', plan: 'boss' },
+  { key: 'automaton', name: 'Foundry collector figures', client: '248 collectors club', qty: 48, pay: 3300, g: 3500, t: 110, lvl: 1, hue: '#ffbb72', plan: 'relics' },
 ];
 
 export function freshDistrict() {

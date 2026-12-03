@@ -18,9 +18,10 @@
   <div class="vitals">
     <div class="vital cash"><span class="vi">💵</span><div><small>Cash</small><strong id="cash">$500</strong></div></div>
     <button class="vital filament" data-act="tab" data-tab="build" data-sub="supplies" title="Buy filament"><span class="vi">🧵</span><div><small>Filament</small><strong id="material">1,000 g</strong></div></button>
-    <button class="vital lvl" data-act="tab" data-tab="career" title="Career"><span class="vi">🛡️</span><div><small>Factory level</small><strong id="level">01</strong></div><i class="xpbar"><i id="xpFill"></i></i></button>
+    <button class="vital lvl" data-act="tab" data-tab="career" title="Career"><span class="vi">🛡️</span><div><small>Factory level</small><strong id="level">01</strong><span class="stars" id="stars" hidden></span></div><i class="xpbar"><i id="xpFill"></i></i></button>
   </div>
   <div class="mast-tools">
+    <button class="iconbtn" data-act="music" id="musicBtn" title="Music">🎵</button>
     <button class="iconbtn" data-act="sound" id="soundBtn" title="Toggle sound">🔊</button>
     <button class="iconbtn" data-act="settings" title="Settings">⚙️</button>
   </div>
@@ -40,6 +41,8 @@
       <span class="loc">📍 Pontiac, Michigan</span>
       <h1 id="placeName">The Foundry</h1>
       <div class="floorbar"><i class="pilot"></i><span id="bayStatus">1 printer online</span><span class="meter" id="bayMeter"></span></div>
+      <div class="clock" id="clock"></div>
+      <button class="guide" id="guide" data-act="guide" title="Next step (G)" hidden></button>
     </div>
     <div class="topright">
       <div class="viewrow">
@@ -54,6 +57,7 @@
     <div class="hint" id="hint"></div>
     <div class="stick" id="stick"><i></i></div>
     <div class="toasts" id="toasts"></div>
+    <div class="banner" id="banner"></div>
   </section>
   <aside class="panel" id="panel"></aside>
 </main>
@@ -73,6 +77,7 @@
 </footer>
 
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<canvas class="fx" id="fx" aria-hidden="true"></canvas>
 
 <script type="module" src="./main.js"></script>
 </body>

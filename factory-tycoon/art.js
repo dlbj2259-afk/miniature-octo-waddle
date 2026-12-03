@@ -161,6 +161,34 @@ const DRAW = {
     c.fillStyle = '#f4d35e'; c.beginPath(); c.roundRect(46, 20, 36, 12, 5); c.fill();
     c.fillStyle = '#20262c'; c.fillRect(57, 39, 4, 5); c.fillRect(67, 39, 4, 5);
   },
+  clerk(c) {
+    shadow(c, 64, 112, 40);
+    slab(c, rr(18, 70, 56, 36, 5), '#c98d53', 8);
+    c.fillStyle = '#ffd27a'; c.fillRect(42, 70, 8, 36);
+    c.fillStyle = '#36475a'; c.fillRect(78, 84, 10, 24); c.fillRect(94, 84, 10, 24);
+    c.fillStyle = '#ff9b54'; c.beginPath(); c.roundRect(74, 54, 34, 34, 5); c.fill();
+    c.fillStyle = '#c88a62'; c.beginPath(); c.roundRect(78, 30, 26, 24, 5); c.fill();
+    c.fillStyle = '#3fc4ad'; c.beginPath(); c.roundRect(75, 22, 32, 11, 5); c.fill();
+    c.fillStyle = '#20262c'; c.fillRect(84, 40, 4, 5); c.fillRect(94, 40, 4, 5);
+    c.strokeStyle = '#5fe39a'; c.lineWidth = 6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(24, 50); c.lineTo(36, 60); c.lineTo(56, 36); c.stroke();
+  },
+  supply(c) {
+    shadow(c, 64, 110, 48);
+    slab(c, rr(14, 58, 72, 34, 6), '#3f6b77', 8);
+    c.fillStyle = '#2a333d'; c.fillRect(86, 66, 26, 26);
+    c.fillStyle = '#9cc3d6'; c.fillRect(92, 70, 14, 10);
+    for (const x of [30, 70, 100]) { c.fillStyle = '#1b1f24'; c.beginPath(); c.arc(x, 96, 9, 0, 7); c.fill(); c.fillStyle = '#8a96a3'; c.beginPath(); c.arc(x, 96, 3.5, 0, 7); c.fill(); }
+    ['#ff9b54', '#6ee0c8', '#b7a1ff'].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(30 + i * 22, 46, 11, 0, 7); c.fill(); c.fillStyle = shade(col, 0.6); c.beginPath(); c.arc(30 + i * 22, 46, 4, 0, 7); c.fill(); });
+    c.fillStyle = '#ffd166'; c.font = '900 18px Inter, system-ui, sans-serif'; c.fillText('AUTO', 26, 82);
+  },
+  star(c) {
+    shadow(c, 64, 110, 34);
+    c.save(); c.translate(64, 62);
+    const path = cc => { cc.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 18 : 42; cc.lineTo(Math.cos(a) * r, Math.sin(a) * r); } cc.closePath(); };
+    slab(c, path, '#ffd166', 8);
+    c.restore();
+  },
   boost(c) {
     shadow(c, 64, 108, 34);
     slab(c, rr(36, 30, 56, 62, 10), '#ffcf5c', 10);

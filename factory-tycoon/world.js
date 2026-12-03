@@ -1,6 +1,6 @@
 // Isometric factory floor drawn on a <canvas>. Everything is procedural
 // voxel-style boxes, so the game has no image assets to load.
-import { PRINTERS, capacity, progress, product, money } from './model.js';
+import { PRINTERS, capacity, costOf, progress, product, money } from './model.js';
 
 const TW = 64, TH = 32, ZH = 30;          // tile width/height and one unit of height, in px
 const BASE = { w: 11, d: 9 }, ANNEX = { w: 14, d: 11.5 };
@@ -563,7 +563,7 @@ export class FactoryFloor {
       this.poly([[x - 0.1, y - 0.1, 0.02], [x + 1.4, y - 0.1, 0.02], [x + 1.4, y + 1.2, 0.02], [x - 0.1, y + 1.2, 0.02]], `rgba(110,240,150,${0.12 + 0.12 * pulse})`, '#7ff0a0');
       this.box(x + 0.35, y + 0.3, 0, 0.6, 0.5, 0.12, '#55c77c', { top: '#8df5ae' });
       this.onTop(x + 0.35, y + 0.3, 0.125, c => { c.fillStyle = '#1f4d32'; c.fillRect(0.27, 0.08, 0.06, 0.34); c.fillRect(0.12, 0.22, 0.36, 0.06); });
-      this.tag(x + 0.6, y + 0.6, 1.0, 'BUILD BAY · ' + money(PRINTERS.a1.cost), { border: '#7ff0a0' });
+      this.tag(x + 0.6, y + 0.6, 1.0, 'BUILD BAY · ' + money(costOf(s, 'a1')), { border: '#7ff0a0' });
     } else if (!s.expanded) {
       this.tag(8.0, 9.0, 0.3, 'ANNEX · BUILD SHOP', { border: '#bc9cfc' });
     }
