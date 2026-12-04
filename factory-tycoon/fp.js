@@ -242,7 +242,7 @@ export class FirstPerson {
     this.tagsEl = root.querySelector('.fp-tags');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.localClippingEnabled = true;
     this.aniso = Math.min(8, r.capabilities.getMaxAnisotropy());
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
@@ -1014,8 +1014,7 @@ export class FirstPerson {
   bake() {
     const groups = new Map(), CH = 24, plainMats = new Set();
     for (const m of this.mats.values()) if (!m.map && !m.emissive?.getHex() && !m.transparent) plainMats.add(m);
-    const vcMats = new Map();
-    const vcMat = (r, mt) => { const k = r + '|' + mt; if (!vcMats.has(k)) { const vm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: mt }); if (mt > 0.3 || r < 0.35) vm.userData.envBoost = 1.6; vcMats.set(k, vm); this.enhance(vm); } return vcMats.get(k); };
+    const vcMat = (r, mt) => this.vcMat(r, mt);
     for (const m of [...this.scene.children]) {
       if (!m.isMesh || !m.userData.bake) continue;
       const big = m.scale.x > CH * 1.5 || m.scale.z > CH * 1.5;
@@ -1131,11 +1130,11 @@ export class FirstPerson {
   }
   // People and vehicles are made of many small parts, so hide the ones far from the camera (the fog hides them
   // anyway). Groups whose visibility the game sets every frame (own) are only ever hidden here, never shown.
-  cullable(g, own = false) { (this.cullList ||= []).push({ g, own }); }
+  cullable(g, own = false, o = {}) { (this.cullList ||= []).push({ g, own, ...o }); }
   cullFar(cam) {
     const R2 = (this.cine ? 70 : 46) ** 2, cx = cam.position.x, cz = cam.position.z;
     for (const c of this.cullList || []) {
-      const near = (c.g.position.x - cx) ** 2 + (c.g.position.z - cz) ** 2 <= R2;
+      const near = ((c.x ?? c.g.position.x) - cx) ** 2 + ((c.z ?? c.g.position.z) - cz) ** 2 <= (c.r ? c.r * c.r : R2);
       if (c.own) { if (!near) c.g.visible = false; } else c.g.visible = near;
     }
   }
@@ -1383,45 +1382,13 @@ export class FirstPerson {
     if (sig === this.sig) return;
     this.sig = sig;
     this.dyn.clear();
+    if (this.cullList) this.cullList = this.cullList.filter(c => !c.dyn);
     this.solids = this.solids.filter(b => !b.dyn);
     this.pickables = this.pickables.filter(m => !m.userData.dyn);
     this.bays = [];
     const D = (x, z, w, d, y, h, col, o = {}) => { const m = this.box(x, z, w, d, y, h, col, { ...o, parent: this.dyn }); if (o.station) m.userData.dyn = true; return m; };
     const shell = c => this.mat(c, null, { rough: 0.45, metal: 0.35 });
-    s.machines.forEach((m, i) => {
-      const [cx, cz] = FP_BAYS[i], t = PRINTERS[m.type], st = { kind: 'bay', bay: i };
-      const x = cx - 0.9, z = cz - 0.7;
-      D(x - 0.2, z - 0.25, 2.2, 1.9, 0.005, 0.01, '#6f7778', { shadow: false });
-      D(x, z, 1.8, 1.4, 0, 0.9, '#5b6b78', { solid: true, station: st, mat: shell('#55636f') });
-      if (m.type === 'a1') {
-        D(x + 0.25, z + 0.2, 1.3, 1.0, 0.9, 0.12, '#2b3138', { station: st });
-        D(x + 1.35, z + 0.25, 0.12, 0.15, 0.9, 1.3, '#d9dde0', { station: st, mat: shell('#d9dde0') });
-        D(x + 0.25, z + 0.45, 1.2, 0.1, 1.85, 0.1, '#d9dde0', { station: st, mat: shell('#d9dde0') });
-      } else {
-        const H = m.type === 'x2' ? 1.5 : 1.25;
-        D(x + 0.2, z + 0.15, 1.4, 1.1, 0.9, 0.12, '#1f252b', { station: st });
-        D(x + 0.2, z + 1.2, 1.4, 0.06, 1.02, H, '#262d35', { station: st, mat: shell('#262d35') });
-        D(x + 0.2, z + 0.15, 0.06, 1.1, 1.02, H, '#262d35', { station: st, mat: shell('#262d35') });
-        D(x + 1.54, z + 0.15, 0.06, 1.1, 1.02, H, '#262d35', { station: st, mat: shell('#262d35') });
-        D(x + 0.2, z + 0.15, 1.4, 1.1, 1.02 + H, 0.1, t.color, { station: st, mat: shell(t.color) });
-        const glass = this.glassMat ||= new THREE.MeshStandardMaterial({ color: '#aadcea', transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.2, depthWrite: false });
-        D(x + 0.26, z + 1.14, 1.28, 0.03, 1.02, H, '#aadcea', { mat: glass, shadow: false });
-        // AMS unit with four spools on top
-        D(x + 0.3, z + 0.3, 1.2, 0.8, 1.12 + H, 0.32, '#2b3138', { mat: shell('#2b3138') });
-        ['#ff9b54', '#6ee0c8', '#b7a1ff', '#ffd166'].forEach((c, k) => { const sp = this.cylinder(x + 0.48 + k * 0.28, z + 0.7, 0.12, 1.3 + H, 0.18, this.mat(c, null, { rough: 0.4 }), { parent: this.dyn, axis: 'z' }); sp.castShadow = false; });
-      }
-      if (m.type === 'a1') this.cylinder(x + 1.62, z + 0.9, 0.2, 1.8, 0.12, this.mat('#ff9b54', null, { rough: 0.4 }), { parent: this.dyn, axis: 'x' });
-      const head = D(x + 0.6, z + 0.5, 0.25, 0.25, 1.5, 0.25, t.color, { mat: shell(t.color) });
-      const printMat = new THREE.MeshStandardMaterial({ color: '#ff9b54', roughness: 0.55 });
-      const print = D(x + 0.45, z + 0.35, 0.7, 0.6, 1.02, 1, '#ff9b54', { mat: printMat, sharp: true });
-      print.visible = false;
-      const light = D(x + 1.55, z + 0.05, 0.14, 0.05, 0.6, 0.14, '#6c7a86', { mat: new THREE.MeshStandardMaterial({ color: '#6c7a86', emissive: new THREE.Color('#000'), emissiveIntensity: 2 }) });
-      const box = D(x + 0.55, z + 0.4, 0.7, 0.6, 2.4, 0.5, '#c98d53'); box.visible = false;
-      // Level pips on the front of the base
-      const lvl = m.lvl || 1;
-      for (let j = 0; j < MAX_LVL; j++) D(x + 0.38 + j * 0.23, z + 1.4, 0.16, 0.03, 0.6, 0.08, '#2b333a', { shadow: false, mat: j < lvl ? this.mat(lvl >= MAX_LVL ? '#ffd166' : '#5fe39a', lvl >= MAX_LVL ? '#ffb020' : '#2fd070', { glow: 2 }) : this.mat('#2b333a') });
-      this.bays.push({ head, print, printMat, light, box, x, z });
-    });
+    s.machines.forEach((m, i) => this.bays.push(this.buildPrinter(m, i)));
     if (s.machines.length < capacity(s)) {
       const [cx, cz] = FP_BAYS[s.machines.length];
       const st = { kind: 'pad' };
@@ -1445,6 +1412,212 @@ export class FirstPerson {
       const m = D(r.x - 0.18, r.z - 0.18, 0.36, 0.36, 0.05, 0.28, col, { mat: this.mat(col, col, { glow: 1.2 }), station: { kind: 'relic', id: r.id } });
       this.relicMeshes.push(m);
     }
+  }
+
+  // ---------- printers ----------
+  // A detailed printer on a steel workbench. Static parts are merged per material so each bay costs only a few
+  // draw calls; the bed, gantry, toolhead, spools and the print itself stay separate so they can move.
+  buildPrinter(m, i) {
+    const [cx, cz] = FP_BAYS[i], t = PRINTERS[m.type], st = { kind: 'bay', bay: i }, type = m.type;
+    const root = new THREE.Group(); root.position.set(cx, 0, -cz); this.dyn.add(root);
+    const statics = [];
+    const mk = (geoW, geoH, geoD, r, mat, seg = 1) => this.roundOK && r > 0 ? new THREE.Mesh(roundedBox(geoW, geoH, geoD, r, seg), mat) : (() => { const q = new THREE.Mesh(this.geo, mat); q.scale.set(geoW, geoH, geoD); return q; })();
+    // P: a part centred at local (x, z), bottom at y (game-style coords: +z is the front of the bay)
+    const P = (x, y, z, w, h, d, mat, r = 0.02, parent = null, seg = 1) => {
+      const q = mk(w, h, d, r, mat, seg); q.position.set(x, y + h / 2, -z); q.castShadow = q.receiveShadow = true;
+      (parent || root).add(q); if (!parent) statics.push(q); return q;
+    };
+    const C = (x, y, z, rad, len, mat, axis = 'y', parent = null, segs = 20) => {
+      const q = new THREE.Mesh(this.cylGeo(segs), mat); q.scale.set(rad, len, rad);
+      if (axis === 'x') q.rotation.z = Math.PI / 2; if (axis === 'z') q.rotation.x = Math.PI / 2;
+      q.position.set(x, y, -z); q.castShadow = true; (parent || root).add(q); if (!parent) statics.push(q); return q;
+    };
+    const M = (c, o = {}) => this.mat(c, o.glow ? c : null, { rough: o.rough ?? 0.5, metal: o.metal ?? 0.1, glow: o.glow });
+    const steel = M('#3b444e', { rough: 0.42, metal: 0.55 }), steelDk = M('#2a3038', { rough: 0.5, metal: 0.5 }), chrome = M('#d6dbe0', { rough: 0.18, metal: 0.9 });
+    const rubber = M('#1c2024', { rough: 0.9 }), alu = M('#b9c0c7', { rough: 0.3, metal: 0.8 }), black = M('#16191d', { rough: 0.55 });
+    const accent = M(t.color, { rough: 0.4, metal: 0.15 });
+    // --- workbench cabinet
+    P(0, 0.005, 1.1, 1.7, 0.012, 0.62, M('#2a2e33', { rough: 0.95 }), 0.006);                 // anti-fatigue mat
+    for (const x of [-0.82, 0.82]) for (const z of [-0.6, 0.6]) C(x, 0.03, z, 0.05, 0.06, rubber);
+    P(0, 0.06, 0, 1.8, 0.8, 1.4, steel, 0.05, null, 2);
+    for (const [x, w] of [[-0.45, 0.82], [0.45, 0.82]]) for (const [y, h] of [[0.12, 0.3], [0.46, 0.24]]) {
+      P(x, y, 0.7, w, h, 0.02, steelDk, 0.015);
+      P(x, y + h - 0.07, 0.72, 0.3, 0.025, 0.025, chrome, 0.01);
+    }
+    for (const side of [-1, 1]) for (let k = 0; k < 5; k++) P(side * 0.905, 0.42 + k * 0.06, -0.3, 0.01, 0.02, 0.5, black, 0);
+    P(0, 0.86, 0, 1.86, 0.05, 1.46, M('#20252b', { rough: 0.7 }), 0.02);                        // worktop
+    // status strip + level pips on the worktop edge
+    const lightMat = new THREE.MeshStandardMaterial({ color: '#2a3138', emissive: new THREE.Color('#000'), emissiveIntensity: 2.4, roughness: 0.3 });
+    const light = P(-0.2, 0.795, 0.712, 1.3, 0.03, 0.012, lightMat, 0.006, root);
+    const lvl = m.lvl || 1;
+    for (let j = 0; j < MAX_LVL; j++) P(0.6 + j * 0.055, 0.79, 0.712, 0.035, 0.04, 0.012, j < lvl ? this.mat(lvl >= MAX_LVL ? '#ffd166' : '#5fe39a', lvl >= MAX_LVL ? '#ffb020' : '#2fd070', { glow: 2 }) : this.mat('#2b333a'), 0.006);
+    // small tool tray and a scraper on the worktop
+    P(-0.68, 0.91, 0.5, 0.34, 0.05, 0.22, M('#ff9b54', { rough: 0.6 }), 0.015);
+    P(-0.7, 0.96, 0.5, 0.2, 0.012, 0.04, chrome, 0.004);
+    const y0 = 0.91, plate = this.plateMat(), screen = this.printerScreenMat(t.color);
+    const b = { type, root, x: cx - 0.9, z: cz - 0.7, cx, cz, light, lightMat, spools: [], ph: 0.42 };
+    if (type === 'a1') {
+      // --- Bambu A1-style open bed-slinger
+      P(0, y0, -0.05, 1.12, 0.13, 0.96, M('#e9ecef', { rough: 0.35 }), 0.05, null, 2);
+      P(0, y0 + 0.13, -0.05, 0.14, 0.012, 0.92, black, 0.004);
+      const scr = P(-0.36, y0 + 0.02, 0.43, 0.24, 0.13, 0.03, black, 0.012); scr.rotation.x = -0.35;
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), screen); face.position.set(0, 0, 0.017); scr.add(face);
+      P(0.5, y0, -0.06, 0.11, 1.08, 0.13, alu, 0.02);                                         // Z column
+      P(0.5, y0 + 1.08, -0.06, 0.15, 0.06, 0.17, M('#e9ecef', { rough: 0.35 }), 0.02);
+      // spool on top of the column, with a PTFE tube into the toolhead
+      const spool = new THREE.Group(); spool.position.set(0.5, y0 + 1.25, 0.04); root.add(spool);
+      C(0, 0, 0, 0.13, 0.07, M('#2d333a', { rough: 0.5 }), 'z', spool, 28); C(0, 0, 0, 0.115, 0.075, M('#ff9b54', { rough: 0.35 }), 'z', spool, 28); C(0, 0, 0, 0.04, 0.085, chrome, 'z', spool, 16);
+      b.spools.push(spool);
+      // moving bed (slides front to back)
+      const bed = new THREE.Group(); bed.position.set(0, y0 + 0.14, 0.05); root.add(bed);
+      P(0, 0, 0, 0.72, 0.035, 0.72, M('#2b3138', { rough: 0.4, metal: 0.4 }), 0.01, bed);
+      P(0, 0.035, 0, 0.7, 0.006, 0.7, plate, 0.003, bed);
+      // gantry arm (rises with the print) with a sliding toolhead
+      const arm = new THREE.Group(); arm.position.set(0, y0 + 0.5, -0.06); root.add(arm);
+      P(-0.03, 0, 0, 0.98, 0.08, 0.09, M('#e9ecef', { rough: 0.35 }), 0.025, arm);
+      P(-0.03, 0.02, 0.05, 0.94, 0.02, 0.012, black, 0.004, arm);
+      const head = this.toolhead(arm, accent, black, chrome, 0.13);
+      Object.assign(b, { bed, arm, head, armY0: y0 + 0.24, bedY: 0.04 });
+      this.ptfe(root, [[0.5, y0 + 1.3, 0.12], [0.42, y0 + 1.35, 0.35], [0.1, y0 + 1.0, 0.3], [0, y0 + 0.75, 0.1]]);
+    } else {
+      // --- enclosed CoreXY (X1C / X2D)
+      const big = type === 'x2', W = big ? 1.26 : 1.12, D = big ? 1.08 : 0.98, H = big ? 1.12 : 0.98;
+      const shell = M(big ? '#2b2836' : '#262c34', { rough: 0.35, metal: 0.35 });
+      P(0, y0, -0.05, W, 0.14, D, shell, 0.04, null, 2);                                      // base
+      for (const side of [-1, 1]) P(side * (W / 2 - 0.03), y0 + 0.14, -0.05, 0.06, H - 0.14, D, shell, 0.025);
+      P(0, y0 + 0.14, -0.05 - D / 2 + 0.03, W, H - 0.14, 0.06, shell, 0.025);                // back
+      P(0, y0 + H - 0.05, -0.05, W, 0.05, D, shell, 0.02);                                    // top frame
+      P(0, y0 + 0.14, -0.05 + D / 2 - 0.02, W, 0.06, 0.05, shell, 0.02);                      // door sill
+      for (const side of [-1, 1]) P(side * (W / 2 - 0.05), y0 + 0.2, -0.05 + D / 2, 0.035, H - 0.26, 0.04, black, 0.012);   // door frame
+      P(0, y0 + H - 0.1, -0.05 + D / 2, W - 0.06, 0.04, 0.04, black, 0.012);
+      P(W / 2 - 0.11, y0 + 0.4, -0.05 + D / 2 + 0.03, 0.03, 0.3, 0.03, chrome, 0.012);      // handle
+      const glass = this.glassMat ||= new THREE.MeshStandardMaterial({ color: '#9fc6d4', transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.3, depthWrite: false });
+      const pane = P(0, y0 + 0.2, -0.05 + D / 2 - 0.005, W - 0.12, H - 0.3, 0.012, glass, 0, null); pane.castShadow = false; statics.splice(statics.indexOf(pane), 1);
+      const lid = P(0, y0 + H - 0.02, -0.05, W - 0.1, 0.012, D - 0.1, glass, 0, null); lid.castShadow = false; statics.splice(statics.indexOf(lid), 1);
+      // accent stripe and screen on the base
+      P(0, y0 + 0.03, -0.05 + D / 2 + 0.002, W - 0.1, 0.012, 0.01, this.mat(t.color, t.color, { glow: 1.4 }), 0.004);
+      const scr = P(-W / 2 + 0.2, y0 + 0.05, -0.05 + D / 2 + 0.01, 0.24, 0.08, 0.012, black, 0.008);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.065), screen); face.position.set(0, 0, 0.007); scr.add(face);
+      // chamber LED bar and side exhaust fan
+      P(0, y0 + H - 0.1, -0.05 - D / 2 + 0.07, W - 0.2, 0.02, 0.03, this.mat('#ffffff', '#eaf6ff', { glow: 2.2 }), 0.008);
+      if (big) { C(-W / 2 - 0.005, y0 + 0.55, -0.15, 0.14, 0.02, black, 'x', null, 24); for (let k = 0; k < 3; k++) C(-W / 2 - 0.012, y0 + 0.55, -0.15, 0.13 - k * 0.04, 0.012, chrome, 'x', null, 24); }
+      // CoreXY gantry: two side rails, a cross rod that moves in Y and a toolhead that moves in X
+      for (const side of [-1, 1]) P(side * (W / 2 - 0.12), y0 + H - 0.2, -0.05, 0.04, 0.04, D - 0.16, alu, 0.01);
+      const arm = new THREE.Group(); arm.position.set(0, y0 + H - 0.2, 0.05); root.add(arm);
+      P(0, 0, 0, W - 0.24, 0.035, 0.035, chrome, 0.012, arm);
+      const head = this.toolhead(arm, accent, black, chrome, 0.12);
+      // bed lowers as the print grows
+      const bed = new THREE.Group(); bed.position.set(0, y0 + H - 0.52, 0.0); root.add(bed);
+      P(0, 0, 0, W - 0.3, 0.04, D - 0.32, M('#2b3138', { rough: 0.4, metal: 0.4 }), 0.01, bed);
+      P(0, 0.04, 0, W - 0.32, 0.006, D - 0.34, plate, 0.003, bed);
+      for (const side of [-1, 1]) P(side * 0.25, -0.5, -0.25, 0.025, 0.5, 0.025, chrome, 0.008, bed);   // Z screws ride with the bed
+      // AMS on top with four spools behind a smoked lid
+      const amsY = y0 + H + 0.005;
+      P(0, amsY, -0.05, W - 0.08, 0.22, 0.62, M('#1f2329', { rough: 0.45 }), 0.035, null, 2);
+      const smoke = this.smokeMat ||= new THREE.MeshStandardMaterial({ color: '#4a5563', transparent: true, opacity: 0.35, roughness: 0.08, metalness: 0.3, depthWrite: false });
+      const amsLid = P(0, amsY + 0.22, -0.05, W - 0.1, 0.12, 0.6, smoke, 0.05, null, 2); amsLid.castShadow = false; statics.splice(statics.indexOf(amsLid), 1);
+      const cols = ['#ff9b54', '#6ee0c8', '#b7a1ff', '#ffd166'];
+      for (let k = 0; k < 4; k++) {
+        const sp = new THREE.Group(); sp.position.set(-0.36 * (W / 1.12) + k * 0.24 * (W / 1.12), amsY + 0.2, 0.05); root.add(sp);
+        C(0, 0, 0, 0.11, 0.11, M('#2d333a'), 'z', sp, 24); C(0, 0, 0, 0.095, 0.115, M(cols[k], { rough: 0.35 }), 'z', sp, 24); C(0, 0, 0, 0.035, 0.12, chrome, 'z', sp, 12);
+        b.spools.push(sp);
+      }
+      P(0, amsY + 0.03, 0.27, W - 0.4, 0.03, 0.01, this.mat(t.color, t.color, { glow: 1.2 }), 0.005);
+      this.ptfe(root, [[0.3, amsY + 0.1, -0.3], [0.45, amsY + 0.2, -0.5], [0.4, y0 + H + 0.02, -0.4], [0.2, y0 + H - 0.1, -0.1]]);
+      Object.assign(b, { bed, arm, head, bedY0: y0 + H - 0.52, armY: y0 + H - 0.2, bedY: 0.046, ph: 0.4 });
+    }
+    // The print: a real shape for the product, revealed layer by layer with a clipping plane.
+    b.clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+    b.printMat = new THREE.MeshStandardMaterial({ color: '#ff9b54', roughness: 0.55, clippingPlanes: [b.clip], clipShadows: true });
+    b.printMat.onBeforeCompile = sh => { enhanceShader(sh); sh.fragmentShader = sh.fragmentShader.replace('diffuseColor.rgb *= (0.9', 'diffuseColor.rgb *= (0.9 + 0.1 * sin(vWP.y * 520.0)) * (0.9'); };
+    b.printMat.customProgramCacheKey = () => 'enhLayers';
+    this.stdMats.add(b.printMat);
+    b.shapes = {}; b.shapeKey = '';
+    // A finished, boxed order floats above the printer
+    const top = type === 'a1' ? 2.25 : type === 'x2' ? 2.45 : 2.3;
+    const box = new THREE.Group(); box.position.set(0, top, 0); root.add(box);
+    P(0, -0.15, 0, 0.6, 0.3, 0.46, this.mat('#c98d53', null, { rough: 0.8 }), 0.02, box);
+    P(0, -0.15, 0, 0.09, 0.305, 0.465, this.mat('#ffd27a', null, { rough: 0.6 }), 0.01, box);
+    box.visible = false; b.box = box; b.boxY = top;
+    // Merge static parts per material; tag them as the bay's station so tapping any part uses the bay.
+    root.updateMatrixWorld(true);
+    const groups = new Map();
+    for (const q of statics) { const plain = !q.material.map && !q.material.transparent && !q.material.emissive?.getHex() && this.stdMats.has(q.material); const k = plain ? 'vc' + q.material.roughness.toFixed(1) + q.material.metalness.toFixed(1) : q.material.uuid; if (!groups.has(k)) groups.set(k, { plain, list: [] }); groups.get(k).list.push(q); }
+    for (const { plain, list } of groups.values()) {
+      const merged = new THREE.Mesh(mergeMeshes(list, plain), plain ? this.vcMat(+list[0].material.roughness.toFixed(1), +list[0].material.metalness.toFixed(1)) : list[0].material);
+      merged.castShadow = !list[0].material.transparent; merged.receiveShadow = true;
+      merged.userData.station = st; merged.userData.dyn = true; this.pickables.push(merged);
+      for (const q of list) q.parent.remove(q);
+      this.dyn.add(merged); this.cullable(merged, false, { x: cx, z: -cz, r: 30, dyn: true });
+    }
+    for (const q of [b.bed, b.arm]) q.traverse(o => { if (o.isMesh) { o.userData.station = st; o.userData.dyn = true; this.pickables.push(o); } });
+    this.solids.push({ x0: cx - 0.9, z0: cz - 0.7, x1: cx + 0.9, z1: cz + 0.7, dyn: true });
+    this.cullable(root, false, { r: 30, dyn: true });
+    b.print = { visible: false };   // kept for older callers
+    return b;
+  }
+  cylGeo(segs) { return (this.cylGeos ||= {})[segs] ||= new THREE.CylinderGeometry(1, 1, 1, segs); }
+  vcMat(r, mt) {
+    const k = r + '|' + mt; this.vcMats ||= new Map();
+    if (!this.vcMats.has(k)) { const vm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: mt }); if (mt > 0.3 || r < 0.35) vm.userData.envBoost = 1.6; this.vcMats.set(k, vm); this.enhance(vm); }
+    return this.vcMats.get(k);
+  }
+  toolhead(arm, accent, black, chrome, z) {
+    const head = new THREE.Group(); head.position.set(0, 0, -z * 0.4); arm.add(head);
+    const add = (x, y, zz, w, h, d, mat, r) => { const q = new THREE.Mesh(this.roundOK ? roundedBox(w, h, d, r, 2) : this.geo, mat); if (!this.roundOK) q.scale.set(w, h, d); q.position.set(x, y, -zz); q.castShadow = true; head.add(q); return q; };
+    add(0, -0.07, 0.02, 0.17, 0.2, 0.15, this.mat('#eef0f2', null, { rough: 0.35 }), 0.04);
+    add(0, -0.06, 0.1, 0.13, 0.13, 0.015, accent, 0.006);
+    const fan = new THREE.Mesh(this.cylGeo(20), black); fan.scale.set(0.045, 0.01, 0.045); fan.rotation.x = Math.PI / 2; fan.position.set(0, -0.06, -0.11); head.add(fan);
+    add(0, -0.19, 0.02, 0.07, 0.05, 0.07, this.mat('#3a3f46', null, { rough: 0.5, metal: 0.4 }), 0.015);
+    const noz = new THREE.Mesh(this.nozzleGeo ||= new THREE.ConeGeometry(0.02, 0.05, 12).rotateX(Math.PI), this.nozzleMat ||= new THREE.MeshStandardMaterial({ color: '#d8a24a', emissive: new THREE.Color('#ff7a1a'), emissiveIntensity: 0.6, metalness: 0.8, roughness: 0.3 }));
+    noz.position.set(0, -0.24, -0.02); head.add(noz);
+    head.userData.nozzle = noz;
+    return head;
+  }
+  // A white PTFE feed tube following a few control points (game-style local coords).
+  ptfe(root, pts) {
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, -z)));
+    const q = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.008, 6), this.mat('#f2f4f6', null, { rough: 0.3 }));
+    root.add(q);
+  }
+  plateMat() {
+    if (this.plateM) return this.plateM;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
+    const g = c.createLinearGradient(0, 0, 256, 256); g.addColorStop(0, '#c9a24a'); g.addColorStop(0.5, '#e0bd62'); g.addColorStop(1, '#b8903c'); c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+    for (let k = 0; k < 2600; k++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '255,240,190' : '90,60,20'},${0.08 + Math.random() * 0.12})`; c.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5); }
+    c.strokeStyle = 'rgba(40,30,10,.35)'; c.lineWidth = 1; for (let k = 32; k < 256; k += 32) { c.beginPath(); c.moveTo(k, 0); c.lineTo(k, 256); c.moveTo(0, k); c.lineTo(256, k); c.stroke(); }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.aniso;
+    return this.plateM = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.55 });
+  }
+  printerScreenMat(color) {
+    const k = 'scr' + color; (this.scrMats ||= {});
+    if (this.scrMats[k]) return this.scrMats[k];
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const c = cv.getContext('2d');
+    c.fillStyle = '#0d1117'; c.fillRect(0, 0, 256, 128);
+    c.fillStyle = color; c.fillRect(0, 0, 256, 18); c.fillStyle = '#0d1117'; c.font = 'bold 13px monospace'; c.fillText('PRINTING', 10, 14);
+    c.fillStyle = '#1f2a33'; c.fillRect(12, 36, 92, 76); c.strokeStyle = color; c.lineWidth = 2; c.strokeRect(12, 36, 92, 76);
+    c.fillStyle = color; c.beginPath(); c.moveTo(40, 100); c.lineTo(58, 52); c.lineTo(76, 100); c.fill();
+    c.fillStyle = '#cfd8e0'; c.font = '12px monospace'; c.fillText('Nozzle 220°', 116, 52); c.fillText('Bed     65°', 116, 72); c.fillText('Speed  100%', 116, 92);
+    c.fillStyle = '#2b3640'; c.fillRect(116, 104, 128, 8); c.fillStyle = color; c.fillRect(116, 104, 84, 8);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    return this.scrMats[k] = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+  }
+  // Product shapes for the print (sized for a ~0.4 m build volume), keyed by what's being printed.
+  printShape(b, key) {
+    const kind = ['keys', 'nfc', 'city', 'jersey', 'pitpass'].includes(key) ? 'tags' : ['sign', 'office', 'stadium'].includes(key) ? 'sign'
+      : ['mold', 'wholesale'].includes(key) ? 'block' : ['roadster', 'shipkit'].includes(key) ? 'car' : ['automaton', 'kraken'].includes(key) ? 'figure' : 'lamp';
+    if (b.shapes[kind]) return b.shapes[kind];
+    const g = new THREE.Group(), mat = b.printMat;
+    const R = (x, y, z, w, h, d, r = 0.01) => { const q = new THREE.Mesh(roundedBox(w, h, d, r, 1), mat); q.position.set(x, y + h / 2, -z); q.castShadow = true; g.add(q); return q; };
+    const Cy = (x, y, z, rad, h, axis = 'y') => { const q = new THREE.Mesh(this.cylGeo(20), mat); q.scale.set(rad, h, rad); if (axis === 'x') q.rotation.z = Math.PI / 2; q.position.set(x, y + (axis === 'y' ? h / 2 : 0), -z); q.castShadow = true; g.add(q); return q; };
+    if (kind === 'tags') for (let k = 0; k < 6; k++) { const x = -0.2 + (k % 3) * 0.2, z = k < 3 ? -0.08 : 0.1; R(x, 0, z, 0.13, 0.2, 0.025, 0.02); const ring = new THREE.Mesh(this.ringGeo ||= new THREE.TorusGeometry(0.03, 0.008, 8, 20), mat); ring.position.set(x, 0.23, -z); g.add(ring); }
+    else if (kind === 'sign') { R(0, 0, 0, 0.52, 0.04, 0.16, 0.01); R(0, 0.04, 0, 0.5, 0.3, 0.04, 0.012); for (let k = 0; k < 5; k++) R(-0.18 + k * 0.09, 0.12, 0.03, 0.06, 0.12, 0.02, 0.005); R(0, 0.32, 0, 0.5, 0.03, 0.05, 0.01); }
+    else if (kind === 'block') { R(0, 0, 0, 0.44, 0.18, 0.34, 0.03); for (let k = 0; k < 3; k++) R(-0.13 + k * 0.13, 0.18, 0, 0.09, 0.06, 0.24, 0.02); }
+    else if (kind === 'car') { R(0, 0.05, 0, 0.18, 0.08, 0.42, 0.03); R(0, 0.13, -0.03, 0.15, 0.08, 0.2, 0.03); for (const x of [-0.1, 0.1]) for (const z of [-0.13, 0.13]) Cy(x, 0.05, z, 0.045, 0.04, 'x'); R(0, 0.2, -0.16, 0.2, 0.015, 0.05, 0.005); }
+    else if (kind === 'figure') { Cy(0, 0, 0, 0.14, 0.04); R(0, 0.04, 0, 0.16, 0.18, 0.11, 0.04); const hd = new THREE.Mesh(this.headGeo ||= new THREE.SphereGeometry(0.075, 18, 12), mat); hd.position.set(0, 0.3, 0); g.add(hd); for (const x of [-0.11, 0.11]) R(x, 0.08, 0, 0.04, 0.13, 0.05, 0.018); R(0, 0.37, 0, 0.05, 0.05, 0.05, 0.02); }
+    else { const pts = []; for (let k = 0; k <= 14; k++) { const v = k / 14; pts.push(new THREE.Vector2(0.06 + 0.1 * Math.sin(v * Math.PI * 0.9 + 0.3) + (k === 0 ? 0 : 0.01), v * 0.36)); } pts.unshift(new THREE.Vector2(0, 0)); const q = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), mat); q.castShadow = true; g.add(q); }
+    g.visible = false; b.bed.add(g); g.position.y = b.bedY;
+    return b.shapes[kind] = g;
   }
 
   // ---------- visible automation: conveyors, robot arms, coolant lines ----------
@@ -1760,9 +1933,9 @@ export class FirstPerson {
     // Sparks at active print heads
     (this.bays || []).forEach((b, i) => {
       const m = s.machines[i];
-      if (m?.job && Math.random() < dt * 14) {
-        const hx = b.head.position.x, hy = b.head.position.y - 0.15, hz = -b.head.position.z;
-        this.sparks.emit(hx, hy, hz, Math.random() < 0.5 ? '#ffd27a' : '#ff9b54', (Math.random() - 0.5) * 1.2, 0.8 + Math.random(), (Math.random() - 0.5) * 1.2, 0.35 + Math.random() * 0.25);
+      if (m?.job && b.head && Math.random() < dt * 6) {
+        const nw = b.head.userData.nozzle.getWorldPosition(this._vs || (this._vs = new THREE.Vector3())), hx = nw.x, hy = nw.y - 0.03, hz = -nw.z;
+        this.sparks.emit(hx, hy, hz, Math.random() < 0.5 ? '#ffd27a' : '#ff9b54', (Math.random() - 0.5) * 0.5, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.5, 0.18 + Math.random() * 0.12);
       }
     });
     // Fountain spray
@@ -1887,22 +2060,33 @@ export class FirstPerson {
     this.carryBox.visible = s.carrying !== null && !inScene;
     this.hand.visible = s.carrying === null && !inScene;
     (this.bays || []).forEach((b, i) => {
-      const m = s.machines[i]; if (!m) return;
+      const m = s.machines[i]; if (!m || !b.root) return;
       const o = m.job ? s.orders.find(o => o.id === m.job.id) : null;
       const ready = s.orders.find(o => o.bay === i && o.status === 'Ready' && s.carrying !== o.id);
-      if (o) {
-        const pr = progress(m.job, now);
-        b.print.visible = pr > 0.02;
-        b.print.scale.y = 0.55 * pr; b.print.position.y = 1.02 + b.print.scale.y / 2;
-        b.printMat.color.set(product(o).hue);
-        b.head.position.x = b.x + 0.6 + 0.1 + Math.sin(this.t * 6 + i) * 0.35;
-        b.head.position.y = 1.5 + 0.15 + 0.55 * pr;
-      } else b.print.visible = false;
-      const jammed = m.jam > Date.now();
-      b.light.material.emissive.set(jammed || powerOut ? (Math.sin(this.t * 10) > 0 ? '#ff2020' : '#400000') : ready ? '#ff9b2f' : m.job ? (Math.sin(this.t * 6) > 0 ? '#2fe08a' : '#0f6a3c') : '#000000');
-      if (jammed) b.head.position.x = b.x + 0.7 + Math.sin(this.t * 40) * 0.03;
+      const jammed = m.jam > Date.now(), shown = o || ready;
+      const pr = o ? progress(m.job, now) : ready ? 1 : 0, tt = this.t * 4.2 + i * 1.7, run = !!o && !jammed && !powerOut;
+      // Which product is on the bed, and how much of it exists yet
+      const key = shown ? shown.key : '';
+      if (key !== b.shapeKey) { for (const g of Object.values(b.shapes)) g.visible = false; b.shapeKey = key; if (key) { b.cur = this.printShape(b, key); b.printMat.color.set(product(shown).hue); } else b.cur = null; }
+      if (b.cur) b.cur.visible = pr > 0.01;
+      const wob = run ? 1 : 0;
+      if (b.type === 'a1') {
+        b.bed.position.z = -(0.05 + Math.sin(tt * 1.15) * 0.17 * wob);
+        b.arm.position.y = b.armY0 + 0.05 + b.ph * pr;
+        b.head.position.x = Math.sin(tt * 1.6) * 0.24 * wob + (jammed ? Math.sin(this.t * 40) * 0.015 : 0);
+      } else {
+        b.bed.position.y = b.bedY0 - b.ph * pr;
+        b.arm.position.z = -(Math.sin(tt * 1.3) * 0.22 * wob);
+        b.head.position.x = Math.sin(tt * 1.9) * 0.28 * wob + (jammed ? Math.sin(this.t * 40) * 0.015 : 0);
+      }
+      // Clip the print at the current layer height (world space)
+      b.bed.updateMatrixWorld(); const by = b.bed.getWorldPosition(this._v || (this._v = new THREE.Vector3())).y + b.bedY;
+      b.clip.constant = by + 0.42 * pr;
+      for (const sp of b.spools) if (run) sp.rotation.z += fdt * 0.8;
+      if (this.nozzleMat) this.nozzleMat.emissiveIntensity = 0.6 + (s.machines.some(q => q.job) ? Math.sin(this.t * 9) * 0.3 + 0.6 : 0);
+      b.lightMat.emissive.set(jammed || powerOut ? (Math.sin(this.t * 10) > 0 ? '#ff2020' : '#400000') : ready ? '#ff9b2f' : m.job ? (Math.sin(this.t * 6) > 0 ? '#2fe08a' : '#0f6a3c') : '#1a2a3a');
       b.box.visible = !!ready;
-      if (ready) { b.box.position.y = 2.45 + Math.abs(Math.sin(this.t * 3)) * 0.2; b.box.rotation.y = this.t; }
+      if (ready) { b.box.position.y = b.boxY + Math.abs(Math.sin(this.t * 3)) * 0.15; b.box.rotation.y = this.t; }
     });
     for (const m of this.relicMeshes || []) { m.rotation.y = this.t * 1.5; m.position.y = 0.2 + Math.sin(this.t * 2) * 0.05; }
     const won = s.district.bossWon;
