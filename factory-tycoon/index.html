@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#172237">
 <meta name="description" content="Run WoogzMadeit's Pontiac print shop. Walk the factory, tune your printers, ship custom orders and grow your production floor.">
 <title>WoogzMadeit · Factory Tycoon</title>
@@ -37,6 +39,7 @@
       <div class="fp-stick"><i></i></div>
       <button class="fp-use" id="fpUse" data-act="fpuse" hidden></button>
       <button class="fp-throw" id="fpThrow" data-act="snowball" title="Throw a snowball (F)" aria-label="Throw a snowball" hidden>❄️</button>
+      <button class="fp-jump" id="fpJump" data-act="jump" title="Jump (Space)" aria-label="Jump">⤒</button>
       <button class="fp-throw fp-snowman" id="fpSnowman" data-act="snowman" title="Build a snowman (N)" aria-label="Build a snowman" hidden>⛄</button>
       <div class="splat" id="splat"></div>
       <button class="minimap" data-act="map" title="Open the map (M)" aria-label="Minimap. Open the district map"><canvas id="minimap"></canvas></button>
@@ -76,6 +79,7 @@
     <div class="banner" id="banner"></div>
   </section>
   <aside class="panel" id="panel"></aside>
+  <button class="panel-x" data-act="sheetclose" aria-label="Close panel">✕</button>
 </main>
 
 <footer class="dock">
@@ -90,6 +94,10 @@
     <button data-act="tab" data-tab="career"><span>🏆</span>Career<sup>4</sup></button>
   </nav>
   <button class="howto" data-act="help">❔ How to play</button>
+  <div class="rail-extra">
+    <button class="railbtn" data-act="fullscreen" id="fsBtn" title="Full screen" aria-label="Full screen" hidden>⛶</button>
+    <button class="railbtn" data-act="settings" title="Settings" aria-label="Settings">⚙️</button>
+  </div>
 </footer>
 
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>

@@ -481,9 +481,9 @@ function useStation(st) {
     if (tr && M.vansFree(state) > 0) return sendVan(tr.id);
     sfx.click(); return toast('Dispatch desk — pick a job and start printing.');
   }
-  if (st.kind === 'pad') { setTab('build', 'printers'); sfx.click(); return; }
-  if (st.kind === 'shelf') { setTab('build', 'supplies'); sfx.click(); return; }
-  if (st.kind === 'annex') { setTab('build', 'upgrades'); sfx.click(); return toast('Buy the Foundry annex to open six more bays here.'); }
+  if (st.kind === 'pad') { openTab('build', 'printers'); sfx.click(); return; }
+  if (st.kind === 'shelf') { openTab('build', 'supplies'); sfx.click(); return; }
+  if (st.kind === 'annex') { openTab('build', 'upgrades'); sfx.click(); return toast('Buy the Foundry annex to open six more bays here.'); }
   if (st.kind === 'scan') {
     const r = D.scanBlueprint(state, st.id);
     if (!r) { sfx.click(); return toast('Blueprints already scanned here.'); }
@@ -658,7 +658,7 @@ function followStep() {
   if (g.act === 'townorder') { const i = state.townOffers.findIndex(t => t.until > Date.now()); if (i >= 0) acceptTownOrder(i); return; }
   if (g.act === 'festprint') return fixEvent();
   if (g.act === 'daily') return openDaily();
-  if (g.tab && !g.st) return setTab(...g.tab);
+  if (g.tab && !g.st) return openTab(...g.tab);
   if (g.st) {
     if (g.tab) setTab(...g.tab);
     if (isFirst()) { fp.goTo(g.st); return; }
@@ -783,6 +783,24 @@ function openOffline(o) {
     <button class="cta green" data-act="collect">💵 Back to work</button>`);
 }
 
+
+// ---------- phones held sideways ----------
+const SIDEWAYS = matchMedia('(orientation: landscape) and (max-height: 560px)');
+const sideways = () => SIDEWAYS.matches;
+function setSheet(on) { document.body.classList.toggle('sheet-open', !!on && sideways()); }
+SIDEWAYS.addEventListener?.('change', () => { setSheet(false); scrollTo(0, 0); dirty = true; });
+// Tapping the 3D view closes the sheet so you can get back to playing.
+document.querySelector('.viewport').addEventListener('pointerdown', () => { if (document.body.classList.contains('sheet-open')) setSheet(false); }, true);
+// Full screen (where the browser allows it): hides the browser bars and, on Android, locks to landscape.
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFullscreen() {
+  const de = document.documentElement;
+  if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); return; }
+  const req = de.requestFullscreen || de.webkitRequestFullscreen;
+  if (!req) { toast('Full screen isn’t available in this browser. Tip: add the game to your home screen.', '', 3600); return; }
+  Promise.resolve(req.call(de, { navigationUI: 'hide' })).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+}
+if (matchMedia('(pointer: coarse)').matches && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) $('fsBtn').hidden = false;
 
 // ---------- cutscenes ----------
 // Short camera moves with letterbox bars and captions. Each plays once (state.seen), can be skipped
@@ -1698,6 +1716,7 @@ function syncSound() {
 }
 
 // ---------- rendering ----------
+function openTab(tab, sub) { setTab(tab, sub); setSheet(true); ui.lastSheetTab = tab; }
 function setTab(tab, sub) {
   ui.tab = tab; if (sub) ui.sub = sub;
   dirty = true;
@@ -2031,7 +2050,7 @@ function dailyCard() {
 }
 function openDaily() {
   const now = Date.now();
-  if (M.dailyOn(state, now)) { setTab('career'); return toast(`📅 Daily rush running · score ${money(state.daily.run.score)}.`, 'gold'); }
+  if (M.dailyOn(state, now)) { openTab('career'); return toast(`📅 Daily rush running · score ${money(state.daily.run.score)}.`, 'gold'); }
   const plan = M.dailyPlan(state, M.dayKey(now)), mod = M.DAILY_MODS[plan.mod];
   openModal(`<div class="kicker">${M.dayKey(now)} · same picks for everyone at your level</div><h2>📅 Daily rush</h2>
     <div class="daily"><div class="feat">${plan.feat.map(k => { const c = contract(k); return `<span><img src="${art(c.key, c.hue)}" alt="">${esc(c.name)}</span>`; }).join('')}</div>
@@ -2188,6 +2207,14 @@ document.addEventListener('click', e => {
   sfx.ensure();
   switch (act) {
     case 'tab': {
+      // Phones held sideways: the tab slides its panel in over the view; the same tab again closes it.
+      if (sideways()) {
+        const open = document.body.classList.contains('sheet-open');
+        setTab(d.tab, d.sub); sfx.click();
+        setSheet(!(open && b.closest('.tabs') && ui.lastSheetTab === d.tab));
+        ui.lastSheetTab = d.tab;
+        break;
+      }
       // On phones the panel sits below the 3D view: a tab tap scrolls to it; Floor (or tapping the open tab again) goes back to the game.
       const phone = matchMedia('(max-width: 820px)').matches, again = ui.tab === d.tab && scrollY > 80;
       setTab(d.tab, d.sub); sfx.click();
@@ -2195,6 +2222,9 @@ document.addEventListener('click', e => {
       break;
     }
     case 'sub': ui.sub = d.sub; sfx.click(); break;
+    case 'sheetclose': setSheet(false); sfx.click(); break;
+    case 'jump': fp?.jump(); break;
+    case 'fullscreen': toggleFullscreen(); break;
     case 'bay': ui.bay = +d.bay; sfx.click(); break;
     case 'print': startPrint(d.key, d.anybay ? -1 : ui.bay, ui.express); break;
     case 'hot': acceptHot(d.key); break;
@@ -2274,10 +2304,10 @@ document.addEventListener('click', e => {
     case 'perk': buyPerk(d.id); break;
     case 'relay': relay(+d.ch); break;
     case 'replay': if (duel?.mode === 'echo' && duel.replays > 0) { const r = duel.replays - 1; playPattern(); duel.replays = r; } break;
-    case 'vaultorders': closeModal(); setTab('orders'); break;
+    case 'vaultorders': closeModal(); openTab('orders'); break;
     case 'mission': {
       const m = M.nextMission(state);
-      if (m && m.read(state) >= m.goal) claim(m.id); else { setTab('career'); sfx.click(); }
+      if (m && m.read(state) >= m.goal) claim(m.id); else { openTab('career'); sfx.click(); }
       break;
     }
     case 'zoom': world.zoomed = !world.zoomed; sfx.click(); break;
@@ -2321,7 +2351,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (coding && k.length === 1 && !'wasd'.includes(k)) { dirty = true; return; }
   const tabs = { 1: 'floor', 2: 'orders', 3: 'build', 4: 'career' };
-  if (tabs[e.key]) { setTab(tabs[e.key]); sfx.click(); }
+  if (tabs[e.key]) { openTab(tabs[e.key]); sfx.click(); }
   if (k === 'z' && state.district.view !== 'first') world.zoomed = !world.zoomed;
   if (k === 'm' && !e.repeat) { openMap(); sfx.click(); }
   if (k === 'q' && !e.repeat) scan();
@@ -2504,6 +2534,13 @@ renderUI();
 requestAnimationFrame(frame);
 ui.bootAt = performance.now();
 // New players get the intro flyover and the guide; the full help is one tap away rather than a wall of text up front.
+// Phones held upright: suggest turning sideways once, a little after the game has started.
+setTimeout(() => {
+  if (state.seen.includes('rotatetip') || !matchMedia('(pointer: coarse) and (orientation: portrait) and (max-width: 820px)').matches) return;
+  if (cine || $('modal').classList.contains('open')) return;
+  state.seen.push('rotatetip'); commit();
+  toast('📱↻ Turn your phone sideways for full-screen play.', '', 4200);
+}, 20000);
 if (firstVisit) setTimeout(() => { if (!cine) toast(matchMedia('(max-width: 820px)').matches ? '❔ Stuck? How to play is in ⚙️ Settings.' : '❔ Stuck? Tap “How to play” (or press ?) any time.', '', 4200); }, 45000);
 else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');

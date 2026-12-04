@@ -145,7 +145,10 @@ Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn, `Space` jumps
 `Q` scan, `F` throw a snowball and `N` build a snowman (snowy days), `P` photo mode, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
 `H` take the hot order, `C` claim a finished objective, `U` buy the cheapest bay upgrade, `B` fix the
 current power cut or jam, `J` field journal, `?` help.
-Touch devices get an on-screen joystick.
+Touch devices get an on-screen joystick and a jump button. Turn a phone sideways for full-screen play: the
+3D view fills the screen, the tabs become a slim rail on the left and each tab slides its panel in from the
+right (tap the tab again, the ✕ or the view to close it). Where the browser allows it, the ⛶ button on the
+rail goes full screen and locks the phone to landscape. In portrait, cutscenes also take the whole screen.
 
 ## Files
 
