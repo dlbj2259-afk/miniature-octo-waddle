@@ -229,6 +229,21 @@ const DRAW = {
     ['#ff9b54', '#6ee0c8', '#b7a1ff'].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(30 + i * 22, 46, 11, 0, 7); c.fill(); c.fillStyle = shade(col, 0.6); c.beginPath(); c.arc(30 + i * 22, 46, 4, 0, 7); c.fill(); });
     c.fillStyle = '#ffd166'; c.font = '900 18px Inter, system-ui, sans-serif'; c.fillText('AUTO', 26, 82);
   },
+  delivery(c) {
+    shadow(c, 64, 108, 50);
+    slab(c, rr(12, 44, 70, 50, 6), '#f4f6f8', 8);
+    c.fillStyle = '#24456e'; c.fillRect(12, 64, 70, 12);
+    slab(c, rr(82, 58, 34, 36, 7), '#f4f6f8', 8);
+    c.fillStyle = '#22303a'; c.beginPath(); c.roundRect(90, 62, 22, 14, 3); c.fill();
+    c.fillStyle = '#ffad5a'; c.fillRect(40, 38, 22, 6);
+    for (const x of [32, 96]) { c.fillStyle = '#1b1f24'; c.beginPath(); c.arc(x, 98, 11, 0, 7); c.fill(); c.fillStyle = '#c9ccd2'; c.beginPath(); c.arc(x, 98, 4.5, 0, 7); c.fill(); }
+    c.fillStyle = '#c99b62'; c.fillRect(22, 18, 22, 18); c.fillStyle = '#a77a45'; c.fillRect(31, 18, 4, 18);
+  },
+  van(c) {
+    DRAW.delivery(c);
+    c.fillStyle = '#5fe39a'; c.beginPath(); c.arc(100, 26, 16, 0, 7); c.fill();
+    c.fillStyle = '#10301c'; c.fillRect(92, 23, 16, 6); c.fillRect(97, 18, 6, 16);
+  },
   star(c) {
     shadow(c, 64, 110, 34);
     c.save(); c.translate(64, 62);

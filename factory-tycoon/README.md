@@ -54,8 +54,19 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   nothing to print or paused, with a tip for the biggest problem.
 - **Visible automation**: the supply contract adds an overhead spool conveyor, the shipping clerk adds a box line
   and a robot arm at the belt, level 4–5 bays get pick-and-place arms, and the high-flow kit adds coolant lines.
-- **Districts**: the Foundry, Maker Row, Motor Works, the Signal Vault and Harbour Row along Pike Street, with neighbours,
-  passing cars and a day/night cycle (one full day every 8 minutes). A district map lets you fast-travel.
+- **Districts**: the Foundry, Maker Row, Motor Works, the Signal Vault and Harbour Row along Pike Street, plus the
+  **Oakwood** neighbourhood up Elm Street, with neighbours and a day/night cycle (one full day every 8 minutes).
+- **Oakwood and the delivery service**: eleven houses with addresses, porches, mailboxes and lit windows, a café,
+  a bakery and a post office, a park with a gazebo and playground, a duck pond, a community garden and a basketball
+  court. From level 3 you can buy a delivery van (up to three). Oakwood families post orders for their homes with
+  tips up to ×1.8. Print one, then send a van, which you can watch drive from the depot along Pike, Elm and Maple and
+  pays at the door, or carry the box to the front door yourself for +25%. Arriving before it is due pays +30%.
+  The shipping clerk sends vans for you. Knock on any door to chat; the café sells a coffee that makes you walk
+  faster and the bakery's pastries win over the neighbours.
+- **Street details**: working traffic lights, cars that stop for pedestrians, street signs, stop signs, hydrants,
+  manholes, a bus stop, planters, rooftop clutter and billboards on the skyline.
+- **Live map** (`M`): a detailed top-down map of the whole town with roads, buildings, water and parks, plus
+  moving vans and cars, neighbours, delivery pins and your position. Fast-travel from it to any district.
 - **Blueprints**: scan the counters at Maker Row and Motor Works to unlock jersey tags, stadium lightboxes, NFC pit passes and race car kits.
 - **Bosses**: echo Chief Pontiac.EXE's relay patterns against a per-input timer. Later phases scramble or reverse
   the relays, and the boss taunts, shakes the screen and switches the music to a boss track. Beat the Chief to unlock
@@ -73,7 +84,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   chat with each other, comment on what's happening (power cuts, hot orders, festivals, night shifts) and cheer
   your shipments, level-ups and boss wins. Each has their own personality and story; chat with someone five
   times and they give you a thank-you gift. A ❗ floats over anyone who still has something new to tell you. Dana's dog Biscuit follows her around Pike Street. Walk up and pet him.
-  Nell fishes at Harbour Row and young Ollie hangs around Pike Street's east end.
+  Nell fishes at Harbour Row and young Ollie hangs around Pike Street's east end. In Oakwood, Mayor June strolls
+  around the gazebo, Postie Ray walks his round, Mrs. Kowalski tends Maple Avenue and Benny plays on the sidewalk.
 - **Cutscenes**: a letterboxed intro, first visits to each district, a first-meeting scene for each boss, a
   victory scene after each first clear, the Harbour Row reveal and a scene for every franchise. Each plays
   once; skip with `Esc`/`Space` or the Skip button, turn them off or replay the intro in Settings.
@@ -97,6 +109,8 @@ Touch devices get an on-screen joystick.
 | `model.js` | Game data and rules (pure state functions, save/load) |
 | `world.js` | Isometric overview renderer, movement, stations |
 | `fp.js` | First-person 3D renderer for the Foundry and districts |
+| `town.js` | Oakwood, the delivery depot and vans, town traffic, traffic lights and street details |
+| `map.js` | The live district map |
 | `district.js` | District data, blueprints, Easter eggs, boss duel rules |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

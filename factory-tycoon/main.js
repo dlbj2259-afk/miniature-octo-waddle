@@ -3,6 +3,7 @@ import { FactoryFloor } from './world.js';
 import { Sfx } from './audio.js';
 import { art } from './art.js';
 import * as D from './district.js';
+import { drawMap, MAP_W, MAP_H } from './map.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
@@ -51,6 +52,9 @@ const NPC_AMBIENT = {
   guard: ['Nothing to see here. Probably.', 'The vault hums at night. I don’t like it.', 'Badges, please. Just kidding.'],
   fisher: ['The tide’s strange today.', 'Something big bumped my boat last night.', 'Buoy lights keep the boats safe. Good work.'],
   kid: ['Whoa, is that a robot arm?!', 'I want a printer for my birthday!', 'Mum says I can’t ride the conveyor. 😔'],
+  mayor: ['Oakwood: the friendliest streets in Pontiac.', 'Have you tried the café? Best flat white in town.', 'The gazebo was built in 1921, you know.'],
+  postie: ['Rain or shine, the post gets through!', 'Number 7 gets a lot of parcels…', 'Your vans keep the street lively!'],
+  gardener: ['The tulips are early this year.', 'Mind the flower beds, dear!', 'Grow, little seedlings, grow.'],
 };
 const NPC_STORY = {
   Dana: ['I run Pike Street every morning. Biscuit sets the pace.', 'Before the Foundry reopened, this street was so quiet.', 'Biscuit found a tennis ball by the Garage once. Best day of his life.', 'If you ever need a break, run a lap with us!'],
@@ -62,6 +66,10 @@ const NPC_STORY = {
   'Coach Lee': ['Twenty-two seasons coaching the Pontiac Panthers!', 'The kids love their printed jersey tags.', 'Assemblies are like teams — every part has to show up on time.', 'Win or lose, we print the trophy anyway.'],
   Vic: ['I guard the Signal Vault. Mostly from tourists.', 'The Chief was a factory robot once. Then something… changed.', 'Below the vault there’s a lower deck. Something coils down there.', 'Don’t tell anyone, but I root for you.'],
   Nell: ['Fifty years on these docks, love.', 'The Tidewater Kraken? Oh, it’s real. Ate my best net.', 'It hates the horn. Blow it and it comes up angry.', 'Ship-in-a-bottle kits! My grandkids adore them.'],
+  'Mayor June': ['Welcome to Oakwood! I’ve been mayor for three terms.', 'Families here love ordering from the Foundry. It’s local, it’s quick.', 'An on-time delivery is worth more than a big tip. People remember.', 'One day I want a statue of a 3D printer in this park. Don’t laugh!'],
+  'Postie Ray': ['Thirty years on this round. I know every dog by name.', 'Your vans and I are basically colleagues now.', 'Tip: carry a box to the door yourself and folks tip extra.', 'Number 8’s Grandma Ines always has biscuits for me.'],
+  'Mrs. Kowalski': ['My husband and I planted every tree on Maple Avenue.', 'The community garden grows the best tomatoes in Michigan.', 'Could you print me some little plant labels one day?', 'The ducks in the pond have names. That one’s Gerald.'],
+  Benny: ['I’m Benny! Ollie’s my cousin!', 'I saw your van! It goes vroom!', 'I’m practising free throws at the court.', 'When I grow up I’m gonna drive a delivery van!'],
   Ollie: ['I’m Ollie! I’m seven and three-quarters.', 'When I grow up I’m gonna run a factory like you!', 'Did you know octopuses have three hearts?!', 'My mum works on the boats. She’s the best.'],
 };
 const NPC_GIFTS = {
@@ -74,6 +82,10 @@ const NPC_GIFTS = {
   'Coach Lee': { what: 'a half-star boost to your customer rating', line: 'I told every coach in the county about you.', give: () => { state.rep = Math.min(5, (state.rep || 0) + 0.5); } },
   Vic: { what: '+300 XP and a vault rumour', line: 'Here’s the truth: the Chief’s relays repeat. Watch the pattern.', give: () => { state.xp += 300; } },
   Nell: { what: '1 kg of TPU from her net-repair kit', line: 'Flexible stuff. Good for tags and passes, they tell me.', give: () => M.addStock(state, 'tpu', 1000) },
+  'Mayor June': { what: '$1,500 from the Oakwood small-business fund', line: 'The council voted: the Foundry is Oakwood’s favourite business!', give: () => { state.cash += 1500; } },
+  'Postie Ray': { what: '+400 XP of route know-how', line: 'My old route map. Every shortcut in Oakwood.', give: () => { state.xp += 400; } },
+  'Mrs. Kowalski': { what: '1 kg of silk filament she won at bingo', line: 'I won this at bingo. Shiny! You have it, dear.', give: () => M.addStock(state, 'silk', 1000) },
+  Benny: { what: 'a drawing of your van (+$75)', line: 'That’s your van and that’s me waving!', give: () => { state.cash += 75; } },
   Ollie: { what: 'a crayon drawing of your factory (+$50, priceless)', line: 'I drew you! That’s you, and that’s a robot.', give: () => { state.cash += 50; } },
 };
 const lc1 = t => t[0].toLowerCase() + t.slice(1);
@@ -301,13 +313,21 @@ function acceptAssembly(i) {
 }
 function pickUp(id) {
   if (state.carrying !== null) { sfx.error(); return toast('Your hands are full — drop the box at the shipping belt.', 'warn'); }
-  if (M.pickUp(state, id)) { sfx.pickup(); toast('Box picked up. Carry it to the shipping belt for +10%.', 'gold'); commit(); }
+  if (M.pickUp(state, id)) {
+    sfx.pickup();
+    const o = state.orders.find(o => o.id === id), h = o?.town && D.houseById(o.town);
+    toast(h ? `Box for ${h.addr} picked up. Walk it to their front door in Oakwood for +25% (G shows the way).` : 'Box picked up. Carry it to the shipping belt for +10%.', 'gold', h ? 4200 : 2600);
+    commit();
+  }
 }
 function buy(key) {
   const b = M.blocker(state, key);
   if (b) { sfx.error(); return toast(b, 'warn'); }
   M.buy(state, key);
   sfx.buy(); flash('cash');
+  if (key === 'delivery') { toast('🚐 Your first van is parked at the depot by the Foundry. Oakwood orders will turn up in the Orders tab!', 'good', 5000); M.refreshTown(state, Date.now()); queueScene(() => playScene('delivery', SCENES.delivery())); }
+  if (key === 'van') toast(`🚐 Van ${state.vans} joins the fleet.`, 'good');
+  refreshTownModal();
   const name = (PRINTERS[key] || SUPPLIES[key] || UPGRADES[key]).name;
   if (PRINTERS[key]) {
     ui.bay = state.machines.length - 1; toast(`${name} installed in ${bayName(ui.bay)}.`, 'good');
@@ -386,14 +406,18 @@ function useStation(st) {
     return startPrint(ui.featured, st.bay, ui.express);
   }
   if (st.kind === 'belt') {
+    const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying);
+    if (co?.town) { sfx.error(); return toast(`This box is for ${D.houseById(co.town).addr} in Oakwood. Walk it there (+25%) or send a van.`, 'warn', 3600); }
     if (state.carrying !== null) return shipOrder(state.carrying, true);
     sfx.click(); return toast('Carry a finished box here for a 10% hand-delivery bonus.');
   }
   if (st.kind === 'desk') {
     if (state.power > Date.now()) return openBreaker();
     setTab('floor');
-    const ready = state.orders.find(o => o.status === 'Ready');
+    const ready = state.orders.find(o => o.status === 'Ready' && !o.town);
     if (ready) return shipOrder(ready.id);
+    const tr = state.orders.find(o => o.status === 'Ready' && o.town && state.carrying !== o.id);
+    if (tr && M.vansFree(state) > 0) return sendVan(tr.id);
     sfx.click(); return toast('Dispatch desk — pick a job and start printing.');
   }
   if (st.kind === 'pad') { setTab('build', 'printers'); sfx.click(); return; }
@@ -422,6 +446,24 @@ function useStation(st) {
   if (st.kind === 'race') return openRace();
   if (st.kind === 'stall') return openStall();
   if (st.kind === 'npc') return chatWith(st.id, st.label);
+  if (st.kind === 'house') return knock(st.id);
+  if (st.kind === 'depot') { sfx.click(); return openTown('Woogz Delivery depot'); }
+  if (st.kind === 'shop') {
+    if (st.id === 'post') { sfx.click(); return openTown(); }
+    if (st.id === 'cafe') {
+      if (state.cash < 5) { sfx.error(); return toast('A coffee is $5. Come back with some cash!', 'warn'); }
+      state.cash -= 5; fp && (fp.coffeeUntil = Date.now() + 120e3); sfx.buy(); commit();
+      return toast('☕ Maple Leaf Café: one flat white. You walk 30% faster for 2 minutes!', 'good', 3600);
+    }
+    if (st.id === 'bakery') {
+      const now = Date.now();
+      if (ui.treatAt && now - ui.treatAt < 300e3) { sfx.click(); return toast(`🥐 The bakery is baking the next batch. Back in ${mmss(Math.ceil((300e3 - (now - ui.treatAt)) / 1000))}.`); }
+      if (state.cash < 60) { sfx.error(); return toast('A box of pastries for the street costs $60.', 'warn'); }
+      state.cash -= 60; ui.treatAt = now; state.rep = Math.min(5, (state.rep || 0) + 0.1); sfx.fanfare();
+      if (fp) for (const n of fp.npcs) if (Math.hypot(n.x - fp.pose.x, n.z - fp.pose.z) < 16) { state.friends[n.name] = Math.min(999, (state.friends[n.name] || 0) + 1); fp.talk(n.id, ['Ooh, pastries! 🥐', 'You’re the best!', 'Cinnamon roll? Yes please!'][n.id % 3]); }
+      commit(); return toast(`🥐 Pastries for everyone nearby! Neighbours like you more, and your rating is now ${stars(state.rep)}.`, 'good', 4200);
+    }
+  }
   if (st.kind === 'dog') {
     fp?.petDog(); sfx.chat(); state.friends.Biscuit = Math.min(999, (state.friends.Biscuit || 0) + 1);
     const n = state.friends.Biscuit; commit();
@@ -437,6 +479,9 @@ function hintText(st) {
     return o?.status === 'Ready' ? `Collect box · ${name}` : m.job ? (o && !o.tune ? `Tune printer · ${name}` : `${name} printing`) : `Start print · ${name}`;
   }
   if (st.kind === 'npc') return `Chat with ${st.label}`;
+  if (st.kind === 'house') { const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying); return co?.town === st.id ? `Deliver box · ${st.label} · +25%` : `Knock · ${st.label}`; }
+  if (st.kind === 'shop') return { post: state.delivery ? 'Town delivery board' : 'Post office · deliveries', cafe: 'Buy a coffee ☕ $5', bakery: 'Pastries for the street 🥐 $60' }[st.id];
+  if (st.kind === 'depot') return 'Delivery depot';
   if (st.kind === 'dog') return 'Pet Biscuit';
   return {
     belt: state.carrying !== null ? 'Ship box · +10%' : 'Shipping belt', desk: 'Dispatch desk', pad: 'Build a printer', shelf: 'Buy filament',
@@ -448,12 +493,28 @@ function hintText(st) {
   }[st.kind] || st.label;
 }
 
+// Knocking on an Oakwood door: deliver the box you carry, or hear from whoever lives there.
+const DOOR_LINES = ['Oh hello! Nothing for us today, thanks.', 'Is that the Foundry? Love your work!', 'Come back when you have a parcel! 😄', 'We’ll order something soon, promise.', 'The dog says hi. Woof!', 'Lovely evening for a walk, isn’t it?'];
+function knock(id) {
+  const h = D.houseById(id), now = Date.now();
+  const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying);
+  if (co?.town === id) { const r = M.doorDrop(state, id, now); if (r) { banner('🚪 Doorstep delivery', `${h.who} · ${h.addr}`, 'gold'); return delivered(r); } }
+  if (co?.town) { sfx.error(); return toast(`Wrong door! That box is for ${D.houseById(co.town).addr}.`, 'warn'); }
+  if (co) { sfx.error(); return toast('That box goes on the shipping belt at the Foundry.', 'warn'); }
+  sfx.chat();
+  const mine = state.orders.find(o => o.town === id), out = state.deliveries.find(d => d.town === id);
+  const line = out ? 'The van’s on its way? Brilliant!' : mine ? `Any news on our ${lc1(product(mine).name)}?` : state.townOffers.some(t => t.house === id) ? 'We posted a request at the post office. Hope you can take it!' : DOOR_LINES[(id.length + Math.floor(now / 7000)) % DOOR_LINES.length];
+  toast(`🚪 ${h.who} (${h.addr}): “${line}”`, '', 3600);
+}
+
 // ---------- next-step guide ----------
 function nextStep() {
   const s = state, now = Date.now();
   if (s.power > now) return { icon: '⚡', text: 'Power cut! Reset the breaker', act: 'breaker', st: { kind: 'desk' }, urgent: true };
   const jam = s.machines.findIndex(m => m.jam > now);
   if (jam >= 0) return { icon: '🔧', text: `Clear the jam at ${bayName(jam)}`, act: 'fixjam', bay: jam, st: { kind: 'bay', bay: jam }, urgent: true };
+  const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);
+  if (carried?.town) return { icon: '🚪', text: `Deliver the box to ${D.houseById(carried.town).addr} (+25%)`, st: { kind: 'house', id: carried.town } };
   if (s.carrying !== null) return { icon: '🚚', text: 'Carry the box to the shipping belt', st: { kind: 'belt' } };
   const crit = s.orders.find(o => o.status === 'Printing' && o.crit && !o.tune);
   if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay }, urgent: true };
@@ -462,7 +523,10 @@ function nextStep() {
     return { icon: '🔧', text: s.machines.length < 2 ? 'Build a second printer on the pad' : 'Install another printer', st: { kind: 'pad' } };
   if (!s.staff && s.machines.length >= 2 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
   if (stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' }, urgent: true };
-  const ready = s.orders.find(o => o.status === 'Ready');
+  const townReady = s.orders.find(o => o.status === 'Ready' && o.town);
+  if (townReady && !s.clerk) return M.vansFree(s) > 0 ? { icon: '🚐', text: `Send a van to ${D.houseById(townReady.town).addr}`, act: 'van', id: townReady.id }
+    : { icon: '🚪', text: `Carry the box at ${bayName(townReady.bay)} to ${D.houseById(townReady.town).addr}`, st: { kind: 'bay', bay: townReady.bay } };
+  const ready = s.orders.find(o => o.status === 'Ready' && !o.town);
   if (ready && !s.clerk) return (s.handShips || 0) >= 3 ? { icon: '📦', text: `Ship the box at ${bayName(ready.bay)} (or carry it: +10%)`, act: 'shipready', id: ready.id }
     : { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
   const late = s.groups.find(g => g.due > now && g.due - now < 40000);
@@ -489,11 +553,16 @@ function nextStep() {
   if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
   if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
+  if (!s.delivery && level(s) >= M.DELIVERY_LEVEL && s.machines.length >= 2 && s.cash >= M.costOf(s, 'delivery') * 1.1) return { icon: '🚐', text: 'Start delivering to Oakwood: buy a delivery van', tab: ['build', 'upgrades'] };
+  if (s.delivery && !s.district.visited.includes('town') && isFirst()) return { icon: '🏡', text: 'Visit the Oakwood post office', st: { kind: 'shop', id: 'post' } };
+  const offer = s.delivery && s.townOffers.find(t => t.until - now > 15000);
+  if (offer && M.idleBay(s) >= 0 && s.orders.filter(o => o.town).length < M.vansFree(s) + 1) return { icon: '📮', text: `Take the town order for ${D.houseById(offer.house).addr}`, act: 'townorder' };
   if (!s.district.bossWon && D.canDuel(s) && s.completed >= 4) return { icon: '🤖', text: 'Beat Chief Pontiac.EXE in the Signal Vault', st: { kind: 'boss' } };
   if (!s.clerk && s.cash >= M.costOf(s, 'clerk')) return { icon: '🧾', text: 'Hire a shipping clerk', tab: ['build', 'upgrades'] };
   if (s.machines.length < M.capacity(s) && s.cash >= M.costOf(s, 'a1') * 1.2) return { icon: '🔧', text: 'Install another printer', st: { kind: 'pad' } };
   const up = s.machines.findIndex((_, i) => !M.upgradeBlocker(s, i));
   if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
+  if (s.delivery && s.vans < M.MAX_VANS && (s.delivered || 0) >= 4 * s.vans && s.cash >= M.costOf(s, 'van') * 1.3) return { icon: '🚐', text: 'Add another delivery van', tab: ['build', 'upgrades'] };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
   if (s.district.bossWon && !s.district.boss2Won) return { icon: '🐍', text: 'Wake the Spool Serpent in the vault', st: { kind: 'serpent' } };
   if (D.harborOpen(s) && !s.district.patterns.includes('harbor')) return { icon: '⚓', text: 'Scan the blueprints at Harbour Row', st: { kind: 'scan', id: 'harbor' } };
@@ -519,6 +588,8 @@ function followStep() {
   if (g.act === 'fixjam' && !isFirst()) return openJam(g.bay);
   if (g.act === 'restock') return restock();
   if (g.act === 'shipready') return shipOrder(g.id);
+  if (g.act === 'van') return sendVan(g.id);
+  if (g.act === 'townorder') { const i = state.townOffers.findIndex(t => t.until > Date.now()); if (i >= 0) acceptTownOrder(i); return; }
   if (g.act === 'festprint') return fixEvent();
   if (g.act === 'daily') return openDaily();
   if (g.tab && !g.st) return setTab(...g.tab);
@@ -579,33 +650,22 @@ function scan() {
 function openMap() {
   const d = state.district;
   openModal(`<div class="kicker">Pontiac, Michigan</div><h2>District map</h2>
-    <canvas class="mapcv" id="mapcv" width="600" height="300"></canvas>
+    <div class="mapwrap"><canvas class="mapcv" id="mapcv" style="aspect-ratio:${MAP_W}/${MAP_H}"></canvas></div>
+    <div class="maplegend"><span><i style="background:#ffed98"></i>You</span><span><i style="background:#f4f0e4;border-radius:50%"></i>Neighbour</span><span><i style="background:#f4f6f8;outline:2px solid #24456e"></i>Delivery van</span>
+      <span>📮 Town request</span><span>📦 Town order</span><span>🚪 Your drop-off</span><span>📐 Blueprints</span></div>
     <div class="dest">${D.DISTRICTS.map(a => {
       const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
+        : a.id === 'town' ? (state.delivery ? `${state.delivered || 0} delivered · ${state.townOffers.length} request${state.townOffers.length === 1 ? '' : 's'}` : `Delivery route · level ${M.DELIVERY_LEVEL}`)
         : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
       return `<button data-act="travel" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' · new'}</b><small>${status}</small></button>`;
     }).join('')}</div>
     <div class="row2"><button class="cta alt" data-act="race" style="font-size:14px">${activityTag('race')}</button><button class="cta alt" data-act="stall" style="font-size:14px">${activityTag('stall')}</button></div>
     <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
-    <button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒 franchise once'}</button>
+    <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
     <button class="cta alt" data-act="journal">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length} secrets</button>`);
-  const cv = $('mapcv'), c = cv.getContext('2d'), W = cv.width, H = cv.height;
-  c.fillStyle = '#192a37'; c.fillRect(0, 0, W, H);
-  c.strokeStyle = '#2b404c'; c.lineWidth = 1;
-  for (let i = 0; i < W; i += 20) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, H); c.stroke(); }
-  for (let i = 0; i < H; i += 20) { c.beginPath(); c.moveTo(0, i); c.lineTo(W, i); c.stroke(); }
-  const K = W / 76, sx = x => W / 2 + (x - 9.5) * K, sz = z => H - 12 - (z + 20) * 4.6;
-  c.strokeStyle = '#748895'; c.lineWidth = 12; c.beginPath(); c.moveTo(sx(-27), sz(1.5)); c.lineTo(sx(46), sz(1.5)); c.moveTo(sx(0), sz(1.5)); c.lineTo(sx(0), sz(22)); c.stroke();
-  c.setLineDash([5, 6]); c.lineWidth = 1.6; c.strokeStyle = '#eed198'; c.stroke(); c.setLineDash([]);
-  for (const a of D.DISTRICTS) {
-    const x = sx(a.x), y = sz(a.z + a.d), w = a.w * K, h = a.d * 4.6;
-    c.fillStyle = a.color + '38'; c.fillRect(x, y, w, h); c.strokeStyle = a.color; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    c.fillStyle = '#fff1d8'; c.font = 'bold 17px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.fillText(a.short, x + w / 2, y + h / 2 + 6, w - 10);
-  }
-  const p = d.view === 'first' ? d.pose : D.DISTRICTS[0].spawn;
-  c.save(); c.translate(sx(p.x), sz(p.z)); c.rotate(p.yaw);
-  c.fillStyle = '#ffed98'; c.strokeStyle = '#213744'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.fill(); c.stroke(); c.restore();
-  c.fillStyle = '#a6b9c0'; c.font = 'bold 13px ui-monospace, monospace'; c.textAlign = 'left'; c.fillText('N ↑', 12, 22);
+  const cv = $('mapcv');
+  const loop = t => { if (!cv.isConnected) return; drawMap(cv, state, fp, t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
 }
 function openJournal() {
   openModal(`<div class="kicker">District discoveries</div><h2>Field journal</h2>
@@ -691,8 +751,16 @@ const SCENES = {
     const d = D.districtById(id);
     const shot = { market: [[-10, 6, 4.5], [-12.5, 4, 7.5], [-18, 1.2, 14]], garage: [[10, 6, 4.5], [12.5, 4, 7.5], [18, 1.2, 14]],
       vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
+    if (id === 'town') return [
+      { from: [27.5, 2.2, 20.5], to: [27.5, 3.2, 24.8], look: [27.5, 3.9, 23.3], lookTo: [27.5, 3, 40], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, d.detail] },
+      { from: [12, 12, 22], to: [44, 11, 30], look: [28, 0, 44], lookTo: [24, 0, 40], dur: 4.2, cap: ['Oakwood', 'Eleven homes, three shops', 'The post office takes delivery requests. Knock on any door to say hi.'] },
+    ];
     return shot ? [{ from: shot[0], to: shot[1], look: shot[2], dur: 3.8, sfx: 'chime', cap: ['New district', d.name, d.detail] }] : null;
   },
+  delivery: () => [
+    { from: [16, 4.5, -6], to: [21, 3.2, -8.5], look: [23.3, 1.2, -12], lookTo: [21, 1.2, -12], dur: 3.2, sfx: 'chime', cap: ['Woogz Delivery', 'Your first van', 'Parked at the depot beside the Foundry, ready for Oakwood.'] },
+    { from: [24, 10, 6], to: [27.5, 13, 18], look: [27.5, 0, 26], lookTo: [27.5, 0, 42], dur: 3.4, ease: 'inout', cap: ['Elm Street', 'The route to Oakwood', 'Send the van, or carry the box to the door yourself for +25%.'] },
+  ],
   meet: {
     chief: () => [
       { from: [0, 1.8, 22.5], to: [0, 2.6, 25.5], look: [0, 4, 32], lookTo: [0, 7.4, 32], dur: 3.2, shake: 0.02, sfx: 'roar', cap: ['Signal Vault', 'CHIEF PONTIAC.EXE', 'Rogue factory automaton'], ...rageOn('chief', 1) },
@@ -1308,6 +1376,7 @@ function openTune(id) {
 
 // ---------- modals ----------
 function openModal(html, closable = true) {
+  ui.townModal = null;
   if (cine) interruptScene();
   if (ui.duelOpen) abandonFight();
   ui.keys = null; clearDuelTimers();
@@ -1317,6 +1386,7 @@ function openModal(html, closable = true) {
   world.keys.clear(); fp?.keys.clear();
 }
 function closeModal() {
+  ui.townModal = null;
   $('modal').classList.remove('open', 'hurt'); cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
   if (ui.duelOpen) abandonFight();
   duel = null; song = null; race = null; stall = null; kraken = null;
@@ -1339,6 +1409,7 @@ function openHelp() {
       <div><span>🔥</span><b>Hot orders and express</b><p>Hot orders on the Orders tab pay up to <b>2×</b> but expire. <b>Express</b> pays +30% if you ship within 12 seconds of the print finishing.</p></div>
       <div><span>⬆️</span><b>Upgrade and automate</b><p>Level each printer up to 5 for up to 1.8× speed. Assistants keep bays busy, a shipping clerk ships boxes, and a supply contract restocks filament, even while you’re away.</p></div>
       <div><span>⭐</span><b>Franchise</b><p>Once a shop earns ${money(M.FRANCHISE_MIN)}, sell it for permanent brand stars (+15% on every payout each) and start over stronger. Printers, upgrades and assistants get pricier the more you own.</p></div>
+      <div><span>🚐</span><b>Oakwood deliveries</b><p>From level ${M.DELIVERY_LEVEL}, buy a delivery van (Build → Upgrades). Oakwood families post orders for their homes (Orders tab or the post office). Print them, then send a van, which drives there and pays at the door, or carry the box to the front door yourself for +25%. Arrive before it’s due for +30%.</p></div>
       <div><span>🚶</span><b>Explore in first person</b><p>Drag to look and use the joystick or <kbd>WASD</kbd> to walk (<kbd>Shift</kbd> runs, arrows turn). Tap a station or press <kbd>E</kbd> to use it. Chat with locals for tips. Day turns to night every few minutes.</p></div>
       <div><span>🗺️</span><b>Find the district blueprints</b><p>Use the <b>Map</b> (<kbd>M</kbd>) to travel. Scan the counters at Maker Row and Motor Works to unlock new products and power the Signal Vault. <b>Scan</b> (<kbd>Q</kbd>) points you at hidden objects.</p></div>
       <div><span>🤖</span><b>Beat Chief Pontiac.EXE</b><p>Watch the boss flash a relay pattern, then echo it with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> before the timer runs out. Later phases scramble the relays and make you echo backwards. Win to unlock reactor core lamps and the <b>Overclocked</b> mode.</p></div>
@@ -1492,7 +1563,9 @@ function floorPanel() {
       state: 'In your hands', stateClass: 'ready', rush: co.rush, hot: co.mult,
       stats: stat('Payout', money(pay.total), 'money') + stat('Hand bonus', '+' + money(pay.handBonus)) + stat('Express', co.rush ? `<span data-rushleft="${co.id}"></span>` : '—'),
     });
-    html += `<button class="cta" data-act="walkbelt">🚚 Walk to shipping belt</button>
+    html += co.town ? `<button class="cta" data-act="walkdoor">🚪 Walk it to ${esc(D.houseById(co.town).addr)} (+25%)</button>
+      <button class="cta alt" data-act="van" data-id="${co.id}">🚐 Send it in a van instead</button>`
+      : `<button class="cta" data-act="walkbelt">🚚 Walk to shipping belt</button>
       <button class="cta alt" data-act="ship" data-id="${co.id}">Ship from desk (no hand bonus)</button>`;
   } else if (o && o.status === 'Ready') {
     const c = product(o), pay = M.payout(state, o, now), g = o.grp && state.groups.find(g => g.gid === o.grp);
@@ -1507,11 +1580,13 @@ function floorPanel() {
       pay.starBonus && `<span>Brand stars <b>+${money(pay.starBonus)}</b></span>`,
     ].filter(Boolean).join('');
     html += jobCard(c, {
-      state: g ? 'Part ready to pack' : 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
-      stats: stat('Payout', g ? 'On delivery' : money(pay.total), 'money') + stat('Shipped to', esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
+      state: g ? 'Part ready to pack' : o.town ? 'Ready for Oakwood' : 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
+      stats: stat('Payout', g ? 'On delivery' : money(pay.total), 'money') + stat('Shipped to', o.town ? esc(D.houseById(o.town).addr) : esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
       extra: lines ? `<div class="breakdown">${lines}</div>` : '',
     });
-    html += g ? `<button class="cta green" data-act="ship" data-id="${o.id}">📦 Pack this part</button><div class="sub">The customer pays when every part is packed.</div>`
+    html += o.town ? `<div class="row2"><button class="cta green" data-act="van" data-id="${o.id}" ${M.vansFree(state) > 0 ? '' : 'disabled'}>🚐 Send van</button><button class="cta" data-act="pickup" data-id="${o.id}">🚪 Carry +25%</button></div>
+      <div class="sub">For ${esc(D.houseById(o.town).who)} at ${esc(D.houseById(o.town).addr)}, Oakwood. ${M.vansFree(state) > 0 ? 'Arrive on time for +30%.' : 'All vans are out — carry it, or wait for one.'}</div>`
+      : g ? `<button class="cta green" data-act="ship" data-id="${o.id}">📦 Pack this part</button><div class="sub">The customer pays when every part is packed.</div>`
       : `<div class="row2"><button class="cta green" data-act="ship" data-id="${o.id}">💵 Ship now</button><button class="cta" data-act="pickup" data-id="${o.id}">📦 Carry +10%</button></div>
       <div class="sub">Carry the box to the shipping belt for a hand-delivery bonus.</div>`;
   } else if (o && o.status === 'Printing') {
@@ -1605,6 +1680,7 @@ function ordersPanel() {
     }
     html += '</div>';
   }
+  html += townSection();
   html += assemblySection();
   html += `<div class="seg" style="margin-top:12px"><button class="${ui.express ? '' : 'on'}" data-act="express" data-v="0">Standard</button><button class="${ui.express ? 'on' : ''}" data-act="express" data-v="1">⚡ Express +30%</button></div>
     <p class="note">${ui.express ? 'Express pays 30% more if you ship within 12 s of the print finishing.' : 'Pick a contract to start printing. Busy bays and low filament send new orders to the queue.'}</p>
@@ -1627,12 +1703,76 @@ function ordersPanel() {
       const c = product(o);
       const pill = o.status === 'Ready' ? '<span class="pill ready">Ready</span>' : o.status === 'Printing' ? `<span class="pill printing">${bayName(o.bay)}</span>` : '<span class="pill queued">Queued</span>';
       const g = o.grp && state.groups.find(g => g.gid === o.grp);
-      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${o.rush ? ' ⚡' : ''}${o.mult > 1 ? ' 🔥' : ''} ${filTag(c)}</b><span>#${String(o.id).padStart(3, '0')} · ${g ? M.ASSEMBLIES[g.kind].icon + ' part of the ' + esc(M.ASSEMBLIES[g.kind].name.toLowerCase()) : esc(c.client)}</span></span>${pill}
-        ${o.status === 'Ready' && state.carrying !== o.id ? `<button class="mini" data-act="ship" data-id="${o.id}">${g ? 'Pack' : 'Ship'}</button>` : ''}${o.status === 'Queued' && !g ? `<button class="mini" data-act="cancel" data-id="${o.id}">✕</button>` : ''}</div>`;
+      const hh = o.town && D.houseById(o.town);
+      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${o.rush ? ' ⚡' : ''}${o.mult > 1 && !hh ? ' 🔥' : ''}${hh ? ' 🏡' : ''} ${filTag(c)}</b><span>#${String(o.id).padStart(3, '0')} · ${g ? M.ASSEMBLIES[g.kind].icon + ' part of the ' + esc(M.ASSEMBLIES[g.kind].name.toLowerCase()) : hh ? esc(hh.addr) + ' · due <em data-until="' + o.due + '"></em>' : esc(c.client)}</span></span>${pill}
+        ${o.status === 'Ready' && state.carrying !== o.id ? (hh ? `<button class="mini" data-act="van" data-id="${o.id}" ${M.vansFree(state) > 0 ? '' : 'disabled'}>🚐 Send</button>` : `<button class="mini" data-act="ship" data-id="${o.id}">${g ? 'Pack' : 'Ship'}</button>`) : ''}${o.status === 'Queued' && !g ? `<button class="mini" data-act="cancel" data-id="${o.id}">✕</button>` : ''}</div>`;
     }
     html += '</div>';
   }
   return html;
+}
+
+// Oakwood deliveries: vans on the road, town boxes in the shop, and new requests from the neighbourhood.
+function townSection() {
+  const s = state, now = Date.now();
+  if (!s.delivery) {
+    if (level(s) < M.DELIVERY_LEVEL - 1) return '';
+    return `<div class="sec">🚐 Oakwood deliveries <span class="meta">🔒</span></div><p class="note town-lock">Families in Oakwood want prints at their front door: tips up to ×1.8 and +30% on time. Buy the <b>Oakwood delivery van</b> (Build → Upgrades${level(s) < M.DELIVERY_LEVEL ? `, from level ${M.DELIVERY_LEVEL}` : ''}) to open the route.</p>`;
+  }
+  const free = M.vansFree(s);
+  let html = `<div class="sec">🚐 Oakwood deliveries <span class="meta">${free}/${s.vans} van${s.vans > 1 ? 's' : ''} free · ${s.delivered || 0} delivered</span></div><div class="list">`;
+  for (const d of s.deliveries) {
+    const h = D.houseById(d.town), c = product(d), go = now < d.arrive;
+    html += `<div class="item town"><span class="ic sm">🚐</span><span class="tx"><b>Van ${d.van + 1} → ${esc(h.addr)}</b><span>${esc(c.name)} · ${go ? 'arrives in <em data-until="' + d.arrive + '"></em>' : `delivered ${d.pay ? money(d.pay) : ''} · back in <em data-until="${d.back}"></em>`}</span></span><span class="pill ${go ? 'printing' : 'ready'}">${go ? 'On the road' : 'Returning'}</span></div>`;
+  }
+  s.townOffers.forEach((t, i) => {
+    const c = contract(t.key), h = D.houseById(t.house), pay = c.pay * t.tip * M.payMult(s);
+    html += `<button class="item hot town" data-act="town" data-i="${i}"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span>
+      <span class="tx"><b>${esc(c.name)} <i class="mult">tip ×${t.tip}</i></b><span>🏡 ${esc(h.who)} · ${esc(h.addr)} · for ${esc(t.why)} · ${grams(M.gramsFor(s, c))} ${filTag(c)} · <em data-until="${t.until}"></em></span></span>
+      <span class="end"><b>${money(pay)}</b><span>+30% on time ›</span></span></button>`;
+  });
+  if (!s.townOffers.length) html += `<p class="note">No new requests right now. Oakwood posts another every half a minute or so.</p>`;
+  html += '</div>';
+  return html;
+}
+function openTown(where = 'Oakwood Post Office') {
+  const s = state;
+  openModal(`<div class="kicker">${esc(where)}</div><h2>Town deliveries</h2>
+    ${s.delivery ? '' : `<p class="note">Families in Oakwood order prints to their homes. Open the route to start taking their orders.</p>
+      <button class="cta green" data-act="buy" data-key="delivery" ${M.blocker(s, 'delivery') ? 'disabled' : ''}>🚐 ${M.blocker(s, 'delivery') || 'Buy the delivery van · ' + money(M.costOf(s, 'delivery'))}</button>`}
+    ${townSection()}
+    ${s.delivery && s.vans < M.MAX_VANS ? `<button class="cta alt" data-act="buy" data-key="van" ${M.blocker(s, 'van') ? 'disabled' : ''}>🚐 Another van · ${M.blocker(s, 'van') || money(M.costOf(s, 'van'))}</button>` : ''}
+    <p class="note">How it works: accept a request, print it like any job, then <b>send a van</b> (it drives there and pays at the door) or <b>carry the box</b> to the front door yourself for +25%.</p>`);
+  ui.townModal = where;
+}
+const refreshTownModal = () => { if (ui.townModal && $('modal').classList.contains('open')) openTown(ui.townModal); };
+function acceptTownOrder(i) {
+  if (state.orders.length >= M.MAX_ORDERS) { sfx.error(); return toast('Order board is full (12 active).', 'warn'); }
+  const t = state.townOffers[i];
+  const o = t && M.acceptTown(state, i, Date.now(), -1);
+  if (!o) { sfx.error(); return toast('That request was just withdrawn.', 'warn'); }
+  const h = D.houseById(o.town);
+  toast(`📮 ${h.who} at ${h.addr}: ${contract(o.key).name.toLowerCase()} · tip ×${t.tip} · due in ${mmss(Math.round(t.window / 1000))}`, 'gold', 4200);
+  afterAccept(o, contract(o.key), false);
+  refreshTownModal();
+}
+function sendVan(id) {
+  if (M.vansFree(state) <= 0) { sfx.error(); return toast('All vans are out. One will be back soon, or carry the box yourself (+25%).', 'warn'); }
+  const d = M.dispatch(state, id, Date.now());
+  if (!d) return;
+  const h = D.houseById(d.town);
+  sfx.start(); toast(`🚐 Van ${d.van + 1} is on its way to ${h.addr} · arrives in ${Math.ceil((d.arrive - d.leave) / 1000)} s`, 'gold');
+  commit(); refreshTownModal();
+}
+function delivered(x) {
+  const h = D.houseById(x.order.town), byHand = x.handBonus > 0;
+  sfx.cash(); coins(Math.min(14, 3 + Math.round(x.total / 140)));
+  if (isFirst()) fp.celebrate('ship', h.door[0], h.door[1]);
+  const extras = [x.onTime ? `on time +${money(x.townBonus)}` : 'late, no on-time bonus', byHand && `doorstep +${money(x.handBonus)}`, x.starBonus && `⭐ +${money(x.starBonus)}`].filter(Boolean).join(' · ');
+  toast(`🏡 ${byHand ? 'You delivered' : 'Delivered'} the ${product(x.order).name} to ${h.addr} · ${money(x.total)} (${extras}) · +${x.xp} XP`, 'good', 4200);
+  if (byHand && isFirst()) { const n = fp.npcs.find(n => Math.hypot(n.x - h.door[0], n.z - h.door[1]) < 9); if (n) fp.talk(n.id, ['Special delivery! 👏', 'Door to door, love it!', 'That’s service!'][Math.floor(Math.random() * 3)]); }
+  if (x.levelUp) levelUp(x.levelUp);
+  commit();
 }
 
 function buildPanel() {
@@ -1753,10 +1893,11 @@ function ticketHTML() {
   let small, name, detail, btn, c;
   if (state.carrying !== null) {
     const co = state.orders.find(x => x.id === state.carrying); c = product(co);
-    small = 'Carrying'; name = c.name; detail = 'Drop at the shipping belt · +10%'; btn = `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="walkbelt">🚚 Deliver</button>`;
+    small = 'Carrying'; name = c.name; detail = co.town ? `Front door at ${esc(D.houseById(co.town).addr)} · +25%` : 'Drop at the shipping belt · +10%';
+    btn = `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="${co.town ? 'walkdoor' : 'walkbelt'}">${co.town ? '🚪' : '🚚'} Deliver</button>`;
   } else if (o?.status === 'Ready') {
     c = product(o); small = `${bayName(i)} · Ready`; name = c.name; detail = o.grp ? 'Assembly part · pack it' : `${money(M.payout(state, o).total)} · box waiting`;
-    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="ship" data-id="${o.id}">${o.grp ? '📦 Pack' : '💵 Ship'}</button>`;
+    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="${o.town ? 'van' : 'ship'}" data-id="${o.id}">${o.grp ? '📦 Pack' : o.town ? '🚐 Send' : '💵 Ship'}</button>`;
   } else if (o?.status === 'Printing') {
     c = product(o); small = `${bayName(i)} · Printing${o.mult > 1 ? ' · 🔥' : ''}`; name = c.name; detail = `${o.grp ? 'Assembly part' : money(M.payout(state, o).total)} · <span data-left="${i}"></span> left`;
     btn = o.tune ? '' : `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="tune" data-id="${o.id}">📈 Tune printer</button>`;
@@ -1880,6 +2021,10 @@ document.addEventListener('click', e => {
     case 'bay': ui.bay = +d.bay; sfx.click(); break;
     case 'print': startPrint(d.key, d.anybay ? -1 : ui.bay, ui.express); break;
     case 'hot': acceptHot(d.key); break;
+    case 'townmenu': openTown(); break;
+    case 'town': acceptTownOrder(+d.i); break;
+    case 'van': sendVan(+d.id); break;
+    case 'walkdoor': { const co = state.orders.find(o => o.id === state.carrying); if (co?.town) { if (!isFirst()) setView('first'); fp?.goTo({ kind: 'house', id: co.town }); closeModal(); } break; }
     case 'startq': startQueued(+d.id, +d.bay); break;
     case 'cancel': M.cancel(state, +d.id); sfx.click(); commit(); break;
     case 'ship': shipOrder(+d.id); break;
@@ -2083,6 +2228,8 @@ function frame(t) {
       if (lv) levelUp(lv);
       commit();
     }
+    for (const x of r.delivered || []) delivered(x);
+    for (const d of r.dispatched || []) { toast(`🧾 The clerk sent van ${d.van + 1} to ${D.houseById(d.town).addr}.`); commit(); }
     if (clerkAcc && now - clerkAcc.at > 2500) { toast(`🧾 Clerk shipped ${clerkAcc.n > 1 ? clerkAcc.n + ' orders' : clerkAcc.name} · +${money(clerkAcc.total)}`, 'good'); clerkAcc = null; }
     if (r.rescued) { flash('material'); toast('🧵 Out of filament and cash: your supplier fronted you a free 1,000 g spool.', 'gold', 4200); commit(); }
     if (r.bought) { flash('material'); toast(`🚚 Supply contract delivered ${r.bought} bulk box${r.bought > 1 ? 'es' : ''} of filament.`); commit(); }
@@ -2092,6 +2239,8 @@ function frame(t) {
     hotAcc = 0;
     const before = new Set(state.hot.map(h => h.key + h.until)), n0 = state.hot.length;
     M.refreshHot(state, now);
+    const t0 = state.townOffers.length;
+    if (M.refreshTown(state, now) || state.townOffers.length !== t0 || state.deliveries.length) { dirty = true; if (state.townOffers.length > t0) { const t = state.townOffers[state.townOffers.length - 1]; toast(`📮 New Oakwood request: ${D.houseById(t.house).who} want ${lc1(contract(t.key).name)} · tip ×${t.tip}`, 'gold', 3600); } }
     const fresh = state.hot.filter(h => !before.has(h.key + h.until));
     if (fresh.length || state.hot.length !== n0) dirty = true;
     for (const h of fresh) if (h.mult >= 2) toast(`🔥 2× hot order: ${contract(h.key).name.toLowerCase()} · ${h.client}`, 'gold', 3600);

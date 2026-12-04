@@ -1,7 +1,7 @@
 // Game rules and state. Pure functions over a plain save object so the whole
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
-import { EXPANSION, HARBOR, RELICS, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
+import { EXPANSION, HARBOR, RELICS, HOUSES, houseById, vanTrip, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
 
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
 
@@ -86,7 +86,10 @@ export const UPGRADES = {
   clerk:  { name: 'Shipping clerk',       cost: 4000,  summary: 'Ships finished boxes from the desk 4 s after they’re ready — even while you’re away.' },
   supply: { name: 'Supply contract',      cost: 2500,  summary: 'Auto-orders a bulk box of any filament type you use whenever it drops below 1,500 g.' },
   expand: { name: 'Foundry annex',        cost: 60000, summary: 'Opens six more printer bays on the floor.' },
+  delivery: { name: 'Oakwood delivery van', cost: 4500, summary: 'Opens the Oakwood delivery route: families post orders for their homes, tips up to ×1.8 and +30% when the van arrives on time.' },
+  van:    { name: 'Extra delivery van',   cost: 7000,  summary: 'Another van on the Oakwood route, so more deliveries run at once (up to 3). More vans also bring more town orders.' },
 };
+export const DELIVERY_LEVEL = 3, MAX_VANS = 3, ON_TIME = 0.3, DOOR_BONUS = 0.25;
 export const MAX_LVL = 5;
 export const LVL_STEP = 0.2;
 export const lvlSpeed = lvl => 1 + LVL_STEP * ((lvl || 1) - 1);
@@ -99,6 +102,7 @@ export const upgradeCost = m => r10(PRINTERS[m.type].cost * 0.75 * Math.pow(2.6,
 export function costOf(s, key) {
   if (PRINTERS[key]) return r10(PRINTERS[key].cost * Math.pow(PRINTER_GROWTH, Math.max(0, s.machines.length - 1)) * (twist(s).printers || 1));
   if (key === 'staff') return r10(UPGRADES.staff.cost * Math.pow(STAFF_GROWTH, s.staff || 0));
+  if (key === 'van') return r10(UPGRADES.van.cost * Math.pow(2, Math.max(0, (s.vans || 1) - 1)));
   if (SUPPLIES[key]) return Math.round(SUPPLIES[key].cost * (twist(s).fil || 1));
   return (SUPPLIES[key] || UPGRADES[key])?.cost ?? Infinity;
 }
@@ -157,6 +161,7 @@ export const MISSIONS = [
   { id: 'hot', name: 'Hot streak', desc: 'Ship 5 hot orders.', goal: 5, read: s => s.hotShipped || 0, prize: 400 },
   { id: 'tuned', name: 'Fully tuned', desc: 'Upgrade any printer to level 5.', goal: 5, read: s => Math.max(...s.machines.map(m => m.lvl || 1)), prize: 600 },
   { id: 'autopilot', name: 'Autopilot', desc: 'Hire an assistant, a shipping clerk and a supply contract.', goal: 3, read: s => (s.staff > 0) + !!s.clerk + !!s.supply, prize: 500 },
+  { id: 'oakwood', name: 'Neighbourhood favourite', desc: 'Deliver 5 orders to Oakwood homes (buy the delivery van first).', goal: 5, read: s => s.delivered || 0, prize: 1200 },
   { id: 'overclock', name: 'Overclocked', desc: 'Beat Chief Pontiac.EXE on Overclocked difficulty.', goal: 1, read: s => Number(s.district.hardWins > 0 || !!s.ach?.overclock), prize: 2000 },
   { id: 'serpent', name: 'Snake charmer', desc: 'Defeat the Spool Serpent in the Signal Vault.', goal: 1, read: s => Number(s.district.boss2Won), prize: 1500 },
   { id: 'combo', name: 'In the zone', desc: 'Build a ×5 tune combo (perfect tunes in a row).', goal: 5, read: s => s.bestCombo || 0, prize: 800 },
@@ -205,6 +210,7 @@ export function fresh() {
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
     seen: [], cutscenes: true, friends: {}, gifts: [], handShips: 0,
+    delivery: 0, vans: 0, townOffers: [], townNext: 0, deliveries: [], delivered: 0, doorDrops: 0, onTime: 0,
   };
 }
 export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
@@ -240,6 +246,11 @@ export function load(storage, now = Date.now()) {
   s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
   s.cutscenes = raw.cutscenes !== false;
   s.handShips = Math.max(0, raw.handShips | 0);
+  s.delivery = raw.delivery ? 1 : 0;
+  s.vans = s.delivery ? Math.min(MAX_VANS, Math.max(1, raw.vans | 0)) : 0;
+  for (const k of ['delivered', 'doorDrops', 'onTime']) s[k] = Math.max(0, raw[k] | 0);
+  s.townOffers = (Array.isArray(raw.townOffers) ? raw.townOffers : []).filter(t => contract(t?.key) && houseById(t.house) && Number.isFinite(t.until)).slice(0, MAX_VANS);
+  s.deliveries = (Array.isArray(raw.deliveries) ? raw.deliveries : []).filter(d => contract(d?.key) && houseById(d.town) && Number.isFinite(d.arrive) && Number.isFinite(d.back)).slice(0, MAX_VANS);
   s.friends = Object.fromEntries(Object.entries(raw.friends && typeof raw.friends === 'object' ? raw.friends : {}).filter(([k, v]) => typeof k === 'string' && k.length < 20 && Number.isFinite(v)).slice(0, 20).map(([k, v]) => [k, Math.max(0, Math.min(999, v | 0))]));
   s.gifts = (Array.isArray(raw.gifts) ? raw.gifts : []).filter(x => typeof x === 'string').slice(0, 20);
   s.groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(g => ASSEMBLIES[g?.kind] && Number.isFinite(g.due)).slice(0, MAX_GROUPS);
@@ -250,7 +261,7 @@ export function load(storage, now = Date.now()) {
     run: dr.run && Number.isFinite(dr.run.until) && Array.isArray(dr.run.feat) ? dr.run : null };
   if (!Number.isFinite(raw.runRevenue)) s.runRevenue = s.revenue || 0;
   s.hot = Array.isArray(raw.hot) ? raw.hot.filter(h => contract(h?.key) && Number.isFinite(h.until)) : [];
-  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp))).slice(0, MAX_ORDERS);
+  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp)) && (!o.town || houseById(o.town))).slice(0, MAX_ORDERS);
   s.claimed = (raw.claimed || []).filter(id => MISSIONS.some(m => m.id === id));
   if (s.carrying !== null && !s.orders.some(o => o.id === s.carrying && o.status === 'Ready')) s.carrying = null;
   // Any job whose order vanished is dropped; finished jobs resolve in the first tick.
@@ -284,6 +295,7 @@ export function simulate(s, from, to, idle = null) {
     let next = Infinity;
     for (const m of s.machines) if (m.job) next = Math.min(next, m.job.endAt);
     if (s.clerk) for (const o of s.orders) if (o.status === 'Ready' && o.readyAt) next = Math.min(next, o.readyAt + clerkDelay(s));
+    for (const d of s.deliveries || []) { if (!d.paid) next = Math.min(next, d.arrive); next = Math.min(next, d.back); }
     if (s.power > t) next = Math.min(next, s.power);
     for (const m of s.machines) if (m.jam > t) next = Math.min(next, m.jam);
     for (const g of s.groups || []) if (g.due + asmGrace(g) > t) next = Math.min(next, g.due + asmGrace(g));
@@ -337,6 +349,61 @@ export function acceptHot(s, i, now = Date.now(), bay = -1, crit = false) {
   const o = accept(s, h.key, false, now, bay, h.mult, crit);
   if (o) { s.hot.splice(i, 1); s.hotNext = Math.max(s.hotNext || 0, now + (25 + Math.random() * 35) * 1000); }
   return o;
+}
+
+// ---------- Oakwood deliveries ----------
+// Families post orders for their homes. One offer per van (+1), each lasts ~2 minutes after posting.
+// Accepted town orders print like any other job, then go out in a van or by hand to the front door.
+export const townSlots = s => (s.delivery ? Math.min(3, (s.vans || 1) + 1) : 0);
+export const vansFree = s => (s.vans || 0) - (s.deliveries || []).length;
+const TOWN_ASKS = ['a birthday present', 'a surprise for the kids', 'the garden', 'a family reunion', 'the bake sale', 'grandpa’s workshop', 'the block party', 'a housewarming'];
+export function refreshTown(s, now = Date.now(), rnd = Math.random) {
+  if (!s.delivery) return 0;
+  const before = s.townOffers.length;
+  s.townOffers = s.townOffers.filter(t => t.until > now && !designLock(s, contract(t.key)));
+  if (s.townOffers.length < before && !(s.townNext > now)) s.townNext = now + (12 + rnd() * 18) * 1000;
+  if (s.townOffers.length >= townSlots(s) || s.townNext > now) return 0;
+  const busy = new Set([...s.townOffers.map(t => t.house), ...s.orders.filter(o => o.town).map(o => o.town), ...s.deliveries.map(d => d.town)]);
+  const homes = HOUSES.filter(h => !busy.has(h.id));
+  const unlocked = CONTRACTS.filter(c => !designLock(s, c));
+  const small = unlocked.filter(c => c.t <= 70);
+  const pool = small.length >= 2 ? small : unlocked;
+  if (!homes.length || !pool.length) return 0;
+  const h = homes[Math.floor(rnd() * homes.length)], c = pool[Math.floor(rnd() * pool.length)];
+  const tip = [1.25, 1.4, 1.5, 1.6, 1.8][Math.floor(rnd() * 5)];
+  s.townOffers.push({ key: c.key, house: h.id, tip, window: Math.round((c.t * 1.6 + 75) * 1000), until: now + (100 + rnd() * 60) * 1000, why: TOWN_ASKS[Math.floor(rnd() * TOWN_ASKS.length)] });
+  s.townNext = now + (20 + rnd() * 25) * 1000;
+  return 1;
+}
+export function acceptTown(s, i, now = Date.now(), bay = -1) {
+  const t = s.townOffers[i];
+  if (!t || t.until <= now) return null;
+  const o = accept(s, t.key, false, now, bay, t.tip);
+  if (!o) return null;
+  o.town = t.house; o.due = now + t.window;
+  s.townOffers.splice(i, 1);
+  s.townNext = Math.max(s.townNext || 0, now + 15000);
+  return o;
+}
+// Send a finished town box out in a free van. The van pays on arrival and returns to the depot.
+export function dispatch(s, id, now = Date.now()) {
+  const i = s.orders.findIndex(o => o.id === id && o.status === 'Ready' && o.town);
+  if (i < 0 || vansFree(s) <= 0) return null;
+  const o = s.orders[i], h = houseById(o.town);
+  if (s.carrying === id) s.carrying = null;
+  const used = new Set(s.deliveries.map(d => d.van));
+  let van = 0; while (used.has(van)) van++;
+  const trip = Math.round(vanTrip(h) / (1 + 0.15 * perk(s, 'express')));
+  s.orders.splice(i, 1);
+  const d = { ...o, status: 'Out', van, leave: now, arrive: now + trip, back: now + 2 * trip, paid: false };
+  s.deliveries.push(d);
+  log(s, `Van ${van + 1} left for ${h.addr}.`);
+  return d;
+}
+// Hand delivery: walk the box you are carrying to the right front door for +25%.
+export function doorDrop(s, house, now = Date.now()) {
+  const o = s.orders.find(o => o.id === s.carrying && o.town === house);
+  return o ? ship(s, o.id, now, true, true) : null;
 }
 
 export function save(storage, s) {
@@ -403,11 +470,18 @@ export function tick(s, now = Date.now()) {
     if (o) { o.status = 'Ready'; o.readyAt = m.job.endAt; ready.push(o); }
     m.job = null;
   }
-  // Shipping clerk
+  // Delivery vans: pay when the van reaches the door, free the van when it is back at the depot.
+  const delivered = [], dispatched = [];
+  for (const d of (s.deliveries || []).slice()) {
+    if (!d.paid && d.arrive <= now) { const r = settle(s, d, d.arrive, false); d.paid = true; d.pay = r.total; r.van = d.van; delivered.push(r); }
+    if (d.back <= now) s.deliveries.splice(s.deliveries.indexOf(d), 1);
+  }
+  // Shipping clerk: ships ordinary boxes; town boxes go out in the next free van.
   const shipped = [];
   if (s.clerk) {
     for (const o of s.orders.slice()) {
       if (o.status === 'Ready' && s.carrying !== o.id && now - (o.readyAt || now) >= clerkDelay(s)) {
+        if (o.town) { const d = vansFree(s) > 0 && dispatch(s, o.id, now); if (d) dispatched.push(d); continue; }
         const r = ship(s, o.id, now, false);
         if (r) { r.auto = true; shipped.push(r); }
       }
@@ -451,7 +525,7 @@ export function tick(s, now = Date.now()) {
       }
     }
   }
-  return { ready, started, shipped, bought, rescued, expired };
+  return { ready, started, shipped, bought, rescued, expired, delivered, dispatched };
 }
 
 export const progress = (job, now = Date.now()) =>
@@ -502,10 +576,12 @@ export function payout(s, o, now = Date.now(), byHand = false) {
   // Critical jobs pay +60% when tuned and lose 40% when they aren't.
   const critBonus = o.crit ? Math.round(base * (tuned ? 0.6 : -0.4)) : 0;
   const rushBonus = o.rush && o.deadline && now <= o.deadline ? Math.round(base * RUSH_BONUS) : 0;
-  const handBonus = byHand ? Math.round(base * HAND_BONUS) : 0;
-  const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus;
+  const handBonus = byHand ? Math.round(base * (o.town ? DOOR_BONUS : HAND_BONUS)) : 0;
+  const onTime = !!(o.town && o.due && now <= o.due);
+  const townBonus = onTime ? Math.round(base * ON_TIME) : 0;
+  const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus + townBonus;
   const starBonus = Math.round(sub * (payMult(s) - 1));
-  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1, total: sub + starBonus };
+  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, townBonus, onTime, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1 && !o.town, total: sub + starBonus };
 }
 
 export function pickUp(s, id) {
@@ -515,15 +591,24 @@ export function pickUp(s, id) {
   return true;
 }
 
-export function ship(s, id, now = Date.now(), byHand = false) {
+// Town boxes can't go on the belt: they leave in a van (dispatch) or by hand at the front door (door = true).
+export function ship(s, id, now = Date.now(), byHand = false, door = false) {
   const i = s.orders.findIndex(o => o.id === id && o.status === 'Ready');
   if (i < 0) return null;
   const o = s.orders[i];
-  const c = product(o);
   if (o.grp) return shipPart(s, i, now);
-  const pay = payout(s, o, now, byHand && s.carrying === id);
-  if (byHand && s.carrying === id) s.handShips = (s.handShips || 0) + 1;
+  if (!!o.town !== door) return null;
+  const hand = byHand && s.carrying === id;
+  if (hand && !o.town) s.handShips = (s.handShips || 0) + 1;
   if (s.carrying === id) s.carrying = null;
+  s.orders.splice(i, 1);
+  return settle(s, o, now, hand);
+}
+// Pay for a finished box that has left the shop (belt, clerk, van or front door).
+function settle(s, o, now, hand) {
+  const c = product(o);
+  const pay = payout(s, o, now, hand);
+  if (o.town) { s.delivered = (s.delivered || 0) + 1; if (pay.onTime) s.onTime = (s.onTime || 0) + 1; if (hand) s.doorDrops = (s.doorDrops || 0) + 1; }
   const xp = Math.round((xpOf(c) + (pay.rushBonus ? 10 : 0)) * xpMult(s));
   const before = level(s);
   s.cash += pay.total;
@@ -537,8 +622,7 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   if (o.crit && pay.critBonus > 0) s.critShipped = (s.critShipped || 0) + 1;
   if (pay.fest) s.festShipped = (s.festShipped || 0) + 1;
   if (dailyOn(s, now)) s.daily.run.score += pay.total;
-  s.orders.splice(i, 1);
-  log(s, `${c.name} shipped · ${money(pay.total)} · +${xp} XP`);
+  log(s, o.town ? `${c.name} delivered to ${houseById(o.town)?.addr} · ${money(pay.total)}` : `${c.name} shipped · ${money(pay.total)} · +${xp} XP`);
   return { ...pay, xp, order: o, levelUp: level(s) > before ? level(s) : 0 };
 }
 
@@ -547,6 +631,10 @@ export function blocker(s, key) {
   if (!item) return 'Unavailable';
   if (PRINTERS[key] && s.machines.length >= capacity(s)) return s.expanded ? 'All bays full' : 'Need annex';
   if (key === 'staff' && s.staff >= 3) return 'Crew full';
+  if (key === 'delivery' && s.delivery) return 'Installed';
+  if (key === 'delivery' && level(s) < DELIVERY_LEVEL) return 'Level ' + DELIVERY_LEVEL;
+  if (key === 'van' && !s.delivery) return 'Needs the delivery van';
+  if (key === 'van' && s.vans >= MAX_VANS) return 'Fleet full';
   if ((key === 'boost' && s.boost > 1) || (key === 'expand' && s.expanded) || (key === 'clerk' && s.clerk) || (key === 'supply' && s.supply)) return 'Installed';
   const cost = costOf(s, key);
   if (s.cash < cost) return 'Need ' + money(cost - s.cash);
@@ -564,6 +652,8 @@ export function buy(s, key) {
   else if (key === 'expand') s.expanded = 1;
   else if (key === 'clerk') s.clerk = 1;
   else if (key === 'supply') s.supply = 1;
+  else if (key === 'delivery') { s.delivery = 1; s.vans = Math.max(1, s.vans || 0); s.townNext = 0; }
+  else if (key === 'van') s.vans = Math.min(MAX_VANS, (s.vans || 1) + 1);
   log(s, `Purchased ${item.name} · ${money(cost)}`);
   return true;
 }
@@ -605,6 +695,7 @@ export function franchise(s, pick = null) {
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
     seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
+    delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
@@ -845,6 +936,9 @@ export const ACHIEVEMENTS = [
   { id: 'materials', icon: '🧵', name: 'Material scientist', desc: 'Ship products in all four filament types', test: s => FIL_KEYS.every(f => CONTRACTS.some(c => filOf(c) === f && s.collection[c.key] > 0)) },
   { id: 'kraken', icon: '🐙', name: 'Sea legs', desc: 'Defeat the Tidewater Kraken', test: s => s.district.boss3Won },
   { id: 'daily', icon: '📅', name: 'Regular', desc: 'Play the daily rush 5 days in a row', test: s => (s.daily?.streak || 0) >= 5 },
+  { id: 'courier', icon: '🚐', name: 'Neighbourhood courier', desc: 'Deliver 25 orders to Oakwood', test: s => (s.delivered || 0) >= 25 },
+  { id: 'doorstep', icon: '🚪', name: 'Doorstep service', desc: 'Hand-deliver 5 boxes to Oakwood front doors', test: s => (s.doorDrops || 0) >= 5 },
+  { id: 'fleet', icon: '🚚', name: 'Fleet manager', desc: 'Run three delivery vans', test: s => (s.vans || 0) >= 3 },
   { id: 'twist', icon: '🎲', name: 'Twist of fate', desc: 'Open a franchise with a shop twist', test: s => !!s.twist },
 ];
 export function checkAchievements(s, now = Date.now()) {

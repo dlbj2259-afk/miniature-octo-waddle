@@ -7,9 +7,44 @@ export const DISTRICTS = [
   { id: 'garage', name: 'Motor Works', short: 'Motor Works', color: '#79bdff', x: 8, z: 3, w: 18, d: 19, spawn: { x: 17, z: 5.2, yaw: 0 }, detail: 'Pit passes and scale model kits' },
   { id: 'vault', name: 'Signal Vault', short: 'Signal Vault', color: '#e197f5', x: -10, z: 22, w: 20, d: 18, spawn: { x: 0, z: 23.0, yaw: 0 }, detail: 'Chief Pontiac.EXE and the core blueprint' },
   { id: 'harbor', name: 'Harbour Row', short: 'Harbour', color: '#5fc8e8', x: 29, z: 4, w: 16, d: 18, spawn: { x: 37, z: 5.4, yaw: 0 }, detail: 'Buoy lights, ship kits and the Tidewater Kraken' },
+  { id: 'town', name: 'Oakwood', short: 'Oakwood', color: '#9fdc7c', x: 12, z: 24, w: 34.5, d: 34.5, spawn: { x: 27.5, z: 25.2, yaw: 0 }, detail: 'Homes, shops and your delivery route' },
 ];
 // The world runs from x = WORLD.x0 to WORLD.x1 (Pike Street continues east to Harbour Row).
-export const WORLD = { x0: -27.5, x1: 46.5, z0: -20.5, z1: 40.5 };
+// Oakwood (north-east) pushes the north edge out to z = 58.5 for x >= 12; west of that it stays at 40.5.
+export const WORLD = { x0: -27.5, x1: 46.5, z0: -20.5, z1: 58.5, zWest: 40.5, xTown: 12 };
+// Oakwood streets: Elm Street runs north from Pike Street (x 26..29), Maple Avenue crosses it (z 40..43).
+export const ELM = { x0: 26, x1: 29, z0: 3, z1: 58.5, cx: 27.5 };
+export const MAPLE = { x0: 12, x1: 46.5, z0: 40, z1: 43, cz: 41.5 };
+// Houses: footprint (x, z, w, d), the side the front door faces, wall and roof colours.
+// door/ax/az are filled in below (door centre and the spot on the path in front of it).
+export const HOUSES = [
+  { id: 'h1', addr: '3 Elm St', who: 'the Nguyens', x: 19.5, z: 44.5, w: 4.5, d: 4.6, face: 'east', wall: '#f3e3c3', roof: '#b5543c' },
+  { id: 'h2', addr: '7 Elm St', who: 'Mr. Okafor', x: 19.5, z: 51, w: 4.5, d: 4.6, face: 'east', wall: '#cfe3ef', roof: '#3f5f86' },
+  { id: 'h3', addr: '4 Elm St', who: 'the Brennans', x: 31, z: 44.5, w: 4.5, d: 4.6, face: 'west', wall: '#f6d6d0', roof: '#7a3e4a' },
+  { id: 'h4', addr: '8 Elm St', who: 'Grandma Ines', x: 31, z: 51, w: 4.5, d: 4.6, face: 'west', wall: '#e2edd2', roof: '#4f7044' },
+  { id: 'h5', addr: '21 Maple Ave', who: 'the Parks', x: 36.8, z: 45, w: 4.4, d: 4.5, face: 'south', wall: '#fbeab0', roof: '#8a5a2e' },
+  { id: 'h6', addr: '25 Maple Ave', who: 'Dr. Haddad', x: 41.6, z: 45, w: 4.4, d: 4.5, face: 'south', wall: '#d9d3f0', roof: '#4b4470' },
+  { id: 'h7', addr: '11 Maple Ave', who: 'the Kowalskis', x: 13.2, z: 45, w: 4.6, d: 4.5, face: 'south', wall: '#f0d9b5', roof: '#5a4a3a' },
+  { id: 'h8', addr: '22 Maple Ave', who: 'Sam & Alex', x: 37, z: 34, w: 4.4, d: 4.5, face: 'north', wall: '#c9ecdf', roof: '#2f6b5a' },
+  { id: 'h9', addr: '26 Maple Ave', who: 'Coach Lee’s mum', x: 41.6, z: 34, w: 4.4, d: 4.5, face: 'north', wall: '#f5c9a8', roof: '#9a3f2c' },
+  { id: 'h10', addr: '12 Maple Ave', who: 'the Moreaus', x: 13.2, z: 34, w: 4.6, d: 4.5, face: 'north', wall: '#e8e1d4', roof: '#38414e' },
+  { id: 'h11', addr: '1 Elm St', who: 'Pastor Dee', x: 19.5, z: 34, w: 4.5, d: 4.5, face: 'east', wall: '#ffe6c9', roof: '#a5673a' },
+];
+for (const h of HOUSES) {
+  const cx = h.x + h.w / 2, cz = h.z + h.d / 2;
+  h.door = h.face === 'east' ? [h.x + h.w, cz] : h.face === 'west' ? [h.x, cz] : h.face === 'south' ? [cx, h.z] : [cx, h.z + h.d];
+  const o = { east: [1, 0], west: [-1, 0], south: [0, -1], north: [0, 1] }[h.face];
+  h.ax = h.door[0] + o[0] * 1.05; h.az = h.door[1] + o[1] * 1.05;
+}
+export const houseById = id => HOUSES.find(h => h.id === id);
+// Oakwood shops on the east side of Elm Street (doors face west onto the street).
+export const SHOPS = [
+  { id: 'cafe', name: 'Maple Leaf Café', x: 30.6, z: 24.6, w: 5, d: 4.4, wall: '#f4e2c8', trim: '#6b3f2a', awn: ['#e04f5f', '#fff4e4'] },
+  { id: 'bakery', name: 'Rise & Shine Bakery', x: 30.6, z: 29.4, w: 5, d: 4.2, wall: '#fde3ea', trim: '#8a4a5e', awn: ['#ff9fb8', '#fff4e4'] },
+  { id: 'post', name: 'Oakwood Post Office', x: 30.6, z: 34, w: 5, d: 4.6, wall: '#d8e6f4', trim: '#24456e', awn: ['#2f6fd6', '#f4f0e4'] },
+];
+// Drive time from the Foundry dock to a house (real ms): roughly the road length at van speed.
+export const vanTrip = h => Math.round(9000 + (Math.abs(h.ax - 27.5) + Math.abs(h.az - 1.5) + 33) * 260);
 // Harbour Row only opens its blueprints and its boss to shops that have franchised at least once.
 export const harborOpen = s => (s.franchises || 0) >= 1;
 export const STREET = { id: 'street', name: 'Pike Street', short: 'Pike St.', color: '#ffdb91' };

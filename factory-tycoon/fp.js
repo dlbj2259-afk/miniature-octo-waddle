@@ -5,7 +5,8 @@ import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
-import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD } from './district.js';
+import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
+import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown } from './town.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
@@ -18,7 +19,19 @@ const GATES = {
   garage: { in: [17, 4.6], out: [17, 1.5] },
   vault: { in: [0, 23.6], out: [0, 20.5] },
   harbor: { in: [37, 4.8], out: [37, 1.5] },
+  town: { in: [27.5, 25.2], out: [27.5, 1.5] },
 };
+// Inside Oakwood, walk along Elm Street (x 27.5) and Maple Avenue (z 41.5) so paths never cut through houses.
+function townLeg(a, b) {
+  const anchor = ([x, z]) => (Math.abs(x - 27.5) <= Math.abs(z - 41.5) ? ['e', [27.5, z]] : ['m', [x, 41.5]]);
+  const [ka, pa] = anchor(a), [kb, pb] = anchor(b);
+  const pts = [pa];
+  if (ka !== kb) pts.push([27.5, 41.5]);
+  pts.push(pb, b);
+  return pts;
+}
+const inLot = (x, z) => x > 12.4 && z < -0.6;              // east parking lot / depot
+const onElm = (x, z) => z > 3.2 && z < 24 && x > 24 && x < 31;
 const EYE = 1.62, R = 0.3, TAU = Math.PI * 2;
 const DAY_LEN = 480;                               // real seconds per in-game day
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -165,6 +178,10 @@ export const NPCS = [
   { name: 'Vic', role: 'guard', lane: [[-6, 24.6], [6, 24.6]] },
   { name: 'Nell', role: 'fisher', lane: [[33.5, 6.2], [39.5, 6.2]], hat: '#f2c94c' },
   { name: 'Ollie', role: 'kid', lane: [[28, 1.2], [44, 1.2]], kid: true },
+  { name: 'Mayor June', role: 'mayor', lane: [[14.8, 25.9], [20.2, 25.9], [20.2, 31.4], [14.8, 31.4]], loop: true, hat: '#2b333a', speed: 0.9 },
+  { name: 'Postie Ray', role: 'postie', lane: [[25.25, 24.6], [25.25, 39.3], [25.25, 44.0], [25.25, 57.0]], hat: '#24456e' },
+  { name: 'Mrs. Kowalski', role: 'gardener', lane: [[12.9, 43.75], [24.2, 43.75]], hat: '#e8d9a8', speed: 0.8 },
+  { name: 'Benny', role: 'kid', lane: [[30.6, 43.75], [45.6, 43.75]], kid: true },
 ];
 const GREETS = { day: ['Hey there!', 'Morning, boss!', 'Oh hi!', '👋 Hiya!', 'Busy day?'], night: ['Evening!', 'Working late?', '👋 Night, boss!', 'Still printing?'] };
 const SMALLTALK = [['Did you see the Foundry sign?', 'Hard to miss!'], ['Coffee later?', 'Always.'], ['Big game this weekend!', 'Go Pontiac! 🏈'], ['My printer jammed again.', 'Wiggle the nozzle!'],
@@ -202,6 +219,7 @@ export class FirstPerson {
     this.buildHand();
     this.buildBeacon();
     this.buildPeople();
+    buildTraffic(this);
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
     this.autoTier = TIERS[game.state.autoTier] ? game.state.autoTier : null;
@@ -515,11 +533,14 @@ export class FirstPerson {
     for (let i = 0; i < 6; i++) this.box(-2.3 + i * 0.8, 3.2, 0.45, 1.6, 0.02, 0.02, '#f4f0e4', { shadow: false });   // crosswalk
     const curb = '#b8bcc2';
     this.box(-27, -0.16, 15, 0.16, 0, 0.12, curb); this.box(12, -0.16, 34.5, 0.16, 0, 0.12, curb);
-    this.box(-27, 3, 24.5, 0.16, 0, 0.12, curb); this.box(2.5, 3, 44, 0.16, 0, 0.12, curb);
+    this.box(-27, 3, 24.5, 0.16, 0, 0.12, curb); this.box(2.5, 3, 23.5, 0.16, 0, 0.12, curb); this.box(29, 3, 17.5, 0.16, 0, 0.12, curb);
     this.box(-2.66, 3.16, 0.16, 18.8, 0, 0.12, curb); this.box(2.5, 3.16, 0.16, 18.8, 0, 0.12, curb);
     // Bounds walls + skyline
     const E = WORLD.x1;
-    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, 40.2, E, 40.5], [-27.8, -20.5, -27.5, 40.5], [E, -20.5, E + 0.3, 40.5]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    const N = WORLD.z1, W = WORLD.zWest, X = WORLD.xTown;
+    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, W - 0.3, X, W], [X - 0.3, W, X, N], [X, N - 0.3, E, N], [-27.8, -20.5, -27.5, W], [E, -20.5, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    // Oakwood's edges get a hedge on top of the wall.
+    for (const [x0, z0, w, d] of [[X - 0.45, W, 0.6, N - W], [X, N - 0.45, E - X, 0.6], [E - 0.15, 22, 0.6, N - 22]]) this.box(x0, z0, w, d, 1.2, 0.7, '#3f7a3e', { mat: this.mat('#3f7a3e', null, { rough: 0.95 }) });
     this.buildSkyline();
     this.buildStreetFurniture();
     this.buildFoundry();
@@ -528,6 +549,9 @@ export class FirstPerson {
     this.buildVault();
     this.buildHarbor();
     this.buildOutskirts();
+    buildTown(this);
+    buildDepot(this);
+    buildDetails(this);
   }
   buildSkyline() {
     const r = rng(11), T = this.tex;
@@ -535,12 +559,24 @@ export class FirstPerson {
     const roof = this.mat('#4a5262');
     this.blink = this.mat('#ff3b3b', '#ff2020', { glow: 3 });
     for (let i = 0; i < 46; i++) {
-      const ang = (i / 46) * TAU, rad = 58 + r() * 20, w = 6 + r() * 10, h = 8 + r() * 26;
-      const bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
+      const ang = (i / 46) * TAU, w = 6 + r() * 10, h = 8 + r() * 26;
+      let rad = 58 + r() * 20, bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
+      // Push buildings out until they clear Oakwood and its tree line (x 4..62, z 14..78).
+      while (bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
       this.box(bx - w / 2, bz - w / 2, w, w, 0, h, '#fff', { mat: tints[i % 4], tex: T.facade, tile: 12.8 });
       this.box(bx - w / 2 - 0.2, bz - w / 2 - 0.2, w + 0.4, w + 0.4, h, 0.5, '#fff', { mat: roof });
       if (i % 3 === 0) { this.box(bx - 0.1, bz - 0.1, 0.2, 0.2, h + 0.5, 4, '#555c68'); this.box(bx - 0.2, bz - 0.2, 0.4, 0.4, h + 4.5, 0.4, '#fff', { mat: this.blink }); }
       if (i % 5 === 2) { this.cylinder(bx + w / 4, bz, 1.2, h + 0.5, 2.2, this.mat('#7a5a44')); this.box(bx + w / 4 - 1.3, bz - 1.3, 2.6, 0.2, h + 2.7, 0.6, '#5a4a3a'); }
+      // Rooftop clutter: AC units, a stair house, and the odd lit billboard.
+      if (i % 4 === 1) for (let k = 0; k < 3; k++) this.box(bx - w / 3 + k * w / 4, bz + w / 5, w / 6, w / 7, h + 0.5, 0.9, '#9aa1a8', { tex: T.panel, tile: 1 });
+      if (i % 3 === 2) this.box(bx - w / 2 + 0.6, bz - w / 2 + 0.6, 2.2, 2.2, h + 0.5, 2.2, '#6b7480', { tex: T.concrete, tile: 1.5 });
+      if (i % 7 === 3) {
+        const ad = ['FILAMENT FRIDAYS', 'PONTIAC PRINTS', 'OAKWOOD DELIVERS', 'GO PANTHERS!', 'HARBOUR FISH FRY'][i % 5];
+        for (const dx of [-w / 4, w / 4]) this.box(bx + dx - 0.12, bz - 0.12, 0.24, 0.24, h + 0.5, 3.0, '#3a3f4a');
+        this.box(bx - w / 2.4, bz - 0.2, w / 1.2, 0.3, h + 3.2, w / 4.5, '#2a333d');
+        const t = signTexture(ad, { bg: ['#ff9b54', '#5fc8e8', '#9fdc7c', '#e04f5f', '#ffd166'][i % 5], fg: '#1d2a36', h: 240, w: 1024 });
+        this.sign(bx, bz - 0.36, w / 1.25, w / 4.8, h + 3.2 + w / 9, t, 'south'); this.sign(bx, bz + 0.12, w / 1.25, w / 4.8, h + 3.2 + w / 9, t, 'north');
+      }
     }
   }
   buildStreetFurniture() {
@@ -621,8 +657,7 @@ export class FirstPerson {
     // East: parking lot + delivery truck at the shipping dock.
     this.box(13, -19.6, 13.6, 18.6, -0.04, 0.06, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
     for (let x = 14; x < 26; x += 2.6) this.box(x, -12.8, 0.1, 5, 0.02, 0.03, '#f4f0e4', { shadow: false });
-    this.car(15.3, -10.2, '#e04f5f'); this.car(20.5, -10.2, '#3f7fd6'); this.car(23.1, -10.2, '#e8e4dc');
-    this.car(18.6, -4.6, '#f0a830', 'x');
+    this.car(15.3, -10.2, '#e04f5f'); this.car(16.4, -4.6, '#f0a830', 'x');
     // Truck
     const cargo = this.mat('#eef0f2', null, { rough: 0.5 });
     this.box(12.4, -19.5, 4, 2.2, 0.55, 2.5, '#fff', { mat: cargo, solid: true });
@@ -635,7 +670,7 @@ export class FirstPerson {
     for (const x of [-21, -14]) this.box(x - 0.15, 29.85, 0.3, 0.3, 0, 7.5, '#3a3f4a');
     this.box(-22.2, 29.7, 9.4, 0.3, 7, 4, '#2a333d');
     this.sign(-17.5, 29.68, 9, 3.6, 9, signTexture('PRINTED IN PONTIAC', { sub: 'WOOGZMADEIT  ·  CUSTOM 3D PRINTS', bg: '#ff9b54', fg: '#1d2a36', h: 400, w: 1000 }), 'south');
-    for (const [x, z, s] of [[-24, 26, 1.1], [-13, 25, 0.95], [-24, 36, 1], [14, 26, 1.05], [24, 30, 1.2], [14, 36, 0.9], [24, 37, 1]]) this.tree(x, z, s);
+    for (const [x, z, s] of [[-24, 26, 1.1], [-13, 25, 0.95], [-24, 36, 1]]) this.tree(x, z, s);
   }
 
   buildFoundry() {
@@ -1388,6 +1423,9 @@ export class FirstPerson {
     add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
+    for (const h of HOUSES) add({ kind: 'house', id: h.id }, h.door[0], h.door[1], h.ax, h.az, h.addr, 2.0);
+    for (const sh of SHOPS) add({ kind: 'shop', id: sh.id }, sh.x, sh.z + sh.d / 2, sh.x - 0.95, sh.z + sh.d / 2, sh.name, 2.0);
+    add({ kind: 'depot' }, 18.75, -14.0, 18.75, -12.9, 'Delivery depot', 2.0);
     if (this.dog) add({ kind: 'dog' }, this.dog.x, this.dog.z, this.dog.x, this.dog.z, 'Biscuit the dog', 1.7);
     return out;
   }
@@ -1397,14 +1435,24 @@ export class FirstPerson {
   // Waypoints from the player to a point, routed through district gates.
   route(tx, tz) {
     const p = this.pose, from = districtAt(p.x, p.z).id, to = districtAt(tx, tz).id;
+    if (from === 'town' && to === 'town') return townLeg([p.x, p.z], [tx, tz]);
     if (from === to && from !== 'street') return [[tx, tz]];
     const pts = [];
     let cx = p.x, cz = p.z;
+    if (from === 'town') { pts.push(...townLeg([p.x, p.z], GATES.town.in).slice(0, -1)); }
     if (GATES[from]) { pts.push(GATES[from].in, GATES[from].out); [cx, cz] = GATES[from].out; }
+    // Out of the parking lot or off Elm Street: step onto Pike Street first.
+    if (from === 'street' && (inLot(cx, cz) || onElm(cx, cz))) { pts.push([clamp(cx, 13.5, 27.5), 1.5]); [cx, cz] = [clamp(cx, 13.5, 27.5), 1.5]; }
     const entry = GATES[to] ? GATES[to].out : [tx, tz];
+    if (to === 'street' && (inLot(tx, tz) || onElm(tx, tz))) {
+      const st = [clamp(tx, 13.5, 27.5), 1.5];
+      if ((cz > 3.2) && !onElm(cx, cz)) pts.push([clamp(cx, -7.5, 7.5), 1.5]);
+      pts.push(st, [tx, tz]); return pts;
+    }
     // Between the avenue side (z > 3.2) and Pike Street, go straight along the open sidewalk first.
     if ((cz > 3.2) !== (entry[1] > 3.2)) pts.push([clamp(cz > 3.2 ? cx : entry[0], -7.5, 7.5), 1.5]);
     if (GATES[to]) pts.push(GATES[to].out, GATES[to].in);
+    if (to === 'town') { pts.push(...townLeg(GATES.town.in, [tx, tz])); return pts; }
     pts.push([tx, tz]);
     return pts;
   }
@@ -1519,7 +1567,7 @@ export class FirstPerson {
 
   // ---------- update ----------
   collide(x, z) {
-    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > 39.9) return true;
+    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > WORLD.z1 - 0.6 || (z > WORLD.zWest - 0.6 && x < WORLD.xTown + 0.3)) return true;
     for (const b of this.solids) if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
     return false;
   }
@@ -1551,7 +1599,7 @@ export class FirstPerson {
       const len = Math.hypot(mx, mz);
       this.moving = len > 0.01;
       if (this.moving) {
-        const sp = (k.has('shift') ? 6.4 : 4.2) * dt / Math.max(1, len);
+        const sp = (k.has('shift') ? 6.4 : 4.2) * (this.coffeeUntil > Date.now() ? 1.3 : 1) * dt / Math.max(1, len);
         const ox = p.x, oz = p.z;
         if (!this.collide(p.x + mx * sp, p.z)) p.x += mx * sp;
         if (!this.collide(p.x, p.z + mz * sp)) p.z += mz * sp;
@@ -1567,6 +1615,7 @@ export class FirstPerson {
     this.updatePeople(dt);
     this.updateFx(dt);
     this.updateAutomation(dt);
+    updateTown(this, this.s, Date.now(), dt);
     // Focus: what the crosshair points at, else the nearest station in reach.
     let focus = null;
     const aim = this.pick(0, 0);
@@ -1817,7 +1866,21 @@ export class FirstPerson {
     push(-22.9, 3.4, 11.2, this.game.activityTag?.('stall') || 'Pop-up stall', 'scan');
     if (!s.district.patterns.includes('market')) push(-17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (!s.district.patterns.includes('garage')) push(17, 2.4, 14.1, 'Scan blueprints', 'scan');
-    if (s.carrying !== null) push(8.9, 2.2, -18.4, 'Drop box here · +10%', 'ready');
+    const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);
+    if (carried && !carried.town) push(8.9, 2.2, -18.4, 'Drop box here · +10%', 'ready');
+    // Oakwood: who is waiting for what, vans on the road, and the door to drop a carried box at.
+    for (const o of s.orders) {
+      if (!o.town) continue;
+      const h = houseById(o.town); if (!h) continue;
+      const late = o.due && now > o.due;
+      if (carried && carried.id === o.id) push(h.door[0], 2.9, h.door[1], `🚪 Deliver here · +25%`, 'ready');
+      else push(h.door[0], 3.6, h.door[1], `📦 ${escH(h.addr)} · ${o.status === 'Ready' ? 'ready to send' : o.status === 'Printing' ? 'printing' : 'queued'}${late ? ' · late' : ` · ${Math.max(0, Math.ceil((o.due - now) / 1000))}s`}`, late ? 'alert' : 'scan');
+    }
+    for (const v of this.vans || []) if (v.where) {
+      const d = v.where.d, t = Math.max(0, Math.ceil(((v.where.going ? d.arrive : d.back) - now) / 1000));
+      push(v.where.x, 3.0, v.where.z, `🚐 Van ${v.i + 1} · ${v.where.going ? escH(v.where.h.addr) + ' · ' + t + 's' : 'heading back'}`, 'busy');
+    }
+    if (s.delivery && s.townOffers?.length) push(30.4, 4.0, 36.3, `📮 ${s.townOffers.length} town order${s.townOffers.length > 1 ? 's' : ''} waiting`, 'scan');
     for (const n of this.npcs) {
       if (n.sayT > 0 && n.say) push(n.x, n.kid ? 1.75 : 2.3, n.z, `<b>${escH(n.name)}</b>${escH(n.say)}`, 'say' + (n.talk > 0 ? ' talk' : ''));
       else if (n.talk > 0) push(n.x, 2.25, n.z, '💬 ' + n.name, 'npc');
