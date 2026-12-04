@@ -731,3 +731,9 @@ a.cta { display: flex; justify-content: center; text-decoration: none; }
   .guide b, .guide strong { font-size: 12px; }
 }
 @media (max-width: 760px) { .news { gap: 6px; } .news > div { padding: 8px 10px; grid-template-columns: 30px 1fr; } .news span { font-size: 21px; } .news p { font-size: 12px; line-height: 1.38; } }
+@media (max-width: 760px) {
+  .guide { width: max-content; max-width: calc(100vw - 20px); padding: 2px 10px 2px 3px; gap: 7px; }
+  .guide .arr, .guide .gi { width: 21px; height: 21px; font-size: 11px; }
+  .guide .gd { font-size: 11px; }
+  .missionbar { align-self: flex-start; width: auto; max-width: calc(100vw - 20px); }
+}
