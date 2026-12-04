@@ -269,7 +269,9 @@ function syncPhoto() {
   $('photoTime').textContent = `${((hh + 11) % 12) + 1}:${pad2(Math.floor((h - hh) * 6) * 10)} ${hh < 12 ? 'AM' : 'PM'}`;
   $('photoWx').textContent = weatherName(fp.wx?.kind || 'clear');
 }
+const bumpFun = k => { state.eggData = state.eggData || {}; state.eggData[k] = (state.eggData[k] || 0) + 1; commit(); };
 function snapPhoto() {
+  bumpFun('photos');
   if (!ui.photo || !fp) return;
   sfx.tone(1800, 0.05, 'square', 0, 0.2); sfx.tone(900, 0.08, 'square', 0.05, 0.15);
   const flash = document.createElement('i'); flash.className = 'photoflash'; $('fp').append(flash); setTimeout(() => flash.remove(), 500);
@@ -2304,8 +2306,8 @@ try {
         sfx.burst?.(0.5, 60, 420, vol); if (crackle) sfx.burst?.(0.3, 1800, 6000, vol * 0.3, 0.05);
       }, delay);
     },
-    onFetch: n => { sfx.chat?.(); eggs?.fetch(n); },
-    onSnowman: () => { sfx.burst?.(0.35, 200, 1400, 0.25); eggs?.snowman(); },
+    onFetch: n => { sfx.chat?.(); eggs?.fetch(n); bumpFun('fetches'); },
+    onSnowman: () => { sfx.burst?.(0.35, 200, 1400, 0.25); eggs?.snowman(); bumpFun('snowmen'); },
     onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
     onSplat: () => { const s = $('splat'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); sfx.burst?.(0.2, 300, 2200, 0.35); toast('❄️ Splat! Got you back.', '', 1800); },
     onSnowPoof: d => { if (d < 14) sfx.burst?.(0.09, 500, 3000, 0.12 * (1 - d / 14)); },
