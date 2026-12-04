@@ -1474,6 +1474,7 @@ function openSettings() {
     <label class="toggle">Reduce motion (no shake, confetti or flying coins) <input type="checkbox" id="calmToggle" ${state.reduceMotion ? 'checked' : ''}></label>
     <label class="toggle">Colour-blind friendly colours <input type="checkbox" id="cbToggle" ${state.cbMode ? 'checked' : ''}></label>
     <label class="toggle">Cutscenes (first visits, boss intros and victories) <input type="checkbox" id="cineToggle" ${state.cutscenes !== false ? 'checked' : ''}></label>
+    <label class="toggle">Footsteps <input type="checkbox" id="stepToggle" ${state.footsteps !== false ? 'checked' : ''}></label>
     <button class="cta alt" data-act="replayintro">🎬 Replay the intro</button>
     <div class="sec">Save code</div>
     <p class="note">Progress saves automatically in this browser only. Copy a save code to keep a backup or move your shop to another device, then paste it there.</p>
@@ -1487,6 +1488,7 @@ function openSettings() {
   $('calmToggle').onchange = e => { state.reduceMotion = e.target.checked; applyStyle(); commit(); };
   $('cbToggle').onchange = e => { state.cbMode = e.target.checked; applyStyle(); commit(); };
   $('cineToggle').onchange = e => { state.cutscenes = e.target.checked; commit(); };
+  $('stepToggle').onchange = e => { state.footsteps = e.target.checked; commit(); };
   $('sndToggle').onchange = e => { sfx.enabled = e.target.checked; syncSound(); commit(); };
   $('musToggle').onchange = e => { state.music = e.target.checked; syncSound(); commit(); };
   $('vol').oninput = e => { sfx.volume = +e.target.value; sfx.ensure(); sfx.click(); commit(); };
@@ -2221,6 +2223,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onStep: kind => { if (state.footsteps !== false) sfx.footstep(kind); },
     onWeather: k => { if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] || weatherName(k), '', 3200); },
     stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
     onHint: (st, near) => {

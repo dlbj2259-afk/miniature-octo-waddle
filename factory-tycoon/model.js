@@ -209,7 +209,7 @@ export function fresh() {
     fil: { petg: 0, tpu: 0, silk: 0 }, supplyOff: {},
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
-    seen: [], cutscenes: true, friends: {}, gifts: [], handShips: 0,
+    seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0,
     delivery: 0, vans: 0, townOffers: [], townNext: 0, deliveries: [], delivered: 0, doorDrops: 0, onTime: 0,
     eggs: [], eggData: {},
   };
@@ -248,6 +248,7 @@ export function load(storage, now = Date.now()) {
   s.twist = TWISTS[raw.twist] ? raw.twist : null;
   s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
   s.cutscenes = raw.cutscenes !== false;
+  s.footsteps = raw.footsteps !== false;
   s.handShips = Math.max(0, raw.handShips | 0);
   s.delivery = raw.delivery ? 1 : 0;
   s.vans = s.delivery ? Math.min(MAX_VANS, Math.max(1, raw.vans | 0)) : 0;
@@ -697,7 +698,7 @@ export function franchise(s, pick = null) {
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
-    seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
+    seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
     delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,

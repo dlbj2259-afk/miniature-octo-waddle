@@ -29,6 +29,23 @@ export class Sfx {
     if (this.musicWanted && !this.timer) this.startMusic();
     return this.ctx;
   }
+  // A short burst of filtered noise: the basis of footsteps.
+  burst(dur, lo, hi, gain, when = 0) {
+    if (!this.enabled) return;
+    const ac = this.ensure(); if (!ac) return;
+    if (!this.nbuf) { const n = ac.sampleRate, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.nbuf = b; }
+    const t = ac.currentTime + when, src = ac.createBufferSource(); src.buffer = this.nbuf;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = (lo + hi) / 2; bp.Q.value = (lo + hi) / 2 / Math.max(50, hi - lo);
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp).connect(g).connect(this.master); src.start(t, Math.random() * 0.8); src.stop(t + dur + 0.02);
+  }
+  footstep(kind) {
+    const v = 0.85 + Math.random() * 0.3;
+    if (kind === 'snow') { this.burst(0.14, 300, 2400, 0.16 * v); this.burst(0.08, 1800, 5000, 0.06 * v, 0.03); }
+    else if (kind === 'wet') { this.burst(0.1, 900, 4200, 0.12 * v); this.burst(0.06, 2500, 7000, 0.05 * v, 0.02); }
+    else if (kind === 'floor') { this.burst(0.05, 500, 2600, 0.1 * v); this.tone(110 * v, 0.05, 'sine', 0, 0.06); }
+    else { this.burst(0.05, 700, 3000, 0.09 * v); this.tone(95 * v, 0.04, 'sine', 0, 0.05); }
+  }
   // Weather ambience: looping filtered noise for rain (hiss) and wind (low rumble). Levels are 0..1.
   ambience(rain, wind) {
     const want = this.enabled && (rain > 0.02 || wind > 0.02);

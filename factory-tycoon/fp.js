@@ -1935,6 +1935,13 @@ export class FirstPerson {
         const ox = p.x, oz = p.z;
         if (!this.collide(p.x + mx * sp, p.z)) p.x += mx * sp;
         if (!this.collide(p.x, p.z + mz * sp)) p.z += mz * sp;
+        // Footsteps: one every ~0.8 m, sounding like whatever is underfoot.
+        this.stepAcc = (this.stepAcc || 0) + Math.hypot(p.x - ox, p.z - oz);
+        if (this.stepAcc > 0.8) {
+          this.stepAcc = 0;
+          const inside = p.x > -12 && p.x < 12 && p.z > -20 && p.z < 0;
+          this.game.onStep?.(inside ? 'floor' : WX.snow.value > 0.3 ? 'snow' : WX.wet.value > 0.3 ? 'wet' : 'street');
+        }
         if (this.path.length && Math.hypot(p.x - ox, p.z - oz) < sp * 0.15) {
           this.stuck += dt;
           if (this.stuck > 0.6) { this.path = []; const st = this.pathStation; this.pathStation = null; if (st && Math.hypot(st.x - p.x, st.z - p.z) < st.reach + 1) this.game.onUse(st); }
