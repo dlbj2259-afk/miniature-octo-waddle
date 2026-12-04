@@ -343,7 +343,7 @@ export function createEggs(ctx) {
 
   // Typed codes (anywhere outside text inputs). Returns true while a code is being typed, so the
   // game can skip its one-letter shortcuts (otherwise "brrr" would restock three times).
-  const WORDS = ['snow', 'rain', 'sunny', 'fog', 'woogz', 'brrr', 'spaghetti', 'pasta', '248', 'benchy', 'barrelroll', 'night', 'noon', 'daytime', 'sunrise'];
+  const WORDS = ['snow', 'rain', 'sunny', 'fog', 'woogz', 'brrr', 'spaghetti', '248', 'benchy', 'barrelroll', 'night', 'noon', 'daytime', 'sunrise'];
   function key(e) {
     if (e.target?.closest?.('input, textarea') || e.repeat) return false;
     const k = e.key.toLowerCase();
@@ -354,7 +354,7 @@ export function createEggs(ctx) {
     const hit = w => buf.endsWith(w);
     if (hit('woogz')) { buf = ''; rain(['#ffd166', '#ffad5a', '#fff3c4'], 200); sfx.fanfare(); say('👑 Hi, Woogz! The whole shop salutes you.', 'gold'); found('woogz'); }
     else if (hit('brrr')) { buf = ''; coins(24); sfx.cash(); say('💸 Money printer go brrrrr.', 'gold'); found('brrr'); }
-    else if (hit('spaghetti') || hit('pasta')) { buf = ''; rain(['#ffd166', '#ffe08a', '#f2c94c', '#ff7a59'], 260); say('🍝 It’s raining spaghetti!'); found('pasta'); }
+    else if (hit('spaghetti')) { buf = ''; rain(['#ffd166', '#ffe08a', '#f2c94c', '#ff7a59'], 260); say('🍝 It’s raining spaghetti!'); found('pasta'); }
     else if (hit('248')) { buf = ''; fp()?.celebrate('level'); celebrate(2); sfx.level(); say('🎆 248! Pontiac pride!', 'gold'); found('area'); }
     else if (hit('benchy')) { buf = ''; const bb = fp()?.eggFx?.bigBenchy; if (bb) bb.until = Date.now() + 90000; sfx.sting(); say('🛳️ A Benchy the size of a house just sailed onto the waterfront!', 'gold'); found('bigboat'); }
     else if (hit('barrelroll')) { buf = ''; const f = fp(); if (f) f.rollT = 1.2; sfx.whoosh(); say('🌀 Do a barrel roll!'); found('roll'); }

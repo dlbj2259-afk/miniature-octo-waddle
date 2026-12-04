@@ -55,6 +55,7 @@
         <button class="pillbtn" data-act="map" title="District map (M)">🗺️ Map <kbd>M</kbd></button>
         <button class="pillbtn" data-act="scan" id="scanBtn" title="Field scanner (Q)">📡 Scan <kbd>Q</kbd></button>
         <button class="pillbtn" data-act="view" id="viewBtn" title="Switch view (V)">🏭 Overview</button>
+        <button class="pillbtn" data-act="photo" id="photoBtn" title="Photo mode (P)" aria-label="Photo mode">📷</button>
         <button class="viewbtn" data-act="zoom" id="zoomBtn" title="Zoom (Z)">🔍</button>
       </div>
       <button id="missionBar" class="missionbar" data-act="mission"></button>
@@ -62,6 +63,13 @@
     <div class="ticket" id="ticket"></div>
     <div class="hint" id="hint"></div>
     <div class="stick" id="stick"><i></i></div>
+    <div class="photobar" id="photobar" hidden>
+      <button data-act="photofilter" title="Filter"><small>Filter</small><b id="photoFilter">Natural</b></button>
+      <button data-act="phototime" data-dir="-1" title="Earlier">◀</button><span class="ptime"><small>Time</small><b id="photoTime">12:00</b></span><button data-act="phototime" data-dir="1" title="Later">▶</button>
+      <button data-act="photowx" title="Weather"><small>Weather</small><b id="photoWx">Clear</b></button>
+      <button class="snap" data-act="photosnap" title="Take photo (Space)">📸</button>
+      <button data-act="photo" title="Leave photo mode (Esc)">✕</button>
+    </div>
     <div class="toasts" id="toasts"></div>
     <div class="banner" id="banner"></div>
   </section>

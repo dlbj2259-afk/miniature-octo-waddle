@@ -2103,8 +2103,8 @@ export class FirstPerson {
     const inScene = this.sceneCamera(cam, calm);
     this.sky.position.copy(cam.position);
     this.hand.position.y = -0.27 + bob * 0.4;
-    this.carryBox.visible = s.carrying !== null && !inScene;
-    this.hand.visible = s.carrying === null && !inScene;
+    this.carryBox.visible = s.carrying !== null && !inScene && !this.photo;
+    this.hand.visible = s.carrying === null && !inScene && !this.photo;
     (this.bays || []).forEach((b, i) => {
       const m = s.machines[i]; if (!m || !b.root) return;
       const o = m.job ? s.orders.find(o => o.id === m.job.id) : null;
@@ -2180,13 +2180,15 @@ export class FirstPerson {
     this.cullFar(cam);
     if (this.useBloom && this.composer) this.composer.render();
     else this.renderer.render(this.scene, cam);
+    // Photo mode: read the frame straight after drawing it, while the drawing buffer still holds it.
+    if (this.snapPending) { const cb = this.snapPending; this.snapPending = null; cb(this.canvas.toDataURL('image/jpeg', 0.92)); }
     this.drawTags(now);
   }
   drawBeacon() {
     const B = this.beacon, g = this.game.guide?.();
     const st = g?.st && this.stationFor(g.st);
     const p = this.pose;
-    if (this.cine || !st || Math.hypot(st.x - p.x, st.z - p.z) < 2.2) { B.g.visible = false; return; }
+    if (this.cine || this.photo || !st || Math.hypot(st.x - p.x, st.z - p.z) < 2.2) { B.g.visible = false; return; }
     B.g.visible = true;
     B.g.position.set(st.x, 0, -st.z);
     const top = st.kind === 'boss' ? 10.2 : st.kind === 'serpent' ? 6.4 : st.kind === 'bay' ? 3.4 : 2.6;

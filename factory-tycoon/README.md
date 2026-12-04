@@ -102,6 +102,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   weather. Carrying a box to a front door in rain or snow earns a +20% weather tip.
 - **Snowball fights**: once snow has settled, press `F` (or the ❄️ button) to throw snowballs. Neighbours
   react, some throw one back (splat!), and Biscuit chases them.
+- **Photo mode** (`P` or the 📷 button in first person): hides the HUD, lets you pick a filter (Warm, Film,
+  Noir, Vivid, Frost), scrub the time of day and weather, then snap a watermarked picture to save.
 - **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
   Pedestrians open umbrellas when it rains.
@@ -114,7 +116,7 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   or paste it into another browser or device.
 
 Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn), tap a station or press `E` to use it, `M` map,
-`Q` scan, `F` throw a snowball (snowy days), `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
+`Q` scan, `F` throw a snowball (snowy days), `P` photo mode, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
 `H` take the hot order, `C` claim a finished objective, `U` buy the cheapest bay upgrade, `B` fix the
 current power cut or jam, `J` field journal, `?` help.
 Touch devices get an on-screen joystick.

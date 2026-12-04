@@ -5,7 +5,7 @@ import { art } from './art.js';
 import * as D from './district.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
-import { weatherIcon, weatherName } from './weather.js';
+import { weatherIcon, weatherName, WEATHER_KINDS } from './weather.js';
 import { canThrow } from './snowball.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
@@ -244,6 +244,51 @@ function rotateFeatured() {
   if (list.length < 2) return;
   const i = list.findIndex(c => c.key === ui.featured);
   ui.featured = list[(i + 1) % list.length].key;
+}
+// ---------- photo mode ----------
+// Hides the HUD and the hand; pick a filter, time of day and weather, then take a picture to save.
+const PHOTO_FILTERS = [['Natural', ''], ['Warm', 'sepia(.22) saturate(1.25) contrast(1.05)'], ['Film', 'contrast(1.14) saturate(.82) sepia(.16) brightness(1.03)'],
+  ['Noir', 'grayscale(1) contrast(1.35) brightness(1.05)'], ['Vivid', 'saturate(1.6) contrast(1.08)'], ['Frost', 'hue-rotate(-14deg) saturate(.8) brightness(1.08) contrast(1.06)']];
+const BASE_FILTER = 'saturate(1.1) contrast(1.05)';
+function setPhoto(on) {
+  if (on && !isFirst()) { toast('📷 Photo mode works in first person (press V).'); return; }
+  ui.photo = on ? { f: 0 } : null;
+  document.body.classList.toggle('photo', on);
+  $('photobar').hidden = !on;
+  if (fp) { fp.photo = on; fp.lockWeather = on; }
+  if (!on && fp) fp.canvas.style.filter = '';
+  if (on) { syncPhoto(); toast('📷 Photo mode · drag to frame your shot, Space to snap, Esc to leave.', '', 3600); }
+  sfx.click();
+}
+function syncPhoto() {
+  if (!ui.photo || !fp) return;
+  const [name, filt] = PHOTO_FILTERS[ui.photo.f];
+  fp.canvas.style.filter = filt ? BASE_FILTER + ' ' + filt : '';
+  $('photoFilter').textContent = name;
+  const h = fp.hours ?? fp.clock().hours, hh = Math.floor(h);
+  $('photoTime').textContent = `${((hh + 11) % 12) + 1}:${pad2(Math.floor((h - hh) * 6) * 10)} ${hh < 12 ? 'AM' : 'PM'}`;
+  $('photoWx').textContent = weatherName(fp.wx?.kind || 'clear');
+}
+function snapPhoto() {
+  if (!ui.photo || !fp) return;
+  sfx.tone(1800, 0.05, 'square', 0, 0.2); sfx.tone(900, 0.08, 'square', 0.05, 0.15);
+  const flash = document.createElement('i'); flash.className = 'photoflash'; $('fp').append(flash); setTimeout(() => flash.remove(), 500);
+  fp.snapPending = url => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+      const c = cv.getContext('2d'), filt = PHOTO_FILTERS[ui.photo?.f || 0][1];
+      c.filter = BASE_FILTER + (filt ? ' ' + filt : ''); c.drawImage(img, 0, 0); c.filter = 'none';
+      const s = Math.max(14, Math.round(cv.height * 0.028));
+      c.font = `800 ${s}px Inter, system-ui, sans-serif`; c.textAlign = 'right'; c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = s * 0.4;
+      c.fillStyle = 'rgba(255,255,255,.92)'; c.fillText('WoogzMadeit · Pontiac, MI', cv.width - s, cv.height - s);
+      const out = cv.toDataURL('image/jpeg', 0.92);
+      openModal(`<div class="kicker">Photo mode</div><h2>Nice shot!</h2><img class="photo-img" src="${out}" alt="Your photo of Pontiac">
+        <a class="cta" download="pontiac-${Date.now()}.jpg" href="${out}">💾 Save photo</a>
+        <p class="note">If saving doesn't start, right-click (or long-press) the picture and choose Save image.</p>`);
+    };
+    img.src = url;
+  };
 }
 function startPrint(key, bay = ui.bay, rush = ui.express) {
   const c = contract(key);
@@ -623,6 +668,7 @@ function setView(v) {
   if (v === 'first' && !fp) { toast('First-person view needs WebGL, which this browser has turned off.', 'warn'); v = 'overview'; }
   state.district.view = v;
   const first = v === 'first';
+  if (!first && ui.photo) setPhoto(false);
   document.body.classList.toggle('first', first);
   $('fp').hidden = !first;
   $('world').style.visibility = first ? 'hidden' : '';
@@ -1453,7 +1499,7 @@ function openHelp() {
       <div><span>📅</span><b>Daily rush</b><p>Once a day, a three-minute sprint with two featured products that pay extra. Play on consecutive days to grow a streak bonus.</p></div>
       <div><span>⚓</span><b>After your first franchise</b><p>Each new shop gets a twist you choose. Harbour Row opens east along Pike Street with new blueprints and a third boss, the <b>Tidewater Kraken</b>: strike tentacles with <kbd>1</kbd>–<kbd>6</kbd>, never the glowing ink sacs.</p></div>
       <div><span>🏛️</span><b>Legacy perks and achievements</b><p>Spend big money on perks that survive every franchise, and collect achievements on the Career tab.</p></div>
-      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>F</kbd> snowball · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
+      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>F</kbd> snowball · <kbd>P</kbd> photo · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
     </div>
     <button class="cta" data-act="close">▶ Back to the factory</button>`);
 }
@@ -2104,6 +2150,11 @@ document.addEventListener('click', e => {
     case 'scan': scan(); break;
     case 'travel': travel(d.id); break;
     case 'fpuse': if (fp?.focus) fp.activate(fp.focus); break;
+    case 'photo': setPhoto(!ui.photo); break;
+    case 'photofilter': if (ui.photo) { ui.photo.f = (ui.photo.f + 1) % PHOTO_FILTERS.length; syncPhoto(); sfx.click(); } break;
+    case 'phototime': if (ui.photo) { fp.setHour((fp.hours ?? 12) + +d.dir); setTimeout(syncPhoto, 60); sfx.click(); } break;
+    case 'photowx': if (ui.photo) { const i = WEATHER_KINDS.indexOf(fp.wx.kind); fp.setWeather(WEATHER_KINDS[(i + 1) % WEATHER_KINDS.length]); syncPhoto(); sfx.click(); } break;
+    case 'photosnap': snapPhoto(); break;
     case 'snowball': if (isFirst() && fp.throwSnowball()) sfx.whoosh(); break;
     case 'duelstart': startDuel(d.diff); break;
     case 'serpentstart': startSerpent(d.diff); break;
@@ -2160,6 +2211,10 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.target.closest('input')) return;
+  if (ui.photo) {
+    if (e.key === 'Escape' || e.key.toLowerCase() === 'p') { setPhoto(false); return; }
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) snapPhoto(); return; }
+  }
   const coding = eggs?.key(e);
   const k = e.key.toLowerCase();
   if (coding && k.length === 1 && !'wasd'.includes(k)) { dirty = true; return; }
@@ -2168,6 +2223,7 @@ addEventListener('keydown', e => {
   if (k === 'z' && state.district.view !== 'first') world.zoomed = !world.zoomed;
   if (k === 'm' && !e.repeat) { openMap(); sfx.click(); }
   if (k === 'q' && !e.repeat) scan();
+  if (k === 'p' && !e.repeat) setPhoto(true);
   if (k === 'f' && isFirst()) { if (fp.throwSnowball()) sfx.whoosh(); else if (!e.repeat && !ui.snowTip) { ui.snowTip = true; toast('❄️ Snowballs need settled snow outside. Wait for a snowy day!'); } }
   if (k === 'g' && !e.repeat) followStep();
   if (e.repeat) return;
