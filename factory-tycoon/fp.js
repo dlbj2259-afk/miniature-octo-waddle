@@ -738,7 +738,9 @@ export class FirstPerson {
     this.box(-20.6, -19, 1.6, 17.5, -0.02, 0.06, '#d9d2c2', { tex: T.concrete, tile: 2, shadow: false });
     for (const [x, z, s] of [[-24.5, -16, 1.2], [-16, -15.5, 1], [-24, -9, 1.05], [-15.5, -8.5, 1.15], [-24.5, -3.5, 0.9], [-16.5, -3, 1]]) this.tree(x, z, s);
     this.box(-21.6, -11, 3.6, 3.6, 0, 0.5, '#9aa1a8', { solid: true, tex: T.concrete, tile: 1.5 });
-    this.box(-21.1, -10.5, 2.6, 2.6, 0.5, 0.02, '#4a8fc4', { mat: this.mat('#4a8fc4', '#123a5a', { rough: 0.1, metal: 0.3, glow: 0.3 }) });
+    const waterMat = this.mat('#4a8fc4', '#123a5a', { rough: 0.1, metal: 0.3, glow: 0.3 }).clone(); waterMat.userData = { envBoost: 1.6, noWeather: true }; this.enhance(waterMat);
+    this.box(-21.1, -10.5, 2.6, 2.6, 0.5, 0.02, '#4a8fc4', { mat: waterMat });
+    this.fountainWater = { mat: waterMat, water: new THREE.Color('#4a8fc4'), ice: new THREE.Color('#d8ecf7'), em: waterMat.emissive.clone(), frozen: 0 };
     this.cylinder(-19.8, -9.2, 0.18, 0.5, 1.1, this.mat('#9aa1a8'));
     this.fountain = { x: -19.8, z: -9.2 };
     // Smokestack on the Foundry's west wall.
@@ -2043,7 +2045,9 @@ export class FirstPerson {
       }
     });
     // Fountain spray
-    if (this.fountain && Math.random() < dt * 30) this.sparks.emit(this.fountain.x, 1.6, this.fountain.z, '#9fd6ff', (Math.random() - 0.5) * 1.4, 2 + Math.random(), (Math.random() - 0.5) * 1.4, 0.9);
+    const FW = this.fountainWater;
+    if (FW) { const want = WX.snow.value > 0.5 ? 1 : 0; if (Math.abs(want - FW.frozen) > 0.001) { FW.frozen += Math.sign(want - FW.frozen) * Math.min(Math.abs(want - FW.frozen), dt / 6); FW.mat.color.copy(FW.water).lerp(FW.ice, FW.frozen); FW.mat.emissive.copy(FW.em).multiplyScalar(1 - FW.frozen); FW.mat.roughness = 0.1 + FW.frozen * 0.25; } }
+    if (this.fountain && (!FW || FW.frozen < 0.5) && Math.random() < dt * 30) this.sparks.emit(this.fountain.x, 1.6, this.fountain.z, '#9fd6ff', (Math.random() - 0.5) * 1.4, 2 + Math.random(), (Math.random() - 0.5) * 1.4, 0.9);
     this.sparks.update(dt); this.confetti.update(dt); updateFireworks(this, dt);
     // Smokestack puffs while anything is printing
     const busy = s.machines.some(m => m.job);
