@@ -29,6 +29,47 @@ function ring(c, x, y, r) {
 function shadow(c, x, y, w) { c.fillStyle = 'rgba(15,25,40,.28)'; c.beginPath(); c.ellipse(x, y, w, w * 0.22, 0, 0, 7); c.fill(); }
 
 const DRAW = {
+  patch(c, hue) {
+    shadow(c, 64, 106, 40);
+    slab(c, c => { c.beginPath(); c.ellipse(64, 64, 40, 34, 0, 0, 7); }, hue, 8);
+    c.fillStyle = '#1d2a36'; c.beginPath(); c.ellipse(64, 64, 31, 25, 0, 0, 7); c.fill();
+    c.fillStyle = '#f4f0e4'; c.beginPath(); c.moveTo(64, 44); c.lineTo(72, 66); c.lineTo(64, 62); c.lineTo(56, 66); c.closePath(); c.fill();
+    c.fillStyle = '#ff6b7a'; c.fillRect(60, 66, 8, 10);
+    for (const [x, y] of [[46, 54], [82, 52], [78, 76], [48, 76]]) { c.fillStyle = '#ffe7a8'; c.fillRect(x, y, 3, 3); }
+  },
+  dronefr(c, hue) {
+    shadow(c, 64, 104, 46);
+    c.strokeStyle = shade(hue, 0.7); c.lineWidth = 10; c.beginPath(); c.moveTo(30, 40); c.lineTo(98, 88); c.moveTo(98, 40); c.lineTo(30, 88); c.stroke();
+    c.strokeStyle = hue; c.lineWidth = 8; c.beginPath(); c.moveTo(30, 36); c.lineTo(98, 84); c.moveTo(98, 36); c.lineTo(30, 84); c.stroke();
+    for (const [x, y] of [[30, 36], [98, 36], [30, 84], [98, 84]]) { c.fillStyle = '#2b333a'; c.beginPath(); c.ellipse(x, y, 18, 6, 0, 0, 7); c.fill(); c.fillStyle = '#5fc8e8'; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); }
+    slab(c, rr(50, 50, 28, 22, 6), '#2b333a', 6);
+  },
+  balloon(c, hue) {
+    shadow(c, 64, 110, 22);
+    c.strokeStyle = '#d7dee5'; c.lineWidth = 2; c.beginPath(); c.moveTo(64, 70); c.lineTo(64, 92); c.stroke();
+    c.fillStyle = hue; c.beginPath(); c.arc(64, 44, 30, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.arc(54, 34, 9, 0, 7); c.fill();
+    slab(c, rr(52, 90, 24, 16, 4), '#f4f0e4', 5);
+  },
+  fins(c, hue) {
+    shadow(c, 64, 108, 44);
+    for (const [x, f] of [[26, 1], [70, -1]]) slab(c, c => { c.beginPath(); c.moveTo(x + (f > 0 ? 0 : 32), 30); c.lineTo(x + (f > 0 ? 32 : 0), 70); c.lineTo(x + (f > 0 ? 32 : 0), 96); c.lineTo(x + (f > 0 ? 0 : 32), 96); c.closePath(); }, hue, 7);
+    c.fillStyle = '#f4f0e4'; c.fillRect(28, 84, 28, 5); c.fillRect(72, 84, 28, 5);
+  },
+  satellite(c, hue) {
+    shadow(c, 64, 108, 46);
+    for (const x of [12, 86]) { slab(c, rr(x, 52, 30, 22, 3), '#2f6fd6', 4); c.strokeStyle = '#9fd6ff'; c.lineWidth = 1; for (let i = 1; i < 3; i++) { c.beginPath(); c.moveTo(x + i * 10, 52); c.lineTo(x + i * 10, 74); c.stroke(); } }
+    c.fillStyle = '#8a96a3'; c.fillRect(40, 61, 48, 4);
+    slab(c, rr(48, 44, 32, 38, 6), hue, 8);
+    c.fillStyle = '#f4f6f8'; c.beginPath(); c.ellipse(64, 34, 14, 6, 0, 0, 7); c.fill(); c.fillRect(62, 34, 4, 12);
+  },
+  payload(c, hue) {
+    shadow(c, 64, 108, 40);
+    slab(c, c => { c.beginPath(); c.moveTo(64, 20); c.quadraticCurveTo(98, 50, 98, 96); c.lineTo(30, 96); c.quadraticCurveTo(30, 50, 64, 20); c.closePath(); }, hue, 9);
+    c.fillStyle = '#2b333a'; c.fillRect(30, 88, 68, 8);
+    c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(64, 58, 9, 0, 7); c.fill();
+    c.fillStyle = '#e04f5f'; c.fillRect(44, 74, 40, 6);
+  },
   buoy(c, hue) {
     shadow(c, 64, 108, 40);
     c.fillStyle = '#2a6f9a'; c.beginPath(); c.ellipse(64, 98, 44, 9, 0, 0, 7); c.fill();
@@ -205,6 +246,12 @@ const DRAW = {
   a1(c) { printerIcon(c, '#ff9855', false); },
   x1(c) { printerIcon(c, '#62e1cf', true); },
   x2(c) { printerIcon(c, '#bc9cfc', true, true); },
+  forge(c) {
+    printerIcon(c, '#f7c948', true, true);
+    c.shadowColor = '#ff6b2a'; c.shadowBlur = 14; c.fillStyle = '#ff9b54';
+    c.beginPath(); c.moveTo(98, 30); c.quadraticCurveTo(112, 14, 104, 2); c.quadraticCurveTo(122, 16, 114, 36); c.closePath(); c.fill();
+    c.fillStyle = '#ffe27a'; c.beginPath(); c.moveTo(102, 32); c.quadraticCurveTo(110, 22, 107, 14); c.quadraticCurveTo(116, 24, 111, 34); c.closePath(); c.fill(); c.shadowBlur = 0;
+  },
   spool(c) {
     shadow(c, 64, 104, 36);
     c.fillStyle = '#4a5661'; c.beginPath(); c.ellipse(64, 84, 34, 14, 0, 0, 7); c.fill();

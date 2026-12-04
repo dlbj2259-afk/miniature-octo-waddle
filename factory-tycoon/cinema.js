@@ -338,6 +338,7 @@ export function meanwhile(f, s) {
   if (!s.district.bossWon) cand.push('chief'); else cand.push('chiefwon');
   if ((s.franchises || 0) >= 1) cand.push('kraken');
   if (s.district.visited.includes('town')) cand.push('oakwood', 'oakwood');
+  if (s.district.visited.includes('sky')) cand.push('drones', 'rocket');
   const kind = pick(cand);
   const MW = ['Meanwhile…', 'Meanwhile, elsewhere…', 'Meanwhile, across town…', 'At that very moment…', 'Little did they know…'];
   switch (kind) {
@@ -353,6 +354,21 @@ export function meanwhile(f, s) {
         { orbit: { c: [mx, 1.5, mz], r: 3.6, h: 0.3, a0: yaw + 1.3, a1: yaw + 1.9 }, dur: 2.8, cap: [pick(MW), `${a.name} has something to say`, 'And it’s not about the weather.'] },
         { from: [a.x + side[0] * 1.6 - Math.sin(yaw) * 0.5, 1.6, a.z + side[1] * 1.6 - Math.cos(yaw) * 0.5], to: [a.x + side[0] * 1.2, 1.65, a.z + side[1] * 1.2], look: [b.x, 1.62, b.z], dur: 2.4, punch: 1.2, punchAt: 0.1, sfx: 'dun', cap: ['', `${b.name}…`, null] },
         { from: [b.x + side[0] * 1.4, 1.62, b.z + side[1] * 1.4], to: [b.x + side[0] * 1.0, 1.66, b.z + side[1] * 1.0], look: [b.x, 1.65, b.z], dur: 2.4, punch: 1.4, punchAt: 0.3, roll: [0, 0.18], cap: ['', '¡¿QUÉ?!', null] },
+      ] };
+    }
+    case 'drones': {
+      const P = [-1.5, 3.2, 45.2];
+      return { style: Math.random() < 0.5 ? 'anime' : null, shots: [
+        { orbit: { c: P, r: 5, h: 0.6, a0: 0.4, a1: 2.0 }, dur: 3.6, cap: [pick(MW), 'The Skyport drone league is practising', 'Three drones. One trophy. Zero chill.'] },
+        { from: [P[0] + 2, 4.4, P[2] - 3], to: [P[0] - 1, 3.6, P[2] - 2], look: P, dur: 2.6, punch: 1, punchAt: 0.4, cap: ['', 'The yellow one is cheating', 'Allegedly.'] },
+      ] };
+    }
+    case 'rocket': {
+      if (!f.rocket || f.rocket.mode !== 'idle') break;
+      const R = [-20.5, 0, 52.5];
+      return { style: Math.random() < 0.5 ? 'documentary' : null, shots: [
+        { from: [-12, 1.2, 46], to: [-13, 2.2, 47], look: [R[0], 3, R[2]], lookTo: [R[0], 11, R[2]], dur: 3.4, cap: [pick(MW), 'Launch pad 1', 'The rocket is having a quiet moment.'] },
+        { orbit: { c: [R[0], 9, R[2]], r: 6, h: 3, a0: 2.4, a1: 3.4, look: [R[0], 10, R[2]] }, dur: 3.0, cap: ['', 'It dreams of orbit', 'Fly Launch Day at launch control to make that happen.'] },
       ] };
     }
     case 'biscuit': {

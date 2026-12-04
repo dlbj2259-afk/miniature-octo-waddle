@@ -29,7 +29,7 @@ function drawBase(W, H, dpr) {
   // Ground and city blocks outside the play area
   c.fillStyle = '#1b2a33'; c.fillRect(0, 0, W, H);
   fillRect(c, P, X0, Z0, X1 - X0, WORLD.zWest + 0.5 - Z0, '#c9c5bb');
-  fillRect(c, P, WORLD.xTown, WORLD.zWest, X1 - WORLD.xTown, Z1 - WORLD.zWest, '#c9c5bb');
+  fillRect(c, P, X0, WORLD.zWest, X1 - X0, Z1 - WORLD.zWest, '#c9c5bb');
   // Parks and lawns
   const grass = '#8fbf6a', grass2 = '#7fb35e';
   fillRect(c, P, -26.5, -19, 13.5, 17.5, grass);
@@ -46,7 +46,7 @@ function drawBase(W, H, dpr) {
   for (let x = 14; x < 26; x += 2.6) fillRect(c, P, x, -12.8, 0.12, 5, '#e8e4dc');
   // Roads
   const road = '#4a525b', line = '#eed198';
-  for (const [x, z, w, d] of [[-27, 0, 73.5, 3], [-2.5, 3, 5, 19], [26, 3, 3, 55.5], [12, 40, 34.5, 3]]) fillRect(c, P, x, z, w, d, road);
+  for (const [x, z, w, d] of [[-27, 0, 73.5, 3], [-2.5, 3, 5, 19], [26, 3, 3, 55.5], [12, 40, 34.5, 3], [4, 40.6, 8.2, 2.6]]) fillRect(c, P, x, z, w, d, road);
   c.strokeStyle = line; c.lineWidth = 1.2; c.setLineDash([5, 5]); c.beginPath();
   c.moveTo(P.x(-27), P.y(1.5)); c.lineTo(P.x(46.5), P.y(1.5));
   c.moveTo(P.x(0), P.y(3)); c.lineTo(P.x(0), P.y(22));
@@ -64,6 +64,10 @@ function drawBase(W, H, dpr) {
   for (const [x, z] of [[-5, -13.5], [-8.8, -13.5], [-5, -9], [-8.8, -9], [-5, -4.5], [-8.8, -4.5], [5.5, -11], [9, -11], [5.5, -6.8], [9, -6.8], [5.5, -2.8], [9, -2.8]]) c.fillRect(P.x(x - 0.9), P.y(z + 0.9), 1.8 * P.K, 1.8 * P.K);
   for (const [z, col] of [[20.2, '#e04f5f'], [18.5, '#3fc4ad'], [16.8, '#f0a830']]) fillRect(c, P, 29.4, z, 3.6, 1.5, col);
   c.fillStyle = '#7a3fa8'; c.beginPath(); c.arc(P.x(0), P.y(32), 2.2 * P.K, 0, Math.PI * 2); c.fill();
+  // Skyport: hangar, lab, launch control, pad
+  fillRect(c, P, 0.5, 49.6, 10, 7.7, '#8d97a6'); fillRect(c, P, -16, 42, 8, 5.5, '#7fb6cf'); fillRect(c, P, -9, 51.2, 8, 5.8, '#e6e2d8');
+  c.fillStyle = '#9aa1a8'; c.beginPath(); c.arc(P.x(-20.5), P.y(52.5), 4.2 * P.K, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#f7c948'; c.lineWidth = 2; c.beginPath(); c.arc(P.x(-1.5), P.y(45.2), 1.6 * P.K, 0, Math.PI * 2); c.stroke();
   // Depot and truck
   fillRect(c, P, 19.2, -19.4, 7.2, 4.8, '#24456e');
   fillRect(c, P, 12.4, -19.5, 5.7, 2.2, '#eef0f2');
@@ -130,7 +134,8 @@ export function drawMap(cv, s, fp, t) {
   if (s.district.bossWon) poi(-7.5, 26, s.district.boss2Won ? '✅' : '🐍');
   poi(36.9, 15.6, s.district.boss3Won ? '✅' : '🐙');
   poi(11.3, 17, '🏁'); poi(-22.9, 11.2, '🛍️');
-  for (const [id, x, z] of [['market', -17, 14.1], ['garage', 17, 14.1], ['harbor', 32.4, 13.6]]) if (!s.district.patterns.includes(id)) poi(x, z, '📐', 12);
+  poi(-20.5, 52.5, s.district.boss4Won ? '🛰️' : '🚀', 15); poi(-12, 44.7, '🔬'); poi(-5, 50.6, '🎛️', 11);
+  for (const [id, x, z] of [['market', -17, 14.1], ['garage', 17, 14.1], ['harbor', 32.4, 13.6], ['sky', 6.4, 48]]) if (!s.district.patterns.includes(id)) poi(x, z, '📐', 12);
   poi(4.3, -17.7, '🧾', 11); poi(8.9, -18.4, '📦', 11);
   // Oakwood: requests, orders in the shop and the door to carry a box to
   const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);

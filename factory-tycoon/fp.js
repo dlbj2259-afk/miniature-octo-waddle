@@ -8,6 +8,7 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
+import { buildSkyport, updateSkyport, SKY_SPOTS, launchRocket as fireRocket, rocketPos } from './skyport3d.js';
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
@@ -647,9 +648,9 @@ export class FirstPerson {
     // Bounds walls + skyline
     const E = WORLD.x1;
     const N = WORLD.z1, W = WORLD.zWest, X = WORLD.xTown;
-    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, W - 0.3, X, W], [X - 0.3, W, X, N], [X, N - 0.3, E, N], [-27.8, -20.5, -27.5, W], [E, -20.5, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, W - 0.3, X, W], [X - 0.3, 43.2, X, N], [-27.5, N - 0.3, E, N], [-27.8, -20.5, -27.5, N], [E, -20.5, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
     // Oakwood's edges get a hedge on top of the wall.
-    for (const [x0, z0, w, d] of [[X - 0.45, W, 0.6, N - W], [X, N - 0.45, E - X, 0.6], [E - 0.15, 22, 0.6, N - 22]]) this.box(x0, z0, w, d, 1.2, 0.7, '#3f7a3e', { mat: this.mat('#3f7a3e', null, { rough: 0.95 }) });
+    for (const [x0, z0, w, d] of [[X - 0.45, 43.2, 0.6, N - 43.2], [X, N - 0.45, E - X, 0.6], [E - 0.15, 22, 0.6, N - 22]]) this.box(x0, z0, w, d, 1.2, 0.7, '#3f7a3e', { mat: this.mat('#3f7a3e', null, { rough: 0.95 }) });
     this.buildSkyline();
     this.buildStreetFurniture();
     this.buildFoundry();
@@ -657,6 +658,7 @@ export class FirstPerson {
     this.buildGarage();
     this.buildVault();
     this.buildHarbor();
+    buildSkyport(this, signTexture);
     this.buildOutskirts();
     buildTown(this);
     buildDepot(this);
@@ -671,7 +673,7 @@ export class FirstPerson {
       const ang = (i / 46) * TAU, w = 6 + r() * 10, h = 8 + r() * 26;
       let rad = 58 + r() * 20, bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
       // Push buildings out until they clear Oakwood and its tree line (x 4..62, z 14..78).
-      while (bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
+      while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
       this.box(bx - w / 2, bz - w / 2, w, w, 0, h, '#fff', { mat: tints[i % 4], tex: T.facade, tile: 12.8 });
       this.box(bx - w / 2 - 0.2, bz - w / 2 - 0.2, w + 0.4, w + 0.4, h, 0.5, '#fff', { mat: roof });
       if (i % 3 === 0) { this.box(bx - 0.1, bz - 0.1, 0.2, 0.2, h + 0.5, 4, '#555c68'); this.box(bx - 0.2, bz - 0.2, 0.4, 0.4, h + 4.5, 0.4, '#fff', { mat: this.blink }); }
@@ -1930,6 +1932,7 @@ export class FirstPerson {
     add({ kind: 'scan', id: 'harbor' }, 32.4, 13.6, 32.4, 12.1, 'Harbour Row blueprints');
     add({ kind: 'kraken' }, 36.9, 15.6, 35.5, 15.6, 'Kraken horn', 2.4);
     add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
+    { const S = SKY_SPOTS; add({ kind: 'scan', id: 'sky' }, S.scan.x, S.scan.z, S.scan.ax, S.scan.az, 'Skyport blueprints'); add({ kind: 'lab' }, S.lab.x, S.lab.z, S.lab.ax, S.lab.az, 'R&D lab', 2.3); add({ kind: 'launch' }, S.launch.x, S.launch.z, S.launch.ax, S.launch.az, 'Launch control', 2.4); }
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
     for (const h of HOUSES) add({ kind: 'house', id: h.id }, h.door[0], h.door[1], h.ax, h.az, h.addr, 2.0);
@@ -1943,8 +1946,12 @@ export class FirstPerson {
   stationFor(st) { return st && this.stations().find(x => this.same(x, st)); }
 
   // Waypoints from the player to a point, routed through district gates.
-  route(tx, tz) {
-    const p = this.pose, from = districtAt(p.x, p.z).id, to = districtAt(tx, tz).id;
+  route(tx, tz, p = this.pose) {
+    const from = districtAt(p.x, p.z).id, to = districtAt(tx, tz).id;
+    // The Skyport hangs off the west end of Maple Avenue: route through Oakwood and the gate.
+    if (from === 'sky' && to === 'sky') return [[tx, tz]];
+    if (to === 'sky') return [...this.route(12.9, 41.5, p), [10.4, 41.6], [tx, tz]];
+    if (from === 'sky') return [[10.4, 41.6], [12.9, 41.5], ...this.route(tx, tz, { x: 12.9, z: 41.5 })];
     if (from === 'town' && to === 'town') return townLeg([p.x, p.z], [tx, tz]);
     if (from === to && from !== 'street') return [[tx, tz]];
     const pts = [];
@@ -1980,6 +1987,8 @@ export class FirstPerson {
     const ang = Math.atan2(head[0] - p.x, head[1] - p.z) - p.yaw;
     return { angle: Math.atan2(Math.sin(ang), Math.cos(ang)), dist: Math.hypot(full.x - p.x, full.z - p.z), full };
   }
+  launchRocket() { return fireRocket(this); }
+  rocketPos() { return rocketPos(this); }
   teleport(id) {
     const d = DISTRICTS.find(a => a.id === id);
     Object.assign(this.pose, { x: d.spawn.x, z: d.spawn.z, yaw: d.spawn.yaw, pitch: 0 });
@@ -2094,7 +2103,7 @@ export class FirstPerson {
 
   // ---------- update ----------
   collide(x, z) {
-    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > WORLD.z1 - 0.6 || (z > WORLD.zWest - 0.6 && x < WORLD.xTown + 0.3)) return true;
+    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > WORLD.z1 - 0.6) return true;
     for (const b of this.solids) if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
     return false;
   }
@@ -2105,6 +2114,7 @@ export class FirstPerson {
     updateWeather(this, dt);
     updateHoliday(this, dt);
     updateSnowballs(this, dt); updateSnowmen(this, dt);
+    updateSkyport(this, dt, this.t);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);

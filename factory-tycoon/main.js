@@ -3,6 +3,7 @@ import { FactoryFloor } from './world.js';
 import { Sfx } from './audio.js';
 import { art } from './art.js';
 import * as D from './district.js';
+import * as SP from './skyport.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
 import { weatherIcon, weatherName, WEATHER_KINDS } from './weather.js';
@@ -485,9 +486,10 @@ function useStation(st) {
   if (st.kind === 'shelf') { openTab('build', 'supplies'); sfx.click(); return; }
   if (st.kind === 'annex') { openTab('build', 'upgrades'); sfx.click(); return toast('Buy the Foundry annex to open six more bays here.'); }
   if (st.kind === 'scan') {
-    const r = D.scanBlueprint(state, st.id);
+    const r = D.scanBlueprint(state, st.id, level(state));
     if (!r) { sfx.click(); return toast('Blueprints already scanned here.'); }
-    if (r.locked) { sfx.error(); return toast(`⚓ ${r.title}. ${r.detail}`, 'warn', 4800); }
+    if (r.locked) { sfx.error(); return toast(`${st.id === 'sky' ? '🚀' : '⚓'} ${r.title}. ${r.detail}`, 'warn', 4800); }
+    if (st.id === 'sky') setTimeout(() => toast('🔬 The R&D lab is open: ship anything to earn research points.', 'gold', 4200), 900);
     sfx.perfect(); toast(`📐 ${r.title} unlocked: ${r.detail}`, 'good', 4200);
     banner('Blueprints scanned', r.detail);
     if (D.canDuel(state)) setTimeout(() => toast('Both relays are online — the Signal Vault is open.', 'gold', 4000), 900);
@@ -505,6 +507,8 @@ function useStation(st) {
   if (st.kind === 'serpent') return bossIntro('serpent', openSerpent);
   if (st.kind === 'kraken') return bossIntro('kraken', openKraken);
   if (st.kind === 'race') return openRace();
+  if (st.kind === 'lab') return openLab();
+  if (st.kind === 'launch') return openLaunch();
   if (st.kind === 'stall') return openStall();
   if (st.kind === 'npc') return chatWith(st.id, st.label);
   if (st.kind === 'house') return knock(st.id);
@@ -553,6 +557,8 @@ function hintText(st) {
     serpent: D.canSerpent(state) ? (state.district.boss2Won ? 'Rematch the Spool Serpent' : 'Wake the Spool Serpent') : 'Sealed terminal',
     race: activityTag('race'), stall: activityTag('stall'),
     kraken: D.canKraken(state) ? (state.district.boss3Won ? 'Rematch the Kraken' : 'Sound the Kraken horn') : 'Harbour horn (franchise once)',
+    lab: SP.labOpen(state) ? `R&D lab · ${Math.floor(state.lab.rp)} RP` : 'R&D lab (scan the hangar first)',
+    launch: !SP.sci(state, 'rocketry') ? 'Launch control (research Rocketry)' : SP.launchWait(state) ? 'Refuelling · ' + mmss(Math.ceil(SP.launchWait(state) / 1000)) : 'Launch Day 🚀',
   }[st.kind] || st.label;
 }
 
@@ -629,6 +635,12 @@ function nextStep() {
   if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (s.delivery && s.vans < M.MAX_VANS && (s.delivered || 0) >= 4 * s.vans && s.cash >= M.costOf(s, 'van') * 1.3) return { icon: '🚐', text: 'Add another delivery van', tab: ['build', 'upgrades'] };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
+  if (D.skyOpen(s, level(s)) && !s.district.patterns.includes('sky')) return { icon: '🚀', text: 'The Skyport is open! Scan the hangar blueprints', st: { kind: 'scan', id: 'sky' } };
+  if (SP.labOpen(s)) {
+    const r = SP.RESEARCH.find(r => !SP.researchBlocker(s, r.id));
+    if (r && (s.lab.done.length < 2 || s.cash > r.cash * 2.5)) return { icon: r.icon, text: `Research ${r.name} at the Skyport lab`, st: { kind: 'lab' } };
+    if (SP.sci(s, 'rocketry') && !s.district.boss4Won && !SP.launchWait(s)) return { icon: '🚀', text: 'Fly Launch Day at the Skyport', st: { kind: 'launch' } };
+  }
   if (s.district.bossWon && !s.district.boss2Won) return { icon: '🐍', text: 'Wake the Spool Serpent in the vault', st: { kind: 'serpent' } };
   if (D.harborOpen(s) && !s.district.patterns.includes('harbor')) return { icon: '⚓', text: 'Scan the blueprints at Harbour Row', st: { kind: 'scan', id: 'harbor' } };
   if (D.canKraken(s) && !s.district.boss3Won) return { icon: '🐙', text: 'Face the Tidewater Kraken at Harbour Row', st: { kind: 'kraken' } };
@@ -707,6 +719,7 @@ function scan() {
   const targets = [...left.map(r => ({ x: r.x, z: r.z, what: 'odd signal', zone: r.zone }))];
   for (const id of ['market', 'garage']) if (!state.district.patterns.includes(id)) targets.push({ x: id === 'market' ? -17 : 17, z: 14.1, what: 'blueprint counter', zone: id });
   if (D.harborOpen(state) && !state.district.patterns.includes('harbor')) targets.push({ x: 32.4, z: 13.6, what: 'blueprint counter', zone: 'harbor' });
+  if (D.skyOpen(state, level(state)) && !state.district.patterns.includes('sky')) targets.push({ x: 6.4, z: 48, what: 'blueprint counter', zone: 'sky' });
   const here = targets.filter(t => t.zone === zone);
   const pool = here.length ? here : targets;
   if (!pool.length) { sfx.click(); return toast('Scanner quiet — every signal in Pontiac is found.', 'good'); }
@@ -723,12 +736,13 @@ function openMap() {
     <div class="dest">${D.DISTRICTS.map(a => {
       const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
         : a.id === 'town' ? (state.delivery ? `${state.delivered || 0} delivered · ${state.townOffers.length} request${state.townOffers.length === 1 ? '' : 's'}` : `Delivery route · level ${M.DELIVERY_LEVEL}`)
-        : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
+        : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : a.id === 'sky' && !D.skyOpen(state, level(state)) ? `🔒 Level ${SP.SKY_LEVEL}` : a.id === 'sky' && SP.labOpen(state) ? `${state.lab.done.length} / ${SP.RESEARCH.length} researched · ${Math.floor(state.lab.rp)} RP` : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
       return `<button data-act="travel" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' · new'}</b><small>${status}</small></button>`;
     }).join('')}</div>
     <div class="row2"><button class="cta alt" data-act="race" style="font-size:14px">${activityTag('race')}</button><button class="cta alt" data-act="stall" style="font-size:14px">${activityTag('stall')}</button></div>
     <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
     <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
+    <div class="row2"><button class="cta alt" data-act="labmenu" style="font-size:14px">🔬 R&D lab${SP.labOpen(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="launchmenu" style="font-size:14px">🚀 Launch Day${SP.sci(state, 'rocketry') ? '' : ' 🔒'}</button></div>
     <div class="row2"><button class="cta alt" data-act="journal" style="font-size:14px">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length}</button><button class="cta alt" data-act="secrets" style="font-size:14px">🥚 Easter eggs · ${state.eggs.length} / ${D.EGGS.length}</button></div>`);
   const cv = $('mapcv');
   // Tap the map to walk there: snaps to a station (bay, door, desk, shop) when you tap close to one.
@@ -931,6 +945,7 @@ const SCENES = {
     const d = D.districtById(id);
     const shot = { market: [[-10, 6, 4.5], [-12.5, 4, 7.5], [-18, 1.2, 14]], garage: [[10, 6, 4.5], [12.5, 4, 7.5], [18, 1.2, 14]],
       vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
+    if (id === 'sky') return SCENES.sky();
     if (id === 'town') return [
       { from: [27.5, 2.2, 20.5], to: [27.5, 3.2, 24.8], look: [27.5, 3.9, 23.3], lookTo: [27.5, 3, 40], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, d.detail] },
       { from: [12, 12, 22], to: [44, 11, 30], look: [28, 0, 44], lookTo: [24, 0, 40], dur: 4.2, cap: ['Oakwood', 'Eleven homes, three shops', 'The post office takes delivery requests. Knock on any door to say hi.'] },
@@ -957,6 +972,22 @@ const SCENES = {
     chief: () => [{ from: [-7, 3, 25], to: [7, 4, 25], look: [0, 6.5, 32], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', 0, 32.4), cap: ['Victory', 'Chief Pontiac.EXE is offline', 'Reactor core lamps unlocked · something stirs on the lower deck…'] }],
     serpent: () => [{ from: [-12, 3, 31], to: [-1, 3.5, 31], look: [-6.6, 3.5, 36.2], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', -6.6, 36.2), cap: ['Victory', 'The Spool Serpent is tamed', 'Serpent coil lamps unlocked'] }],
     kraken: () => [{ from: [33, 3, 8.5], to: [40, 3.5, 7], look: [41.6, 1.5, 14.8], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', 40.5, 17), cap: ['Victory', 'The Kraken sinks back into the deep', 'Kraken trophies unlocked'] }],
+  },
+  sky: () => [
+    { from: [13.5, 2.0, 41.5], to: [10.5, 3.2, 41.6], look: [6, 4, 41.8], lookTo: [-4, 3, 47], dur: 3.2, sfx: 'chime', cap: ['New district', 'The Skyport', 'Through the gate at the west end of Maple Avenue.'] },
+    { orbit: { c: [-20.5, 5, 52.5], r: 9, h: 3, a0: -0.6, a1: 1.2, dh: 4, look: [-20.5, 7, 52.5] }, dur: 4.2, ease: 'inout', fov: [55, 42], cap: ['Launch pad 1', 'The Woogz rocket', 'Research Rocketry in the lab, then fly Launch Day from launch control.'] },
+    { from: [-2, 2.2, 43], to: [-4.5, 2.4, 43.5], look: [-12, 1.8, 44.5], dur: 3.0, cap: ['R&D lab', 'Research points', 'Every box you ship earns RP. Spend them on upgrades that last forever.'] },
+  ],
+  launch: r => {
+    const live = sh => { sh.tick = function () { const p = fp.rocketPos(); this._look = this._lookTo = [p[0], p[1] + 5, p[2]]; }; return sh; };
+    const fail = !r.orbit;
+    return [
+      { from: [-14.5, 1.0, 46.5], to: [-15.5, 1.3, 47.5], look: [-20.5, 4, 52.5], lookTo: [-20.5, 11, 52.5], dur: 2.6, shake: 0.03, fov: [58, 48], sfx: 'braam', start: () => fp.launchRocket(),
+        cap: ['T-minus 0', 'IGNITION', `${SP.LAUNCH[r.diff].name} · ${r.burns.map(b => b === 'perfect' ? '★' : b === 'good' ? '●' : '○').join(' ')}`] },
+      live({ from: [-6, 1.4, 49.4], to: [-8, 2.6, 49.9], look: [-20.5, 6, 52.5], dur: 3.6, shake: 0.09, fov: [60, 46], sfx: 'boom', cap: ['', 'LIFTOFF!', 'Go, go, go!'] }),
+      live({ from: [-30, 26, 38], to: [-27, 70, 44], look: [-20.5, 30, 52.5], dur: 3.4, shake: 0.04, fov: [60, 48], slam: fail ? 'SO CLOSE' : 'ORBIT!', start: () => { if (!fail) fp.celebrate('level'); },
+        cap: fail ? ['Telemetry', `${r.alt} km · short of orbit`, 'The crew salvaged the data. Try again once the pad is reset.'] : ['Telemetry', `ORBIT REACHED · ${r.alt} km`, r.reward] }),
+    ];
   },
   harbor: () => [
     { from: [8, 7, 1.5], to: [30, 5, 1.5], look: [20, 2, 1.5], lookTo: [40, 2, 8], dur: 4.6, sfx: 'chime', cap: ['New district unlocked', 'Harbour Row', 'East along Pike Street: buoy lights and ship kits…'] },
@@ -1400,6 +1431,135 @@ function activityTag(id) {
   const name = id === 'race' ? '🏁 Drag race' : '🛍️ Pop-up stall';
   return w ? `${name} · ${mmss(Math.ceil(w / 1000))}` : `${name} · ready`;
 }
+
+// ---------- Skyport: R&D lab ----------
+function openLab() {
+  sfx.ensure();
+  if (!SP.labOpen(state)) { sfx.error(); return toast(D.skyOpen(state, level(state)) ? '🔬 Scan the blueprints at Hangar 248 first.' : `🔬 The Skyport opens at level ${SP.SKY_LEVEL}.`, 'warn', 3600); }
+  openModal(''); drawLab();
+}
+function drawLab(msg = '') {
+  const L = state.lab;
+  const card = r => {
+    const b = SP.researchBlocker(state, r.id), done = SP.sci(state, r.id);
+    const cls = done ? 'done' : !b ? 'ready' : b.startsWith('Needs') ? 'locked' : '';
+    return `<div class="rcard ${cls}"><span class="ic">${r.icon}</span><div><b>${r.name}</b><p>${r.desc}</p>
+      ${done ? '<em>✓ Researched</em>' : `<button class="cta ${b ? 'alt' : ''}" data-act="research" data-id="${r.id}" ${b ? 'disabled' : ''}>${b && !b.startsWith('Need ') ? b : `🔬 ${r.rp} RP + ${money(r.cash)}${b ? ' · ' + b.toLowerCase() : ''}`}</button>`}</div></div>`;
+  };
+  $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Skyport</div><h2>R&amp;D lab</h2>
+    <div class="rpbar"><b>🔬 ${L.rp.toFixed(1)} RP</b><span>Every box you ship earns research points (1 per 90 s of print time). Research is permanent: it survives every franchise.</span><em>${L.done.length} / ${SP.RESEARCH.length}</em></div>
+    ${msg ? `<div class="result">${msg}</div>` : ''}
+    <div class="rtree">${[1, 2, 3].map(k => `<div class="rtier"><h4>${['', 'Tier I · basics', 'Tier II · systems', 'Tier III · breakthroughs'][k]}</h4>${SP.RESEARCH.filter(r => r.tier === k).map(card).join('')}</div>`).join('')}</div>`;
+}
+function doResearch(id) {
+  const r = SP.research(state, id);
+  if (!r) { sfx.error(); return; }
+  sfx.fanfare(); celebrate(0.6); coins(6);
+  toast(`${r.icon} Research complete: ${r.name}`, 'good', 3600);
+  banner('Research complete', `${r.name}: ${r.desc}`);
+  if (id === 'rocketry') setTimeout(() => toast('🚀 Launch control is live. Walk to the console beside Hangar 248.', 'gold', 4200), 900);
+  if (id === 'forge') setTimeout(() => toast('🔥 The Woogz Forge is in the Build tab.', 'gold', 4000), 900);
+  commit(); drawLab(`${r.icon} <b>${r.name}</b> is online.`);
+}
+
+// ---------- Skyport: Launch Day ----------
+let launch = null, launchRAF = 0;
+function openLaunch() {
+  sfx.ensure();
+  if (!SP.labOpen(state)) { sfx.error(); return toast('🚀 Scan the Skyport blueprints at Hangar 248 first.', 'warn', 3200); }
+  if (!SP.sci(state, 'rocketry')) { sfx.error(); return toast('🚀 Research Rocketry in the R&D lab to open launch control.', 'warn', 3600); }
+  const w = SP.launchWait(state);
+  if (w) { sfx.click(); return toast(`🚀 Refuelling the next rocket · ${mmss(Math.ceil(w / 1000))}`, '', 2600); }
+  const lab = state.lab, first = !state.district.boss4Won, lvl = level(state);
+  openModal(`<div class="kicker">Skyport · Launch control</div><h2>Launch Day</h2>
+    <p class="note">Each stage burn has a sweeping needle: hit <b>IGNITE</b> (<kbd>Space</kbd>) while it's inside the gold band (dead centre is perfect). Between burns, alarms go off: flip the right switch (<kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>) before the timer runs out.</p>
+    <div class="diffs">
+      <button class="diff" data-act="launchstart" data-diff="normal"><b>🚀 Test flight</b><span>3 burns · 2 alarms · ${SP.LAUNCH.normal.need} points to orbit</span><em>${first ? 'First orbit · $12,000 + payload capsules' : 'Orbit · ' + money(2500 + 150 * lvl) + ' · +5 RP'}</em></button>
+      <button class="diff hard" data-act="launchstart" data-diff="maxq" ${first ? 'disabled' : ''}><b>☄️ Max Q</b><span>4 burns · 4 alarms · faster, thinner bands</span><em>${first ? 'Reach orbit once to unlock' : 'Orbit · ' + money(9000 + 700 * lvl) + ' · +10 RP'}</em></button>
+    </div>
+    <div class="streak">🛰️ Orbits ${lab.orbits} · launches ${lab.launches}${lab.best ? ' · best ' + lab.best + ' km' : ''}</div>`);
+}
+function startLaunch(diff) {
+  if (diff === 'maxq' && !state.district.boss4Won) return;
+  launch = { L: SP.makeLaunch(diff), aimAt: 0, alarmAt: 0, count: 3, flash: '' };
+  ui.lock = launchIgnite;
+  ui.keys = e => { const i = 'asd'.indexOf(e.key.toLowerCase()); if (i >= 0) { launchFlip(i); return true; } return false; };
+  drawLaunch();
+  const tick = n => { if (!launch) return; launch.count = n; drawLaunch(); sfx.tone(n ? 520 : 880, n ? 0.12 : 0.3, 'square', 0, 0.3); if (n) duelTimers.push(setTimeout(() => tick(n - 1), 650)); else { launch.aimAt = performance.now(); loopLaunch(); } };
+  tick(3);
+}
+function drawLaunch() {
+  if (!launch) return;
+  const { L } = launch, D0 = SP.LAUNCH[L.diff], st = Math.min(L.stage, D0.stages - 1), [a, b] = L.bands[st];
+  const alarm = L.phase === 'anomaly' && L.cur ? SP.SWITCHES[L.cur.sw] : null;
+  const pct = Math.min(100, (L.alt / (D0.stages === 4 ? 330 : 140)) * 100);
+  $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Skyport · Launch control</div><h2>${D0.name}</h2>
+    <div class="lgame ${alarm ? 'alarm' : ''}">
+      <div class="lsky"><div class="lship" style="bottom:${6 + pct * 0.8}%">🚀</div><div class="lalt"><b>${Math.round(L.alt)}</b> km</div></div>
+      <div class="lgauge"><div class="lband" style="bottom:${a * 100}%;height:${(b - a) * 100}%"><i></i></div><div class="lneedle" id="lneedle"></div></div>
+      <div class="lpanel">
+        <div class="lstage">${launch.count ? 'T-minus' : alarm ? '⚠️ ALARM' : `Stage ${Math.min(L.stage + 1, D0.stages)} / ${D0.stages} · burn`}</div>
+        <div class="lmsg">${launch.count ? `<span class="lcount">${launch.count}</span>` : alarm ? `<b>${alarm.fix}!</b> Flip <b>${alarm.name}</b> (<kbd>${alarm.key}</kbd>)<div class="ltimer"><i id="ltimer"></i></div>` : launch.flash || 'Ignite inside the gold band'}</div>
+        <button class="cta big" data-act="ignite" ${L.phase !== 'aim' || launch.count ? 'disabled' : ''}>🔥 IGNITE <kbd>Space</kbd></button>
+        <div class="lswitches">${SP.SWITCHES.map(s => `<button data-act="lswitch" data-n="${s.id}" class="${alarm && alarm.id === s.id ? 'hot' : ''}" ${alarm ? '' : 'disabled'}>${s.name}<kbd>${s.key}</kbd></button>`).join('')}</div>
+        <div class="lburns">${Array.from({ length: D0.stages }, (_, i) => `<i class="${L.burns[i] || ''}">${L.burns[i] === 'perfect' ? '★' : L.burns[i] === 'good' ? '●' : L.burns[i] === 'miss' ? '✕' : i + 1}</i>`).join('')}<span>${L.score} / ${D0.need} pts</span></div>
+      </div>
+    </div>`;
+}
+function loopLaunch() {
+  cancelAnimationFrame(launchRAF);
+  const step = () => {
+    if (!launch) return;
+    const { L } = launch, now = performance.now();
+    if (L.phase === 'aim') { const n = $('lneedle'); if (n) n.style.bottom = (SP.needle(L, (now - launch.aimAt) / 1000) * 100) + '%'; }
+    if (L.phase === 'anomaly' && L.cur) {
+      const win = SP.LAUNCH[L.diff].window, k = (now - launch.alarmAt) / win, el = $('ltimer');
+      if (el) el.style.width = Math.max(0, 100 - k * 100) + '%';
+      if (k >= 1) { SP.anomalyTimeout(L); sfx.error(); shakeSheet(0.6); launch.flash = '❌ Too slow: the rocket wobbled.'; nextPhase(); }
+    }
+    launchRAF = requestAnimationFrame(step);
+  };
+  launchRAF = requestAnimationFrame(step);
+}
+function nextPhase() {
+  const { L } = launch;
+  if (L.done) return endLaunch();
+  if (L.phase === 'anomaly') { launch.alarmAt = performance.now(); sfx.tone(300, 0.18, 'sawtooth', 0, 0.35); sfx.tone(300, 0.18, 'sawtooth', 0.25, 0.35); }
+  if (L.phase === 'aim') launch.aimAt = performance.now();
+  drawLaunch();
+}
+function launchIgnite() {
+  if (!launch || launch.count || launch.L.phase !== 'aim') return;
+  const r = SP.ignite(launch.L, (performance.now() - launch.aimAt) / 1000);
+  if (!r) return;
+  if (r.q === 'perfect') { sfx.perfect(); launch.flash = '★ PERFECT BURN'; shakeSheet(0.4); }
+  else if (r.q === 'good') { sfx.good(); launch.flash = '● Good burn'; }
+  else { sfx.error(); shakeSheet(0.8); launch.flash = '✕ Missed the window: weak burn'; }
+  setTimeout(() => launch && nextPhase(), 380);
+  drawLaunch();
+}
+function launchFlip(n) {
+  if (!launch || launch.L.phase !== 'anomaly') return;
+  const ok = SP.flip(launch.L, n);
+  if (ok == null) return;
+  if (ok) { sfx.good(); launch.flash = '✅ Fixed. Back on course.'; } else { sfx.error(); shakeSheet(0.6); launch.flash = '❌ Wrong switch!'; }
+  nextPhase();
+}
+function endLaunch() {
+  const L = launch.L;
+  cancelAnimationFrame(launchRAF);
+  const res = SP.awardLaunch(state, L, level(state));
+  L.reward = `+${money(res.cash)} · +${res.rp} RP${res.first ? ' · payload capsules unlocked' : ''}`;
+  launch = null; ui.lock = null; ui.keys = null;
+  commit(); closeModal();
+  const after = () => {
+    if (res.orbit) { sfx.fanfare(); celebrate(1); coins(10); toast(`🛰️ Orbit reached · ${L.alt} km · ${L.reward}`, 'good', 4600); if (res.first) banner('Orbit!', 'Orbital payload capsules are now in your catalogue.'); }
+    else { toast(`🚀 ${L.alt} km: short of orbit (${L.score} / ${SP.LAUNCH[L.diff].need} pts) · +${money(res.cash)} · +2 RP`, 'warn', 4600); }
+    commit();
+  };
+  const can = isFirst() && fp;
+  if (!(can && playScene('launch', SCENES.launch(L), after, { once: false }))) { fp?.launchRocket(); if (!can) after(); }
+}
 function openRace() {
   const w = D.activityWait(state, 'race');
   if (w) { sfx.click(); return toast(`🏁 The track is cooling down · ${mmss(Math.ceil(w / 1000))}`, '', 2400); }
@@ -1570,6 +1730,8 @@ function closeModal() {
   $('modal').classList.remove('open', 'hurt'); cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
   if (ui.duelOpen) abandonFight();
   duel = null; song = null; race = null; stall = null; kraken = null;
+  if (launch && !launch.L.done) toast('🚀 Launch scrubbed. The crew will reset the pad.', '', 2400);
+  launch = null; cancelAnimationFrame(launchRAF);
 }
 // Walking away from a fight in progress counts as a loss (and breaks a hard-mode streak).
 function abandonFight() {
@@ -2295,6 +2457,12 @@ document.addEventListener('click', e => {
     case 'race': openRace(); break;
     case 'stall': openStall(); break;
     case 'racego': raceAction(); break;
+    case 'labmenu': openLab(); break;
+    case 'research': doResearch(d.id); break;
+    case 'launchmenu': openLaunch(); break;
+    case 'launchstart': startLaunch(d.diff); break;
+    case 'ignite': launchIgnite(); break;
+    case 'lswitch': launchFlip(+d.n); break;
     case 'stallprice': stallPrice(+d.tier); break;
     case 'breaker': openBreaker(); break;
     case 'fixjam': openJam(+d.bay); break;
@@ -2453,7 +2621,7 @@ const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, f
 // Phones: the 3D view fills the space between the header and the fixed tab bar.
 { const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
-window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; } };
+window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; }, get launch() { return launch; }, SP };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2548,8 +2716,12 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12c';
+const NEWS_ID = 'news-2026-12d';
 const NEWS = [
+  ['🚀', 'Expansion: the Skyport', `A whole new district at the west end of Maple Avenue (opens at level ${SP.SKY_LEVEL}): Hangar 248, an R&amp;D lab, launch control, drones and a real rocket. Six new products.`],
+  ['🔬', 'Research tree', 'Every box you ship earns research points. Spend them in the lab on 12 permanent upgrades: Smart queue, Auto-tuner, Jam guard, Drone couriers, Satellite uplink and more.'],
+  ['🧬', 'Carbon fibre + the Woogz Forge', 'A fifth filament for drone frames, rocket fins and payload capsules, and a 3.2× industrial printer from the lab.'],
+  ['☄️', 'Launch Day', 'Time three engine burns and fix mid-flight alarms to reach orbit, then watch your rocket actually take off. Beat it once to unlock Max Q.'],
   ['🎬', 'Cutscenes, but unhinged', 'Every scene gets a random director: blockbuster, anime, noir, VHS, nature documentary, silent film, found footage, sports replay, telenovela or 8-bit. Watch out for UFOs, giant ducks and pigeons. And now and then… <i>meanwhile</i>.'],
   ['🕺', 'Neighbours with moves', 'Everyone has their own walk, blinks, talks with their hands and has new habits: dancing, jumping jacks, yawning, sneezing, shivering in the snow.'],
   ['🏃', 'Better first person', 'Momentum, footstep head bob, a sprint zoom, camera lean, and <kbd>Space</kbd> to jump.'],

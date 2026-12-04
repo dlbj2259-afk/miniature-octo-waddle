@@ -1,3 +1,5 @@
+import { SKY, SKY_LEVEL } from './skyport.js';
+
 // Pike Street districts, blueprints, hidden objects and the Signal Vault duel.
 // World units are metres; +z is north. The Foundry sits south of Pike Street.
 
@@ -7,11 +9,14 @@ export const DISTRICTS = [
   { id: 'garage', name: 'Motor Works', short: 'Motor Works', color: '#79bdff', x: 8, z: 3, w: 18, d: 19, spawn: { x: 17, z: 5.2, yaw: 0 }, detail: 'Pit passes and scale model kits' },
   { id: 'vault', name: 'Signal Vault', short: 'Signal Vault', color: '#e197f5', x: -10, z: 22, w: 20, d: 18, spawn: { x: 0, z: 23.0, yaw: 0 }, detail: 'Chief Pontiac.EXE and the core blueprint' },
   { id: 'harbor', name: 'Harbour Row', short: 'Harbour', color: '#5fc8e8', x: 29, z: 4, w: 16, d: 18, spawn: { x: 37, z: 5.4, yaw: 0 }, detail: 'Buoy lights, ship kits and the Tidewater Kraken' },
+  { id: 'sky', name: 'Skyport', short: 'Skyport', color: '#f7c948', x: -27, z: 41, w: 38.5, d: 17, spawn: { x: 9.2, z: 41.5, yaw: -Math.PI / 2 }, detail: 'R&D lab, carbon fibre and Launch Day' },
   { id: 'town', name: 'Oakwood', short: 'Oakwood', color: '#9fdc7c', x: 12, z: 24, w: 34.5, d: 34.5, spawn: { x: 27.5, z: 25.2, yaw: 0 }, detail: 'Homes, shops and your delivery route' },
 ];
 // The world runs from x = WORLD.x0 to WORLD.x1 (Pike Street continues east to Harbour Row).
-// Oakwood (north-east) pushes the north edge out to z = 58.5 for x >= 12; west of that it stays at 40.5.
+// Oakwood (north-east) and the Skyport (north-west, behind a wall at z = 40.5) push the north edge out to z = 58.5.
+// The Skyport is reached along Maple Avenue, through a gate in Oakwood's west wall (x = 12, z 40..43).
 export const WORLD = { x0: -27.5, x1: 46.5, z0: -20.5, z1: 58.5, zWest: 40.5, xTown: 12 };
+export const SKY_GATE = { z0: 39.9, z1: 43.1 };
 // Oakwood streets: Elm Street runs north from Pike Street (x 26..29), Maple Avenue crosses it (z 40..43).
 export const ELM = { x0: 26, x1: 29, z0: 3, z1: 58.5, cx: 27.5 };
 export const MAPLE = { x0: 12, x1: 46.5, z0: 40, z1: 43, cz: 41.5 };
@@ -47,6 +52,8 @@ export const SHOPS = [
 export const vanTrip = h => Math.round(9000 + (Math.abs(h.ax - 27.5) + Math.abs(h.az - 1.5) + 33) * 260);
 // Harbour Row only opens its blueprints and its boss to shops that have franchised at least once.
 export const harborOpen = s => (s.franchises || 0) >= 1;
+// The Skyport trades with shops at level 6+ (or any franchise owner).
+export const skyOpen = (s, lvl) => lvl >= SKY_LEVEL || (s.franchises || 0) >= 1;
 export const STREET = { id: 'street', name: 'Pike Street', short: 'Pike St.', color: '#ffdb91' };
 export const districtById = id => DISTRICTS.find(d => d.id === id);
 export const districtAt = (x, z) => DISTRICTS.find(a => x >= a.x && x <= a.x + a.w && z >= a.z && z <= a.z + a.d) || STREET;
@@ -134,7 +141,7 @@ export function freshDistrict() {
   const s = DISTRICTS[0].spawn;
   return {
     view: 'first', pose: { x: s.x, z: s.z, yaw: s.yaw, pitch: 0 }, visited: ['foundry'], patterns: [], relics: [], bossWon: false,
-    boss2Won: false, boss3Won: false, hardWins: 0, streak: 0, cool: { race: 0, stall: 0 }, best: { race: 0, stall: 0 }, runs: { race: 0, stall: 0 },
+    boss2Won: false, boss3Won: false, boss4Won: false, hardWins: 0, streak: 0, cool: { race: 0, stall: 0 }, best: { race: 0, stall: 0 }, runs: { race: 0, stall: 0 },
   };
 }
 export function restoreDistrict(raw) {
@@ -143,16 +150,17 @@ export function restoreDistrict(raw) {
   const keep = (arr, ok) => ok.filter(k => Array.isArray(arr) && arr.includes(k));
   d.view = raw.view === 'overview' ? 'overview' : 'first';
   d.visited = [...new Set(['foundry', ...keep(raw.visited, DISTRICTS.map(a => a.id))])];
-  d.patterns = keep(raw.patterns, ['market', 'garage', 'harbor']);
+  d.patterns = keep(raw.patterns, ['market', 'garage', 'harbor', 'sky']);
   d.relics = keep(raw.relics, RELICS.map(r => r.id));
   d.bossWon = raw.bossWon === true;
   d.boss2Won = raw.boss2Won === true;
   d.boss3Won = raw.boss3Won === true;
+  d.boss4Won = raw.boss4Won === true;
   const num = v => (Number.isFinite(v) && v > 0 ? v : 0);
   d.hardWins = num(raw.hardWins); d.streak = num(raw.streak);
   for (const k of ['cool', 'best', 'runs']) for (const a of ['race', 'stall']) d[k][a] = num(raw[k]?.[a]);
   const p = raw.pose;
-  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -20 && p.z <= 40) {
+  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -20 && p.z <= 58) {
     d.pose = { x: p.x, z: p.z, yaw: p.yaw, pitch: Math.max(-0.56, Math.min(0.56, Number.isFinite(p.pitch) ? p.pitch : 0)) };
   }
   return d;
@@ -164,6 +172,7 @@ export function blueprintLock(s, c) {
   if (c.plan === 'boss') return s.district.bossWon ? '' : 'Beat Chief Pontiac.EXE';
   if (c.plan === 'boss2') return s.district.boss2Won ? '' : 'Defeat the Spool Serpent';
   if (c.plan === 'boss3') return s.district.boss3Won ? '' : 'Defeat the Tidewater Kraken';
+  if (c.plan === 'boss4') return s.district.boss4Won ? '' : 'Reach orbit on Launch Day';
   if (c.plan === 'harbor' && !harborOpen(s)) return 'Franchise once to open Harbour Row';
   if (c.plan === 'relics') return s.district.relics.length === RELICS.length ? '' : 'Find all 4 Easter eggs';
   return s.district.patterns.includes(c.plan) ? '' : 'Scan at ' + districtById(c.plan).name;
@@ -175,12 +184,13 @@ export function visit(s, id) {
   return true;
 }
 
-export function scanBlueprint(s, id) {
+export function scanBlueprint(s, id, lvl = 1) {
   const d = s.district;
-  if (!['market', 'garage', 'harbor'].includes(id) || d.patterns.includes(id)) return null;
+  if (!['market', 'garage', 'harbor', 'sky'].includes(id) || d.patterns.includes(id)) return null;
+  if (id === 'sky' && !skyOpen(s, lvl)) return { locked: true, title: 'The Skyport is closed to small shops', detail: `Reach level ${SKY_LEVEL} and the launch crew will trade with you.` };
   if (id === 'harbor' && !harborOpen(s)) return { locked: true, title: 'Harbour Row is closed to new shops', detail: 'The harbour only trades with franchise owners. Franchise your shop once to open it.' };
   d.patterns.push(id);
-  return { title: districtById(id).name + ' blueprints', detail: [...EXPANSION, ...HARBOR].filter(p => p.plan === id).map(p => p.name).join(' + ') };
+  return { title: districtById(id).name + ' blueprints', detail: [...EXPANSION, ...HARBOR, ...SKY].filter(p => p.plan === id).map(p => p.name).join(' + ') };
 }
 
 export function findRelic(s, id) {

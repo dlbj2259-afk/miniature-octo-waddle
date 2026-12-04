@@ -49,13 +49,27 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   Your first franchise also opens **Harbour Row** at the east end of Pike Street, with its own products and a
   third boss. Stars also buy **legacy perks**: brand reach, filament recycler, extra hands, express lane, trade school and
   investor capital.
+- **The Skyport expansion** (level 6, or any franchise owner): a new district through the gate at the west end of
+  Maple Avenue, with Hangar 248, an R&D lab, launch control, racing drones and a real rocket on the pad.
+  - **Research**: every box you ship earns research points (1 per 90 s of base print time). The lab has a
+    12-project tree in three tiers. Projects include Overtime firmware (+10% speed), Lattice infill, Bulk buyer,
+    Carbon fibre, Smart queue (assistants re-run your best-paying design), Jam guard, Drone couriers, Rocketry,
+    Forge blueprints, the Auto-tuner, Market research and the Satellite uplink. Research is permanent and survives
+    every franchise.
+  - **Carbon fibre** is a fifth filament, and the **Woogz Forge** is a 3.2× industrial printer.
+  - **Six Skyport products**: mission patches, drone frames, weather balloon pods, rocket fins, satellite models
+    and orbital payload capsules.
+  - **Launch Day** (after Rocketry): time each engine burn while a needle sweeps a gauge, and flip the right switch
+    (`A` `S` `D`) when alarms go off between burns. Reach orbit to unlock payload capsules and **Max Q** difficulty,
+    then watch the rocket lift off in a cutscene.
+  - Five new objectives, five achievements and two new “Meanwhile…” scenes.
 - **Away report**: printers, assistants and the clerk keep working while the tab is closed (up to 8 hours). When
   you come back, the game shows what they earned and how much time bays spent printing, out of filament, with
   nothing to print or paused, with a tip for the biggest problem.
 - **Visible automation**: the supply contract adds an overhead spool conveyor, the shipping clerk adds a box line
   and a robot arm at the belt, level 4–5 bays get pick-and-place arms, and the high-flow kit adds coolant lines.
 - **Districts**: the Foundry, Maker Row, Motor Works, the Signal Vault and Harbour Row along Pike Street, plus the
-  **Oakwood** neighbourhood up Elm Street, with neighbours and a day/night cycle (one full day every 8 minutes).
+  **Oakwood** neighbourhood up Elm Street and the **Skyport** beyond it, with neighbours and a day/night cycle (one full day every 8 minutes).
 - **Oakwood and the delivery service**: eleven houses with addresses, porches, mailboxes and lit windows, a café,
   a bakery and a post office, a park with a gazebo and playground, a duck pond, a community garden and a basketball
   court. From level 3 you can buy a delivery van (up to three). Oakwood families post orders for their homes with
@@ -165,6 +179,8 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `snowball.js` | Snowball throwing, hits and throw-backs, snowmen |
 | `fireworks.js` | Fireworks shows: shells, trails and burst patterns |
 | `cinema.js` | Cutscene directors, camera spice, gags and the random “Meanwhile…” scenes |
+| `skyport.js` | Skyport rules: products, the research tree, Launch Day |
+| `skyport3d.js` | The Skyport in 3D: hangar, lab, launch control, drones and the rocket launch |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

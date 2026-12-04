@@ -1,6 +1,7 @@
 // Game rules and state. Pure functions over a plain save object so the whole
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
+import { SKY, RESEARCH, sci, freshLab, restoreLab, rpFor, labOpen } from './skyport.js';
 import { EXPANSION, HARBOR, RELICS, EGGS, HOUSES, houseById, vanTrip, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
 
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
@@ -26,8 +27,8 @@ const SEASONAL = [
   { key: 'cutter',   name: 'Cookie cutter sets',  client: 'Oakwood bakery',        qty: 12, pay: 230, g: 260, t: 20, lvl: 2, hue: '#7ecf8a', season: true },
   { key: 'menorah',  name: 'Silk menorahs',       client: 'Temple gift shop',      qty: 6,  pay: 620, g: 520, t: 34, lvl: 4, hue: '#ffd166', season: true, fil: 'silk' },
 ];
-export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR, ...SEASONAL];
-export const designLock = (s, c) => (c.part ? '' : c.season && !holidayOn() ? 'Holiday season only' : blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
+export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR, ...SKY, ...SEASONAL];
+export const designLock = (s, c) => (c.part ? '' : c.season && !holidayOn() ? 'Holiday season only' : blueprintLock(s, c) || (c.fil === 'cf' && !sci(s, 'carbon') ? 'Research carbon fibre' : '') || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
 
 // ---------- filament types ----------
 // PLA is the everyday stock (kept in s.material); the others live in s.fil.
@@ -36,6 +37,7 @@ export const FILAMENTS = {
   petg: { name: 'PETG', color: '#5be0c6', desc: 'Tough and weatherproof: signage, lightboxes, buoys' },
   tpu:  { name: 'TPU',  color: '#bc9cfc', desc: 'Flexible: tags, passes and soft parts' },
   silk: { name: 'Silk', color: '#ffd166', desc: 'Shiny show finish for lamps, figures and trophies' },
+  cf:   { name: 'Carbon fibre', color: '#59606b', desc: 'Stiff and light: drone frames, rocket fins and capsules (research it at the Skyport)' },
 };
 export const FIL_KEYS = Object.keys(FILAMENTS);
 export const filOf = c => (c && FILAMENTS[c.fil] ? c.fil : 'pla');
@@ -76,6 +78,7 @@ export const PRINTERS = {
   a1: { name: 'Bambu A1',  cost: 900,  speed: 1,   color: '#ff9855', summary: 'Open-frame workhorse' },
   x1: { name: 'Bambu X1C', cost: 2600, speed: 1.6, color: '#62e1cf', summary: 'Enclosed high-speed printer' },
   x2: { name: 'Bambu X2D', cost: 6500, speed: 2.2, color: '#bc9cfc', summary: 'Flagship production printer' },
+  forge: { name: 'Woogz Forge', cost: 16000, speed: 3.2, color: '#f7c948', summary: 'Industrial printer from the Skyport lab' },
 };
 
 export const SUPPLIES = {
@@ -87,6 +90,8 @@ export const SUPPLIES = {
   tpuBulk:  { name: 'TPU bulk box',   cost: 400, summary: '+5,000 g of TPU', grams: 5000, fil: 'tpu' },
   silk:     { name: 'Silk spool',     cost: 120, summary: '+1,000 g of silk', grams: 1000, fil: 'silk' },
   silkBulk: { name: 'Silk bulk box',  cost: 540, summary: '+5,000 g of silk', grams: 5000, fil: 'silk' },
+  cf:       { name: 'Carbon fibre spool', cost: 160, summary: '+1,000 g of carbon fibre', grams: 1000, fil: 'cf' },
+  cfBulk:   { name: 'Carbon fibre bulk',  cost: 720, summary: '+5,000 g of carbon fibre', grams: 5000, fil: 'cf' },
 };
 export const bulkKey = f => (f === 'pla' ? 'bulk' : f + 'Bulk');
 export const spoolKey = f => (f === 'pla' ? 'spool' : f);
@@ -114,7 +119,7 @@ export function costOf(s, key) {
   if (PRINTERS[key]) return r10(PRINTERS[key].cost * Math.pow(PRINTER_GROWTH, Math.max(0, s.machines.length - 1)) * (twist(s).printers || 1));
   if (key === 'staff') return r10(UPGRADES.staff.cost * Math.pow(STAFF_GROWTH, s.staff || 0));
   if (key === 'van') return r10(UPGRADES.van.cost * Math.pow(2, Math.max(0, (s.vans || 1) - 1)));
-  if (SUPPLIES[key]) return Math.round(SUPPLIES[key].cost * (twist(s).fil || 1));
+  if (SUPPLIES[key]) return Math.round(SUPPLIES[key].cost * (twist(s).fil || 1) * (sci(s, 'bulk') ? 0.85 : 1));
   return (SUPPLIES[key] || UPGRADES[key])?.cost ?? Infinity;
 }
 // XP rewards time on the machine, not the size of the cheque, so big contracts don't snowball levels.
@@ -145,8 +150,8 @@ export function buyPerk(s, id) {
   log(s, `${PERKS[id].name} upgraded to level ${s.perks[id]}.`);
   return true;
 }
-export const payMult = s => starMult(s) * (1 + 0.05 * perk(s, 'brand')) * (twist(s).pay || 1);
-export const gramsFor = (s, c) => Math.round(c.g * (1 - 0.08 * perk(s, 'recycler')));
+export const payMult = s => starMult(s) * (1 + 0.05 * perk(s, 'brand')) * (twist(s).pay || 1) * (sci(s, 'market') ? 1.1 : 1);
+export const gramsFor = (s, c) => Math.round(c.g * (1 - 0.08 * perk(s, 'recycler')) * (sci(s, 'lattice') ? 0.9 : 1));
 export const clerkDelay = s => CLERK_DELAY - 1000 * perk(s, 'express');
 export const xpMult = s => 1 + 0.1 * perk(s, 'school');
 export const FESTIVAL_MULT = 1.5;
@@ -180,6 +185,11 @@ export const MISSIONS = [
   { id: 'street', name: 'Street life', desc: 'Run the Motor Works race and the Maker Row pop-up stall.', goal: 2, read: s => (s.district.runs.race > 0) + (s.district.runs.stall > 0), prize: 600 },
   { id: 'aftermarket', name: 'District manufacturer', desc: 'Ship every new district product at least once.', goal: EXPANSION.length, read: s => EXPANSION.filter(c => s.collection[c.key] > 0).length, prize: 1800 },
   { id: 'assembly', name: 'Some assembly required', desc: 'Deliver 3 assembly contracts on time.', goal: 3, read: s => s.asmOnTime || 0, prize: 2500 },
+  { id: 'skyport', name: 'Cleared for takeoff', desc: 'Scan the Skyport blueprints in the hangar (level 6).', goal: 1, read: s => Number(s.district.patterns.includes('sky')), prize: 3000 },
+  { id: 'lab', name: 'Mad scientist', desc: 'Finish 5 research projects in the Skyport lab.', goal: 5, read: s => s.lab?.done.length || 0, prize: 6000 },
+  { id: 'liftoff', name: 'Liftoff!', desc: 'Reach orbit on Launch Day at the Skyport.', goal: 1, read: s => Number(!!s.district.boss4Won), prize: 10000 },
+  { id: 'forge', name: 'Forged in fire', desc: 'Install a Woogz Forge printer.', goal: 1, read: s => Number(s.machines.some(m => m.type === 'forge')), prize: 8000 },
+  { id: 'skyline', name: 'The sky’s the limit', desc: 'Ship every Skyport product at least once.', goal: SKY.length, read: s => SKY.filter(c => s.collection[c.key] > 0).length, prize: 15000 },
   { id: 'rated', name: 'Five-star shop', desc: 'Reach a 5★ customer rating.', goal: 5, read: s => Math.floor(s.rep || 0), prize: 6000 },
   { id: 'harbor', name: 'Harbour Row', desc: 'Scan the Harbour Row blueprints (needs one franchise).', goal: 1, read: s => Number(s.district.patterns.includes('harbor')), prize: 5000 },
   { id: 'kraken', name: 'Sea legs', desc: 'Defeat the Tidewater Kraken at Harbour Row.', goal: 1, read: s => Number(s.district.boss3Won), prize: 8000 },
@@ -207,7 +217,7 @@ export const product = o => contract(o.key);
 
 export function fresh() {
   return {
-    v: 4, district: freshDistrict(), cash: 500, material: 2500, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
+    v: 4, district: freshDistrict(), cash: 800, material: 2500, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
     staff: 0, boost: 1, expanded: 0, clerk: 0, supply: 0, nextId: 1,
     stars: 0, franchises: 0, runRevenue: 0, hotShipped: 0, hot: [], hotNext: 0, lastSeen: 0, offline: null,
     machines: [{ type: 'a1', job: null, lvl: 1, last: null }],
@@ -217,7 +227,7 @@ export function fresh() {
     perks: {}, ach: {}, combo: 0, bestCombo: 0, critShipped: 0, jamsFixed: 0, festShipped: 0, fastBreaker: 0,
     festival: null, power: 0, lastTick: 0, eventNext: 0,
     style: { accent: '#ffad5a', name: 'WoogzMadeit' }, guideOn: true, reduceMotion: false, cbMode: false,
-    fil: { petg: 0, tpu: 0, silk: 0 }, supplyOff: {},
+    fil: { petg: 0, tpu: 0, silk: 0, cf: 0 }, supplyOff: {}, lab: freshLab(),
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
     seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0,
@@ -256,6 +266,7 @@ export function load(storage, now = Date.now()) {
   s.fil = Object.fromEntries(FIL_KEYS.filter(f => f !== 'pla').map(f => [f, Math.max(0, Number(raw.fil?.[f]) || 0)]));
   s.supplyOff = Object.fromEntries(FIL_KEYS.filter(f => raw.supplyOff?.[f] === true).map(f => [f, true]));
   s.rep = Math.min(5, Math.max(0, Number(raw.rep) || 0));
+  s.lab = restoreLab(raw.lab);
   s.twist = TWISTS[raw.twist] ? raw.twist : null;
   s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
   s.cutscenes = raw.cutscenes !== false;
@@ -361,7 +372,7 @@ const HOT_CLIENTS = ['Rush order from Detroit', 'Pop-up shop in Royal Oak', 'Fes
 export function acceptHot(s, i, now = Date.now(), bay = -1, crit = false) {
   const h = s.hot[i];
   if (!h || h.until <= now) return null;
-  const o = accept(s, h.key, false, now, bay, h.mult, crit);
+  const o = accept(s, h.key, false, now, bay, h.mult + (sci(s, 'uplink') ? 0.25 : 0), crit);
   if (o) { s.hot.splice(i, 1); s.hotNext = Math.max(s.hotNext || 0, now + (25 + Math.random() * 35) * 1000); }
   return o;
 }
@@ -408,7 +419,7 @@ export function dispatch(s, id, now = Date.now()) {
   if (s.carrying === id) s.carrying = null;
   const used = new Set(s.deliveries.map(d => d.van));
   let van = 0; while (used.has(van)) van++;
-  const trip = Math.round(vanTrip(h) / (1 + 0.15 * perk(s, 'express')));
+  const trip = Math.round(vanTrip(h) / (1 + 0.15 * perk(s, 'express')) * (sci(s, 'drones') ? 0.65 : 1));
   s.orders.splice(i, 1);
   const d = { ...o, status: 'Out', van, leave: now, arrive: now + trip, back: now + 2 * trip, paid: false };
   s.deliveries.push(d);
@@ -430,7 +441,7 @@ export function log(s, line) { s.log.unshift(line); s.log.length = Math.min(s.lo
 export const idleBay = s => s.machines.findIndex(m => !m.job);
 export const canAfford = (s, c) => stock(s, filOf(c)) >= gramsFor(s, c);
 export const CLERK_DELAY = 4000;
-export const jobDuration = (s, c, m) => Math.ceil((c.t * 1000) / PRINTERS[m.type].speed / lvlSpeed(m.lvl) / s.boost / (twist(s).speed || 1));
+export const jobDuration = (s, c, m) => Math.ceil((c.t * 1000) / PRINTERS[m.type].speed / lvlSpeed(m.lvl) / s.boost / (twist(s).speed || 1) / (sci(s, 'overtime') ? 1.1 : 1));
 
 export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
   const o = s.orders.find(x => x.id === id);
@@ -523,6 +534,12 @@ export function tick(s, now = Date.now()) {
     s.material += SUPPLIES.spool.grams; rescued = true;
     log(s, 'Your filament supplier fronted you a free spool.');
   }
+  // Auto-tuner (research): untuned prints lock in a "good" tune halfway through.
+  if (sci(s, 'autotune')) for (const m of s.machines) {
+    if (!m.job || now < (m.job.startAt + m.job.endAt) / 2) continue;
+    const o = s.orders.find(o => o.id === m.job.id);
+    if (o && !o.tune) { o.tune = 'good'; o.auto = true; }
+  }
   // Assistants: each keeps up to 4 bays busy.
   let started = 0;
   const covered = Math.min(s.machines.length, s.staff * 4);
@@ -532,7 +549,7 @@ export function tick(s, now = Date.now()) {
     const q = s.orders.find(o => o.status === 'Queued' && canAfford(s, product(o)));
     if (q) { if (startJob(s, q.id, now, b)) started++; continue; }
     if (m.last && s.orders.length < MAX_ORDERS && !s.orders.some(o => o.bay === b && o.status === 'Ready')) {
-      const c = contract(m.last);
+      const c = sci(s, 'smartq') ? bestDesign(s) || contract(m.last) : contract(m.last);
       if (c && !c.part && !designLock(s, c) && canAfford(s, c)) {
         const o = accept(s, c.key, false, now, b);
         if (o?.status === 'Printing') started++;
@@ -636,6 +653,7 @@ function settle(s, o, now, hand) {
   s.xp += xp;
   s.completed++;
   s.collection[o.key] = (s.collection[o.key] || 0) + 1;
+  if (labOpen(s) && !o.grp) { const rp = rpFor(c); s.lab.rp += rp; s.lab.total += rp; }
   if (pay.rushBonus) s.rushes++;
   if (o.crit && pay.critBonus > 0) s.critShipped = (s.critShipped || 0) + 1;
   if (pay.fest) s.festShipped = (s.festShipped || 0) + 1;
@@ -644,9 +662,21 @@ function settle(s, o, now, hand) {
   return { ...pay, xp, order: o, levelUp: level(s) > before ? level(s) : 0 };
 }
 
+// Smart queue: the unlocked design that earns the most per second of print time and can be afforded now.
+export function bestDesign(s) {
+  let best = null, score = 0;
+  for (const c of CONTRACTS) {
+    if (c.part || designLock(s, c) || !canAfford(s, c)) continue;
+    const v = c.pay / c.t;
+    if (v > score) { score = v; best = c; }
+  }
+  return best;
+}
 export function blocker(s, key) {
   const item = PRINTERS[key] || SUPPLIES[key] || UPGRADES[key];
   if (!item) return 'Unavailable';
+  if (key === 'forge' && !sci(s, 'forge')) return 'Research at the Skyport';
+  if ((key === 'cf' || key === 'cfBulk') && !sci(s, 'carbon')) return 'Research at the Skyport';
   if (PRINTERS[key] && s.machines.length >= capacity(s)) return s.expanded ? 'All bays full' : 'Need annex';
   if (key === 'staff' && s.staff >= 3) return 'Crew full';
   if (key === 'delivery' && s.delivery) return 'Installed';
@@ -710,7 +740,7 @@ export function franchise(s, pick = null) {
   const keep = {
     district: s.district, collection: s.collection, claimed: s.claimed, revenue: s.revenue, completed: s.completed,
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
-    perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
+    perks: s.perks, ach: s.ach, lab: s.lab, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
     seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, advent: s.advent, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
     delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
@@ -894,7 +924,8 @@ export function rollEvent(s, now = Date.now(), rnd = Math.random) {
   }
   if (r < 0.65 && printing.length) {
     const bay = printing[Math.floor(rnd() * printing.length)];
-    s.machines[bay].jam = now + (s.staff ? 35000 : 60000);
+    if (sci(s, 'jamguard') && rnd() < 0.5) return null;
+    s.machines[bay].jam = now + (s.staff ? 35000 : 60000) / (sci(s, 'jamguard') ? 2 : 1);
     log(s, `Bay ${bay + 1} jammed.`);
     return { type: 'jam', bay, until: s.machines[bay].jam };
   }
@@ -903,7 +934,7 @@ export function rollEvent(s, now = Date.now(), rnd = Math.random) {
   const known = pool.filter(c => s.machines.some(m => m.last === c.key) || s.collection[c.key] > 0);
   const from = known.length && rnd() < 0.7 ? known : pool;
   const c = from[Math.floor(rnd() * from.length)];
-  s.festival = { key: c.key, until: now + 240000 };
+  s.festival = { key: c.key, until: now + 240000 * (sci(s, 'uplink') ? 2 : 1) };
   log(s, `City festival: ${c.name.toLowerCase()} pay ×${FESTIVAL_MULT} for 4 minutes.`);
   return { type: 'festival', key: c.key, until: s.festival.until };
 }
@@ -951,7 +982,7 @@ export const ACHIEVEMENTS = [
   { id: 'relics', icon: '🗝️', name: 'The 248 collection', desc: 'Find all four Easter eggs', test: s => s.district.relics.length >= 4 },
   { id: 'assembler', icon: '🏆', name: 'Assembly line', desc: 'Deliver 10 assemblies on time', test: s => (s.asmOnTime || 0) >= 10 },
   { id: 'fivestar', icon: '🌟', name: 'Five stars', desc: 'Reach a 5★ customer rating', test: s => (s.rep || 0) >= 5 },
-  { id: 'materials', icon: '🧵', name: 'Material scientist', desc: 'Ship products in all four filament types', test: s => FIL_KEYS.every(f => CONTRACTS.some(c => filOf(c) === f && s.collection[c.key] > 0)) },
+  { id: 'materials', icon: '🧵', name: 'Material scientist', desc: 'Ship products in every filament type', test: s => FIL_KEYS.every(f => CONTRACTS.some(c => filOf(c) === f && s.collection[c.key] > 0)) },
   { id: 'kraken', icon: '🐙', name: 'Sea legs', desc: 'Defeat the Tidewater Kraken', test: s => s.district.boss3Won },
   { id: 'daily', icon: '📅', name: 'Regular', desc: 'Play the daily rush 5 days in a row', test: s => (s.daily?.streak || 0) >= 5 },
   { id: 'courier', icon: '🚐', name: 'Neighbourhood courier', desc: 'Deliver 25 orders to Oakwood', test: s => (s.delivered || 0) >= 25 },
@@ -967,6 +998,11 @@ export const ACHIEVEMENTS = [
   { id: 'director', icon: '🎬', name: 'Auteur', desc: 'Watch 10 cutscenes', test: s => (s.eggData?.scenes || 0) >= 10 },
   { id: 'fetchpro', icon: '🐕', name: 'Biscuit’s best friend', desc: 'Play fetch with Biscuit 10 times', test: s => (s.eggData?.fetches || 0) >= 10 },
   { id: 'advent', icon: '🗓️', name: 'Advent regular', desc: 'Open 12 advent calendar doors', test: s => (s.advent?.length || 0) >= 12 },
+  { id: 'orbit', icon: '🛰️', name: 'Orbital', desc: 'Reach orbit on Launch Day', test: s => !!s.district.boss4Won },
+  { id: 'maxq', icon: '☄️', name: 'Max Q', desc: 'Reach orbit on Max Q difficulty', test: s => (s.lab?.hardWins || 0) > 0 },
+  { id: 'phd', icon: '🎓', name: 'Doctorate', desc: 'Finish every research project', test: s => (s.lab?.done.length || 0) >= RESEARCH.length },
+  { id: 'foundry3', icon: '🔥', name: 'Forge row', desc: 'Run three Woogz Forge printers', test: s => s.machines.filter(m => m.type === 'forge').length >= 3 },
+  { id: 'rp100', icon: '🔬', name: 'Lab rat', desc: 'Earn 100 research points', test: s => (s.lab?.total || 0) >= 100 },
   { id: 'eggsall', icon: '🐉', name: 'Egg legend', desc: `Find all ${EGGS.length} hidden Easter eggs`, test: s => (s.eggs?.length || 0) >= EGGS.length },
 ];
 export function checkAchievements(s, now = Date.now()) {
