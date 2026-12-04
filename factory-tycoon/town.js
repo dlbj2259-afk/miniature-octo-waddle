@@ -544,7 +544,7 @@ export function buildDepot(f) {
   f.box(18.4, -13.72, 0.7, 0.05, 1.15, 0.5, '#fff', { mat: f.mat('#9fe6ff', '#4fb8ff', { glow: 1.6 }), station: { kind: 'depot' } });
   f.vans = VAN_SLOTS.map((x, i) => {
     const g = vanMesh(f, i);
-    g.position.set(x, 0, -VAN_PARK_Z); f.scene.add(g); g.visible = false;
+    g.position.set(x, 0, -VAN_PARK_Z); f.scene.add(g); g.visible = false; f.cullable(g, true);
     return { g, i, x, out: null, pop: 0 };
   });
 }
@@ -637,7 +637,7 @@ const LOOPS = {
 export function buildTraffic(f) {
   const cols = ['#e04f5f', '#3f7fd6', '#3fc4ad', '#f0a830'];
   f.traffic = [['elm', 0], ['elm', 0.5], ['maple', 0.2]].map(([loop, start], i) => {
-    const g = carMesh(f, cols[i % cols.length]); f.scene.add(g);
+    const g = carMesh(f, cols[i % cols.length]); f.scene.add(g); f.cullable(g);
     const pts = LOOPS[loop]; let len = 0; for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
     return { g, pts, len, d: start * len, v: 0 };
   });

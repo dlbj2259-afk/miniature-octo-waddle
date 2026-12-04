@@ -3,7 +3,7 @@ import { FactoryFloor } from './world.js';
 import { Sfx } from './audio.js';
 import { art } from './art.js';
 import * as D from './district.js';
-import { drawMap, MAP_W, MAP_H } from './map.js';
+import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
@@ -649,7 +649,7 @@ function scan() {
 }
 function openMap() {
   const d = state.district;
-  openModal(`<div class="kicker">Pontiac, Michigan</div><h2>District map</h2>
+  openModal(`<div class="kicker">Pontiac, Michigan</div><h2>District map</h2>${isFirst() ? '<p class="note">Tap anywhere on the map to walk there.</p>' : ''}
     <div class="mapwrap"><canvas class="mapcv" id="mapcv" style="aspect-ratio:${MAP_W}/${MAP_H}"></canvas></div>
     <div class="maplegend"><span><i style="background:#ffed98"></i>You</span><span><i style="background:#f4f0e4;border-radius:50%"></i>Neighbour</span><span><i style="background:#f4f6f8;outline:2px solid #24456e"></i>Delivery van</span>
       <span>📮 Town request</span><span>📦 Town order</span><span>🚪 Your drop-off</span><span>📐 Blueprints</span></div>
@@ -664,6 +664,18 @@ function openMap() {
     <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
     <button class="cta alt" data-act="journal">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length} secrets</button>`);
   const cv = $('mapcv');
+  // Tap the map to walk there: snaps to a station (bay, door, desk, shop) when you tap close to one.
+  if (isFirst()) cv.onclick = e => {
+    const b = cv.getBoundingClientRect(), P = mapper(MAP_W), k = MAP_W / b.width;
+    const x = P.ix((e.clientX - b.left) * k), z = P.iz((e.clientY - b.top) * k);
+    let best = null, bd = 2.6;
+    for (const st of fp.stations()) { const dd = Math.hypot(st.x - x, st.z - z); if (dd < bd) { bd = dd; best = st; } }
+    if (best) fp.goTo(best);
+    else if (!fp.collide(x, z)) { fp.path = fp.route(x, z).map(([x, z]) => ({ x, z })); fp.pathStation = null; fp.stuck = 0; }
+    else { toast('Can’t walk there. Tap a street, a door or a station.'); sfx.click(); return; }
+    closeModal(); sfx.click();
+    toast(best ? `🚶 Walking to ${best.kind === 'bay' ? bayName(best.bay) : best.label || 'there'}. Move to take over.` : '🚶 Walking there. Move to take over.');
+  };
   const loop = t => { if (!cv.isConnected) return; drawMap(cv, state, fp, t); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 }
@@ -2197,13 +2209,14 @@ try {
 setView(state.district.view);
 window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
 
-let last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
+let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
   if (!ui.introQueued && ui.bootAt && t > ui.bootAt + 1500) { ui.introQueued = true; queueScene(() => playScene('intro', SCENES.intro())); }
   if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
+  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); }
   if (tickAcc > 0.1) {
     tickAcc = 0;
     const r = M.tick(state, now);

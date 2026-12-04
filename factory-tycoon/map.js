@@ -7,7 +7,7 @@ export const MAP_W = 620, MAP_H = Math.round(MAP_W * (Z1 - Z0) / (X1 - X0));
 
 export function mapper(W = MAP_W) {
   const K = W / (X1 - X0);
-  return { K, x: x => (x - X0) * K, y: z => (Z1 - z) * K };
+  return { K, x: x => (x - X0) * K, y: z => (Z1 - z) * K, ix: px => px / K + X0, iz: py => Z1 - py / K };
 }
 
 const rect = (c, P, x, z, w, d) => c.rect(P.x(x), P.y(z + d), w * P.K, d * P.K);
@@ -159,6 +159,32 @@ export function drawMap(cv, s, fp, t) {
   const k = 1 + pulse * 0.12; c.scale(k, k);
   c.beginPath(); c.moveTo(0, -9); c.lineTo(6.5, 6.5); c.lineTo(0, 3); c.lineTo(-6.5, 6.5); c.closePath(); c.fill(); c.stroke();
   c.restore();
+}
+// The corner minimap: the live map, zoomed in and turned so the way you face is always up.
+let full = null;
+export function drawMini(cv, s, fp, t) {
+  const S = cv.clientWidth; if (!S) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(S * dpr)) cv.width = cv.height = Math.round(S * dpr);
+  drawMap(full ||= document.createElement('canvas'), s, fp, t);
+  const c = cv.getContext('2d'), P = mapper(MAP_W), p = s.district.pose, zoom = S / (36 * P.K);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); c.clip();
+  c.fillStyle = '#1b2a33'; c.fillRect(0, 0, S, S);
+  c.translate(S / 2, S / 2); c.rotate(-p.yaw); c.scale(zoom, zoom); c.translate(-P.x(p.x), -P.y(p.z));
+  c.drawImage(full, 0, 0, MAP_W, MAP_H);
+  // The walking route, if the player tapped somewhere to go
+  const path = fp?.path || [];
+  if (path.length) {
+    c.strokeStyle = '#ffd166'; c.lineWidth = 2.2 / zoom; c.setLineDash([4 / zoom, 3 / zoom]); c.beginPath(); c.moveTo(P.x(p.x), P.y(p.z));
+    for (const q of path) c.lineTo(P.x(q.x), P.y(q.z));
+    c.stroke(); c.setLineDash([]);
+  }
+  c.restore();
+  // Rim and a north marker that swings around as you turn
+  c.strokeStyle = 'rgba(255,246,226,.85)'; c.lineWidth = 2; c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 1.5, 0, Math.PI * 2); c.stroke();
+  const a = -p.yaw - Math.PI / 2, r = S / 2 - 9;
+  label(c, 'N', S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, { size: 10, color: '#ffd166' });
 }
 function pin(c, P, h, col, icon, a = 1) {
   const x = P.x(h.door[0]), y = P.y(h.door[1]) - 10;

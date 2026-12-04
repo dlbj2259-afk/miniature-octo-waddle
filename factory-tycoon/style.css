@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #172237; --bg2: #1d2a40; --panel: #1f2c3f; --card: #263549; --line: #34465d;
   --text: #e9f1f7; --muted: #9fb0c2; --accent: #ffad5a; --accent-d: #d9822f;
@@ -344,6 +345,10 @@ body.first #zoomBtn { display: none; }
   .fp-stick { left: 12px; bottom: 96px; width: 104px; height: 104px; }
 }
 .fp-use[hidden] { display: none; }
+.minimap { position: absolute; right: 22px; bottom: 78px; width: 150px; height: 150px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: 0 8px 24px rgba(0,0,0,.4); cursor: pointer; }
+.minimap canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.minimap:hover { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px rgba(0,0,0,.4); }
+@media (max-width: 760px) { .minimap { width: 96px; height: 96px; right: 10px; bottom: auto; top: 46%; } }
 .relays button span { color: inherit; }
 @media (max-width: 820px) {
   .fp-tag { font-size: 10px; padding: 3px 6px 4px; }
@@ -615,7 +620,7 @@ body.cb .idlebar .busy, body.cb .idlerep li.busy::before { background: #3d8bff; 
 .cine .skip:hover { background: rgba(8,12,18,.85); }
 .cine .skip kbd { font-size: 10px; margin-left: 4px; }
 body.cinema .viewport > :not(#fp):not(#cine) { opacity: 0; pointer-events: none; transition: opacity .3s; }
-body.cinema .fp-tags, body.cinema .crosshair, body.cinema .fp-stick, body.cinema .fp-use { display: none !important; }
+body.cinema .fp-tags, body.cinema .crosshair, body.cinema .fp-stick, body.cinema .fp-use, body.cinema .minimap { display: none !important; }
 body.calm .cine .cap { transition: none; }
 @media (max-width: 700px) { .cine .bar { height: 9%; } .cine .cap { bottom: calc(9% + 44px); } .cine .skip { bottom: calc(9% + 8px); } }
 
@@ -631,3 +636,4 @@ body.calm .cine .cap { transition: none; }
 .fp-tag.news { background: #ffd166; color: #2a1f12; border: 2px solid #fff3c4; border-radius: 999px; padding: 1px 7px 2px; font-size: 13px; font-weight: 900; animation: newsBob 1.2s ease-in-out infinite; }
 @keyframes newsBob { 50% { margin-top: -4px; } }
 body.calm .fp-tag.news { animation: none; }
+#mapcv { cursor: crosshair; }

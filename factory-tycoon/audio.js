@@ -8,8 +8,15 @@ const NIGHT_CHORDS = [[45, 52, 55, 59], [41, 48, 52, 57], [38, 45, 48, 53], [40,
 const BOSS_CHORDS = [[38, 45, 50, 53], [34, 41, 46, 50], [36, 43, 48, 52], [33, 40, 45, 49]];
 
 export class Sfx {
-  constructor() { this.ctx = null; this.enabled = true; this.volume = 0.7; this.musicWanted = true; this.night = false; this.boss = 0; }
+  constructor() {
+    this.ctx = null; this.enabled = true; this.volume = 0.7; this.musicWanted = true; this.night = false; this.boss = 0;
+    // Browsers refuse to start audio before the player interacts, so wait for the first tap or key press.
+    this.unlocked = false;
+    const unlock = () => { this.unlocked = true; for (const e of ['pointerdown', 'keydown', 'touchend']) removeEventListener(e, unlock, true); if (this.enabled) this.ensure(); };
+    for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, true);
+  }
   ensure() {
+    if (!this.unlocked) return null;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;

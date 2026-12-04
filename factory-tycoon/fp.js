@@ -135,10 +135,11 @@ class Particles {
 }
 
 // Merge static meshes that share a material into one draw call.
-function mergeMeshes(meshes) {
+function mergeMeshes(meshes, colorize = false) {
   let vc = 0, ic = 0;
   for (const m of meshes) { const g = m.geometry; vc += g.attributes.position.count; ic += g.index ? g.index.count : g.attributes.position.count; }
   const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uv = new Float32Array(vc * 2), idx = new Uint32Array(ic);
+  const col = colorize ? new Float32Array(vc * 3) : null;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   let vo = 0, io = 0;
   for (const m of meshes) {
@@ -149,6 +150,7 @@ function mergeMeshes(meshes) {
       v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
       v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
       if (u) { uv[(vo + i) * 2] = u.getX(i); uv[(vo + i) * 2 + 1] = u.getY(i); }
+      if (col) { const c = m.material.color; col[(vo + i) * 3] = c.r; col[(vo + i) * 3 + 1] = c.g; col[(vo + i) * 3 + 2] = c.b; }
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.getX(i) + vo;
     else for (let i = 0; i < p.count; i++) idx[io + i] = vo + i;
@@ -158,6 +160,7 @@ function mergeMeshes(meshes) {
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (col) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   out.computeBoundingSphere();
   return out;
@@ -938,17 +941,28 @@ export class FirstPerson {
     B(-1.6, 8.9, 32.4, 0.4, 0.4, 0.4, '#ff6b7a', '#ff3b5a'); B(1.2, 8.9, 32.4, 0.4, 0.4, 0.4, '#ff6b7a', '#ff3b5a');
   }
   // Merge static scene meshes that share a material.
+  // Merge static meshes into a few big ones. Plain-coloured materials share one vertex-coloured material per
+  // roughness/metalness, and everything is split into 24 m chunks so the camera and the sun's shadow camera can
+  // skip whole chunks that are out of view. That keeps draw calls low across the much bigger map.
   bake() {
-    const groups = new Map();
+    const groups = new Map(), CH = 24, plainMats = new Set();
+    for (const m of this.mats.values()) if (!m.map && !m.emissive?.getHex() && !m.transparent) plainMats.add(m);
+    const vcMats = new Map();
+    const vcMat = (r, mt) => { const k = r + '|' + mt; if (!vcMats.has(k)) vcMats.set(k, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: mt })); return vcMats.get(k); };
     for (const m of [...this.scene.children]) {
       if (!m.isMesh || !m.userData.bake) continue;
-      const k = m.material.uuid + (m.castShadow ? 's' : 'n');
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(m);
+      const big = m.scale.x > CH * 1.5 || m.scale.z > CH * 1.5;
+      const cell = big ? 'big' : Math.floor(m.position.x / CH) + ',' + Math.floor(-m.position.z / CH);
+      const plain = plainMats.has(m.material);
+      const k = (plain ? 'vc' + m.material.roughness.toFixed(1) + '|' + m.material.metalness.toFixed(1) : m.material.uuid) + (m.castShadow ? 's' : 'n') + '@' + cell;
+      if (!groups.has(k)) groups.set(k, { plain, list: [] });
+      groups.get(k).list.push(m);
     }
-    for (const list of groups.values()) {
-      if (list.length < 2) continue;
-      const merged = new THREE.Mesh(mergeMeshes(list), list[0].material);
+    for (const { plain, list } of groups.values()) {
+      if (list.length < 2 && !plain) continue;
+      const M0 = list[0].material;
+      const merged = new THREE.Mesh(mergeMeshes(list, plain), plain ? vcMat(+M0.roughness.toFixed(1), +M0.metalness.toFixed(1)) : M0);
+      merged.userData.merged = true;
       merged.castShadow = list[0].castShadow; merged.receiveShadow = true;
       for (const m of list) { this.scene.remove(m); if (m.geometry !== this.geo && m.geometry !== this.cyl && m.geometry !== this.leafGeo) m.geometry.dispose(); }
       this.scene.add(merged);
@@ -1013,8 +1027,18 @@ export class FirstPerson {
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.tex.blob, transparent: true, depthWrite: false }));
     blob.position.y = 0.04; g.add(blob);
     if (kid) g.scale.setScalar(0.72);
-    this.scene.add(g);
+    this.scene.add(g); this.cullable(g);
     return { g, legs, arms, torso, head, hg, phone, phase: Math.random() * 6, lift: 0 };
+  }
+  // People and vehicles are made of many small parts, so hide the ones far from the camera (the fog hides them
+  // anyway). Groups whose visibility the game sets every frame (own) are only ever hidden here, never shown.
+  cullable(g, own = false) { (this.cullList ||= []).push({ g, own }); }
+  cullFar(cam) {
+    const R2 = (this.cine ? 70 : 46) ** 2, cx = cam.position.x, cz = cam.position.z;
+    for (const c of this.cullList || []) {
+      const near = (c.g.position.x - cx) ** 2 + (c.g.position.z - cz) ** 2 <= R2;
+      if (c.own) { if (!near) c.g.visible = false; } else c.g.visible = near;
+    }
   }
   pose3(p, x, z, yaw) { p.g.position.x = x; p.g.position.z = -z; p.g.rotation.y = -yaw; }
   animate(p, dt, speed, work = 0) {
@@ -1051,6 +1075,7 @@ export class FirstPerson {
     });
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
+    this.cullList.at(-1).own = true;
     this.pose3(this.clerk.p, 4.3, -18.85, 0);
     this.buildDog();
     this.chatterT = 6;
@@ -1069,6 +1094,7 @@ export class FirstPerson {
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9).rotateX(-Math.PI / 2), this.blobMat); blob.position.y = 0.04; g.add(blob);
     this.scene.add(g);
     void body;
+    this.cullable(g);
     this.dog = { g, head, legs, tail, x: -25, z: 1.2, yaw: 0, phase: 0, pet: 0, sit: 0, say: '', sayT: 0, barkCd: 0, name: 'Biscuit' };
   }
   petDog() { const d = this.dog; if (!d) return; d.pet = 2.4; d.say = '❤️ Woof!'; d.sayT = 2.2; this.sparks.burst(d.x, 1, d.z, ['#ff7aa8', '#ffd1e0'], 24, 1.2, 2, 0.8); }
@@ -1822,6 +1848,7 @@ export class FirstPerson {
     this.blink.emissiveIntensity = Math.sin(this.t * 2.4) > 0.6 ? 4 : 0.2;
     this.scanScreen.material.emissiveIntensity = 1.2 + Math.sin(this.t * 4) * 0.4;
     this.drawBeacon(now);
+    this.cullFar(cam);
     if (this.useBloom && this.composer) this.composer.render();
     else this.renderer.render(this.scene, cam);
     this.drawTags(now);
