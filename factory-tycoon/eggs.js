@@ -395,6 +395,7 @@ export function createEggs(ctx) {
     }
   }
 
+  function snowHit() { const d = data(); d.snowHits = (d.snowHits || 0) + 1; if (d.snowHits >= 5 && !has('snowball')) { setTimeout(() => say('☃️ Five direct hits! Pontiac’s snowball champion.', 'gold'), 600); found('snowball'); } }
   function pet() { if ((S.friends.Biscuit || 0) >= 10 && !has('pets')) { setTimeout(() => say('🐶 Ten pets! Biscuit is in heaven.', 'gold'), 800); found('pets'); } }
   function knock(id) {
     const d = data(); d.knocks = d.knocks || [];
@@ -409,7 +410,7 @@ export function createEggs(ctx) {
   document.querySelector('.vital.cash')?.addEventListener('click', multi('cash', 10, 5000, () => { coins(20); sfx.cash(); say('🪙 Stop poking your money. It’s ticklish.'); found('poke'); }));
   document.getElementById('clock')?.addEventListener('click', multi('clock', 5, 3000, () => { const f = fp(); if (f) f.warpUntil = performance.now() + 9000; sfx.whoosh(); say('⏩ Time-lapse!'); found('lapse'); }));
 
-  return { use, key, tick, pet, knock, found, has };
+  return { use, key, tick, pet, knock, found, has, snowHit };
 }
 
 // Journal modal markup

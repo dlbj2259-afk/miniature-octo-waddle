@@ -6,6 +6,7 @@ import * as D from './district.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
 import { weatherIcon, weatherName } from './weather.js';
+import { canThrow } from './snowball.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
@@ -1452,7 +1453,7 @@ function openHelp() {
       <div><span>📅</span><b>Daily rush</b><p>Once a day, a three-minute sprint with two featured products that pay extra. Play on consecutive days to grow a streak bonus.</p></div>
       <div><span>⚓</span><b>After your first franchise</b><p>Each new shop gets a twist you choose. Harbour Row opens east along Pike Street with new blueprints and a third boss, the <b>Tidewater Kraken</b>: strike tentacles with <kbd>1</kbd>–<kbd>6</kbd>, never the glowing ink sacs.</p></div>
       <div><span>🏛️</span><b>Legacy perks and achievements</b><p>Spend big money on perks that survive every franchise, and collect achievements on the Career tab.</p></div>
-      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
+      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>F</kbd> snowball · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
     </div>
     <button class="cta" data-act="close">▶ Back to the factory</button>`);
 }
@@ -2103,6 +2104,7 @@ document.addEventListener('click', e => {
     case 'scan': scan(); break;
     case 'travel': travel(d.id); break;
     case 'fpuse': if (fp?.focus) fp.activate(fp.focus); break;
+    case 'snowball': if (isFirst() && fp.throwSnowball()) sfx.whoosh(); break;
     case 'duelstart': startDuel(d.diff); break;
     case 'serpentstart': startSerpent(d.diff); break;
     case 'lane': serpentLane(+d.lane); break;
@@ -2166,6 +2168,7 @@ addEventListener('keydown', e => {
   if (k === 'z' && state.district.view !== 'first') world.zoomed = !world.zoomed;
   if (k === 'm' && !e.repeat) { openMap(); sfx.click(); }
   if (k === 'q' && !e.repeat) scan();
+  if (k === 'f' && isFirst()) { if (fp.throwSnowball()) sfx.whoosh(); else if (!e.repeat && !ui.snowTip) { ui.snowTip = true; toast('❄️ Snowballs need settled snow outside. Wait for a snowy day!'); } }
   if (k === 'g' && !e.repeat) followStep();
   if (e.repeat) return;
   if (k === 'r') restock();
@@ -2223,6 +2226,9 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
+    onSplat: () => { const s = $('splat'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); sfx.burst?.(0.2, 300, 2200, 0.35); toast('❄️ Splat! Got you back.', '', 1800); },
+    onSnowPoof: d => { if (d < 14) sfx.burst?.(0.09, 500, 3000, 0.12 * (1 - d / 14)); },
     onStep: kind => { if (state.footsteps !== false) sfx.footstep(kind); },
     onWeather: k => { state.weather = k; if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] + (M.WET_WEATHER.includes(k) ? ' Doorstep deliveries tip +20% while it lasts.' : '') || weatherName(k), '', 4200); },
     stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
@@ -2253,7 +2259,7 @@ function frame(t) {
   if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
-  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); }
+  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); const th = $('fpThrow'), ok = canThrow(fp); if (th.hidden === ok) th.hidden = !ok; }
   if (tickAcc > 0.1) {
     tickAcc = 0;
     const r = M.tick(state, now);

@@ -9,6 +9,7 @@ import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseByI
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
 import { buildHoliday, updateHoliday } from './holiday.js';
+import { throwSnowball, updateSnowballs } from './snowball.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
@@ -580,6 +581,7 @@ export class FirstPerson {
     return { hours, night: this.night };
   }
   setWeather(kind, instant) { setWeather(this, kind, instant); }
+  throwSnowball() { return throwSnowball(this); }
   // Jump the day/night clock to a given hour (0–24).
   setHour(h) {
     h = ((h % 24) + 24) % 24;
@@ -1906,6 +1908,7 @@ export class FirstPerson {
     updateEggs(this, dt);
     updateWeather(this, dt);
     updateHoliday(this, dt);
+    updateSnowballs(this, dt);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);

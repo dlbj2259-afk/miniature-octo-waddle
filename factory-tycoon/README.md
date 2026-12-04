@@ -100,19 +100,21 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   Snow settles on streets, roofs and cars and melts again; rain leaves the streets dark and shiny. Rain and wind
   have their own ambient sound, footsteps crunch in snow and splash in puddles, and the clock shows the current
   weather. Carrying a box to a front door in rain or snow earns a +20% weather tip.
+- **Snowball fights**: once snow has settled, press `F` (or the ❄️ button) to throw snowballs. Neighbours
+  react, some throw one back (splat!), and Biscuit chases them.
 - **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
   Pedestrians open umbrellas when it rains.
-- **45 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
+- **46 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words
   you can type anywhere, odd things to do, and hidden clicks in the interface. Every find pays cash and XP, with
-  bonuses at 10, 25 and all 45. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
+  bonuses at 10, 25 and all 46. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
   are only shown once you've found each one; the rest have a hint.
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
 
 Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn), tap a station or press `E` to use it, `M` map,
-`Q` scan, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
+`Q` scan, `F` throw a snowball (snowy days), `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
 `H` take the hot order, `C` claim a finished objective, `U` buy the cheapest bay upgrade, `B` fix the
 current power cut or jam, `J` field journal, `?` help.
 Touch devices get an on-screen joystick.
@@ -129,6 +131,7 @@ Touch devices get an on-screen joystick.
 | `district.js` | District data, blueprints, relics, the Easter egg list, boss duel rules |
 | `weather.js` | Weather: rain and snow particles, settled snow, wet streets, overcast skies, fog |
 | `holiday.js` | Seasonal decorations: street lights, the park tree, wreaths |
+| `snowball.js` | Snowball throwing, hits and throw-backs |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |
