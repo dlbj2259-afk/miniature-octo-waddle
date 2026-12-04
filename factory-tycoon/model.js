@@ -963,6 +963,8 @@ export const ACHIEVEMENTS = [
   { id: 'shutter', icon: '📸', name: 'Shutterbug', desc: 'Take 5 photos in photo mode', test: s => (s.eggData?.photos || 0) >= 5 },
   { id: 'snowmen', icon: '⛄', name: 'Snowman village', desc: 'Build 5 snowmen', test: s => (s.eggData?.snowmen || 0) >= 5 },
   { id: 'sniper', icon: '❄️', name: 'Snowball sniper', desc: 'Land 25 snowball hits on the neighbours', test: s => (s.eggData?.snowHits || 0) >= 25 },
+  { id: 'hopper', icon: '🐇', name: 'Bunny hop', desc: 'Jump 100 times (Space)', test: s => (s.eggData?.jumps || 0) >= 100 },
+  { id: 'director', icon: '🎬', name: 'Auteur', desc: 'Watch 10 cutscenes', test: s => (s.eggData?.scenes || 0) >= 10 },
   { id: 'fetchpro', icon: '🐕', name: 'Biscuit’s best friend', desc: 'Play fetch with Biscuit 10 times', test: s => (s.eggData?.fetches || 0) >= 10 },
   { id: 'advent', icon: '🗓️', name: 'Advent regular', desc: 'Open 12 advent calendar doors', test: s => (s.advent?.length || 0) >= 12 },
   { id: 'eggsall', icon: '🐉', name: 'Egg legend', desc: `Find all ${EGGS.length} hidden Easter eggs`, test: s => (s.eggs?.length || 0) >= EGGS.length },

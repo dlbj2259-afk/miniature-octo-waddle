@@ -18,8 +18,12 @@ function launch(f) {
   const W = f.fw, P = f.pose;
   // Somewhere ahead of the player so the show is in view, high over the rooftops.
   const a = P.yaw + (Math.random() - 0.5) * 1.6, d = 22 + Math.random() * 18;
-  const x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d;
-  const apex = 16 + Math.random() * 9, vy = Math.sqrt(2 * 9 * apex);
+  launchAt(f, P.x + Math.sin(a) * d, P.z + Math.cos(a) * d);
+}
+// One shell from a given spot (cutscenes aim them at whatever the camera is looking at).
+export function launchAt(f, x, z, apex = 16 + Math.random() * 9) {
+  const W = f.fw; if (!W) return;
+  const vy = Math.sqrt(2 * 9 * apex);
   W.shells.push({ x, z, y: 0.5, vy, kind: KINDS[Math.floor(Math.random() * KINDS.length)], pal: PALETTES[Math.floor(Math.random() * PALETTES.length)], trail: 0 });
 }
 

@@ -787,30 +787,110 @@ function openOffline(o) {
 // ---------- cutscenes ----------
 // Short camera moves with letterbox bars and captions. Each plays once (state.seen), can be skipped
 // (Esc / Space / the Skip button) and turned off in Settings. They only run in first-person view.
-let cine = null;
+let cine = null, CIN = null;   // CIN: the cinema module (directors, gags, "Meanwhile…" scenes), loaded with the 3D view
 const sceneQueue = [];
-function playScene(id, shots, then, { force = false, once = true } = {}) {
+const STYLE_CLASSES = () => [...document.body.classList].filter(c => c.startsWith('cine-'));
+function playScene(id, shots, then, { force = false, once = true, style = null, gag = null } = {}) {
   const ok = fp && shots?.length && isFirst() && (force || state.cutscenes !== false) && !(once && id && state.seen.includes(id)) && !cine && !$('modal').classList.contains('open');
   if (!ok) { then?.(); return false; }
   if (once && id) state.seen.push(id);
-  cine = { id, then, replay: () => playScene(id, shots, then, { force, once }) };
-  document.body.classList.add('cinema'); $('cine').hidden = false; $('cineCap').className = 'cap';
+  // Every scene gets a random director (unless Settings say "Classic"), their camera habits and maybe a gag.
+  const st = CIN ? CIN.pickStyle(state.cineStyle === 'classic' ? 'classic' : style) : { id: 'classic', name: 'Classic', trans: ['fade'], gags: [] };
+  let list = CIN && st.id !== 'classic' ? CIN.spice(shots, st) : shots.slice();
+  if (CIN && state.cineGags !== false) list = CIN.planGags(list, st, { force: gag, chance: id?.startsWith('meet:') || id === 'intro' ? 0.35 : 0.75 });
+  cine = { id, then, st, replay: () => playScene(id, shots, then, { force, once, style, gag }) };
+  document.body.classList.remove(...STYLE_CLASSES());
+  document.body.classList.add('cinema', 'cine-' + st.id);
+  const el = $('cine'); el.hidden = false; el.className = 'cine st-' + st.id;
+  $('cineCap').className = 'cap'; $('cineHud').innerHTML = cineHud(st); $('cineGags').innerHTML = '';
   $('fpUse').hidden = true; $('hint').classList.remove('show');
-  sfx.ensure(); sfx.whoosh();
-  fp.playScene(shots, () => {
+  sfx.ensure(); (sfx[st.sfx] || sfx.whoosh).call(sfx);
+  if (st.pixel && !calm()) fp.setPixelate(st.pixel);
+  fp.playScene(list, () => {
     const t = cine?.then; cine = null;
-    document.body.classList.remove('cinema'); $('cine').hidden = true; fp.focusKey = null; dirty = true;
-    commit(); t?.();
+    CIN?.clearGags(fp); fp.setPixelate(0);
+    document.body.classList.remove('cinema', ...STYLE_CLASSES()); $('cine').hidden = true; $('cineGags').innerHTML = ''; fp.focusKey = null; dirty = true;
+    bumpFun('scenes'); commit(); t?.();
   });
   commit(); return true;
 }
-function onShot(sh) {
-  const c = $('cineCap');
+// Corner furniture for each director: a REC light, a timecode, a score bug…
+function cineHud(st) {
+  const d = new Date(), mon = d.toLocaleString('en', { month: 'short' }).toUpperCase();
+  return {
+    vhs: `<div class="hud-tl">▶ PLAY</div><div class="hud-br">${mon} ${String(d.getDate()).padStart(2, '0')} 1996<br>${d.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}</div><i class="tracking"></i>`,
+    found: `<div class="hud-tl"><b class="rec">●</b> REC</div><div class="hud-tr">▮▮▯ 4%</div><div class="hud-br" data-tc>00:00:00</div>`,
+    replay: `<div class="hud-tl replay">⟲ REPLAY</div><div class="hud-bug">WOOGZ <b>${state.completed || 0}</b> · FILAMENT <b>0</b></div>`,
+    retro: `<div class="hud-tl">1UP ${String(Math.floor(state.cash)).padStart(6, '0')}</div><div class="hud-tr">HI ${String(Math.floor(state.lifetime || state.cash * 3)).padStart(7, '0')}</div>`,
+    documentary: `<div class="hud-tr">PLANET PONTIAC</div>`,
+    blockbuster: `<i class="flare"></i>`,
+    anime: `<i class="lines"></i>`,
+    noir: `<i class="rain"></i>`,
+    silent: `<i class="scratches"></i>`,
+    telenovela: `<i class="hearts"></i>`,
+  }[st.id] || '';
+}
+function onShot(sh, i) {
+  const c = $('cineCap'), st = cine?.st;
   if (sh.sfx) sfx[sh.sfx]?.();
-  if (!sh.cap) { c.className = 'cap'; return; }
-  const [k, t, sub] = sh.cap;
+  if (i > 0 && st && !calm()) cineTransition(st.trans[Math.floor(Math.random() * st.trans.length)]);
+  if (sh.gag && CIN) {
+    const name = sh.gag, id = cine;
+    setTimeout(() => {
+      if (!cine || cine !== id) return;
+      if (CIN.is3D(name)) { const G = CIN.startGag(fp, name, sh); if (G?.sfx) sfx[G.sfx]?.(); }
+      else gag2D(name);
+      const lines = CIN.GAG_LINES[name];
+      if (lines) { const g = document.createElement('div'); g.className = 'gagline'; g.textContent = lines[Math.floor(Math.random() * lines.length)]; $('cineGags').append(g); setTimeout(() => g.remove(), 3600); }
+    }, (sh.gagAt || 0.1) * sh.dur * 1000 / (sh.speed || 1));
+  }
+  if (sh.slam) { const g = document.createElement('div'); g.className = 'slam'; g.textContent = sh.slam; $('cineGags').append(g); setTimeout(() => g.remove(), Math.min(sh.dur, 1.9) * 1000); }
+  const cap = CIN && st ? CIN.restyle(sh.cap, st, i) : sh.cap;
+  if (!cap) { c.className = 'cap'; return; }
+  const [k, t, sub] = cap;
   c.innerHTML = `${k ? `<small>${esc(k)}</small>` : ''}<b>${esc(t)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
   c.className = 'cap'; void c.offsetWidth; c.className = 'cap show';
+}
+function cineTransition(kind) {
+  const tr = $('cineTr'); tr.className = 'tr'; void tr.offsetWidth; tr.className = 'tr tr-' + kind;
+  if (kind === 'whip' || kind === 'speed') sfx.whoosh();
+  if (kind === 'impact') sfx.impact();
+  if (kind === 'static' || kind === 'glitch') sfx.burst?.(0.25, 2000, 8000, 0.08);
+  if (kind === 'zoom') sfx.dun?.();
+}
+const NOTIFS = ['Mom: are you coming home for dinner??', 'Biscuit liked your photo', 'Low filament warning (just kidding)', 'Grandma Ines: is the vase ready yet dear', 'Your pizza is 2 minutes away 🍕', 'Chief Pontiac.EXE sent you a friend request', 'Reminder: calibrate your bed', 'Dana: did you see the giant duck??'];
+const NOTES = ['DIRECTOR’S NOTE:<br>MORE EXPLOSIONS', 'NOTE TO SELF:<br>hire the duck again', 'TAKE 37.<br>PLEASE.', 'Budget remaining:<br>$4.12'];
+function gag2D(name) {
+  const box = $('cineGags'), g = document.createElement('div'); g.className = 'g2 g2-' + name;
+  const life = { lightning: 1600, clapper: 1600, crack: 4200 }[name] || 3800;
+  if (name === 'notif') { g.innerHTML = `<b>📱 Messages · now</b>${esc(NOTIFS[Math.floor(Math.random() * NOTIFS.length)])}`; sfx.tone(1320, 0.08, 'sine', 0, 0.2); sfx.tone(1760, 0.12, 'sine', 0.09, 0.2); }
+  else if (name === 'note') g.innerHTML = NOTES[Math.floor(Math.random() * NOTES.length)];
+  else if (name === 'clapper') { g.innerHTML = `<b>SCENE ${1 + Math.floor(Math.random() * 12)}</b><span>TAKE ${2 + Math.floor(Math.random() * 60)}</span>`; sfx.clank(); }
+  else if (name === 'crack') { g.innerHTML = '<svg viewBox="0 0 200 200"><path d="M100 100 L20 30 M100 100 L180 18 M100 100 L190 130 M100 100 L60 190 M100 100 L8 120 M60 62 L40 80 M140 60 L160 82 M140 115 L150 150 M80 146 L50 150" /></svg>'; sfx.impact(); }
+  else if (name === 'lightning') { sfx.thunder(); }
+  else if (name === 'spider') g.textContent = '🕷️';
+  else if (name === 'pigeonlens') { g.textContent = '🐦'; sfx.coo(); }
+  else if (name === 'cat') g.innerHTML = '<i>🐾</i><i>🐾</i><i>🐾</i><i>🐾</i>';
+  box.append(g); setTimeout(() => g.remove(), life);
+}
+function gagFx(kind) {
+  if (kind === 'boom') { sfx.boom(); const tr = $('cineTr'); tr.className = 'tr'; void tr.offsetWidth; tr.className = 'tr tr-flash'; }
+}
+// "Meanwhile…": now and then, cut away to something happening elsewhere in town.
+let meanwhileT = 150 + Math.random() * 90;
+function meanwhileTick(dt) {
+  if (!CIN || cine || !isFirst() || state.cutscenes === false || state.meanwhile === false || ui.photo || $('modal').classList.contains('open') || level(state) < 2) return;
+  if (state.carrying != null || duel || song) return;
+  meanwhileT -= dt;
+  if (meanwhileT > 0) return;
+  meanwhileT = 200 + Math.random() * 160;
+  playMeanwhile();
+}
+function playMeanwhile(force = false) {
+  if (!CIN || !fp) return false;
+  const m = CIN.meanwhile(fp, state);
+  const card = { from: 'eye', to: 'eye', look: 'eye', dur: 1.4, slam: ['Meanwhile…', 'Meanwhile, elsewhere…', 'At that very moment…', 'Little did they know…', 'Meanwhile…'][Math.floor(Math.random() * 5)], sfx: 'scratch' };
+  return playScene('meanwhile', [card, ...m.shots], null, { force, once: false, style: m.style, gag: m.gag });
 }
 const skipScene = () => { if (cine) fp.skipScene(); };
 // A window that pops up over a scene (help, events) cuts it short: it plays again afterwards.
@@ -845,20 +925,20 @@ const SCENES = {
   ],
   meet: {
     chief: () => [
-      { from: [0, 1.8, 22.5], to: [0, 2.6, 25.5], look: [0, 4, 32], lookTo: [0, 7.4, 32], dur: 3.2, shake: 0.02, sfx: 'roar', cap: ['Signal Vault', 'CHIEF PONTIAC.EXE', 'Rogue factory automaton'], ...rageOn('chief', 1) },
+      { from: [0, 1.8, 22.5], to: [0, 2.6, 25.5], look: [0, 4, 32], lookTo: [0, 7.4, 32], dur: 3.2, shake: 0.02, sfx: 'roar', slam: 'BOSS FIGHT', cap: ['Signal Vault', 'CHIEF PONTIAC.EXE', 'Rogue factory automaton'], ...rageOn('chief', 1) },
       { from: [-2.5, 7.8, 25.5], to: [1.5, 7.7, 27.6], look: [0, 7.6, 32], dur: 2.6, shake: 0.06, cap: ['', '“YOUR RELAYS… ARE MINE.”'], ...rageOn('chief', 1.4) },
     ],
     serpent: () => [
-      { from: [-2.5, 2, 27], to: [-4.8, 3, 31], look: [-6.6, 2.5, 36.2], lookTo: [-6.6, 5, 36.2], dur: 3.4, shake: 0.03, sfx: 'roar', cap: ['Signal Vault · lower deck', 'THE SPOOL SERPENT', 'A runaway filament feed, coiled and furious'], ...rageOn('serpent', 1.2) },
+      { from: [-2.5, 2, 27], to: [-4.8, 3, 31], look: [-6.6, 2.5, 36.2], lookTo: [-6.6, 5, 36.2], dur: 3.4, shake: 0.03, sfx: 'roar', slam: 'BOSS FIGHT', cap: ['Signal Vault · lower deck', 'THE SPOOL SERPENT', 'A runaway filament feed, coiled and furious'], ...rageOn('serpent', 1.2) },
     ],
     kraken: () => [
-      { from: [35, 2.2, 7], to: [38, 3, 10.5], look: [41.6, 1, 14.8], lookTo: [41.6, 4.5, 14.8], dur: 3.6, shake: 0.04, sfx: 'roar', cap: ['Harbour Row · the deep berth', 'THE TIDEWATER KRAKEN', 'Something big lives under the dock'], ...rageOn('kraken', 1.2) },
+      { from: [35, 2.2, 7], to: [38, 3, 10.5], look: [41.6, 1, 14.8], lookTo: [41.6, 4.5, 14.8], dur: 3.6, shake: 0.04, sfx: 'roar', slam: 'BOSS FIGHT', cap: ['Harbour Row · the deep berth', 'THE TIDEWATER KRAKEN', 'Something big lives under the dock'], ...rageOn('kraken', 1.2) },
     ],
   },
   win: {
-    chief: () => [{ from: [-7, 3, 25], to: [7, 4, 25], look: [0, 6.5, 32], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', 0, 32.4), cap: ['Victory', 'Chief Pontiac.EXE is offline', 'Reactor core lamps unlocked · something stirs on the lower deck…'] }],
-    serpent: () => [{ from: [-12, 3, 31], to: [-1, 3.5, 31], look: [-6.6, 3.5, 36.2], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', -6.6, 36.2), cap: ['Victory', 'The Spool Serpent is tamed', 'Serpent coil lamps unlocked'] }],
-    kraken: () => [{ from: [33, 3, 8.5], to: [40, 3.5, 7], look: [41.6, 1.5, 14.8], dur: 4.6, sfx: 'fanfare', start: () => fp.celebrate('boss', 40.5, 17), cap: ['Victory', 'The Kraken sinks back into the deep', 'Kraken trophies unlocked'] }],
+    chief: () => [{ from: [-7, 3, 25], to: [7, 4, 25], look: [0, 6.5, 32], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', 0, 32.4), cap: ['Victory', 'Chief Pontiac.EXE is offline', 'Reactor core lamps unlocked · something stirs on the lower deck…'] }],
+    serpent: () => [{ from: [-12, 3, 31], to: [-1, 3.5, 31], look: [-6.6, 3.5, 36.2], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', -6.6, 36.2), cap: ['Victory', 'The Spool Serpent is tamed', 'Serpent coil lamps unlocked'] }],
+    kraken: () => [{ from: [33, 3, 8.5], to: [40, 3.5, 7], look: [41.6, 1.5, 14.8], dur: 4.6, sfx: 'fanfare', slam: 'VICTORY!', start: () => fp.celebrate('boss', 40.5, 17), cap: ['Victory', 'The Kraken sinks back into the deep', 'Kraken trophies unlocked'] }],
   },
   harbor: () => [
     { from: [8, 7, 1.5], to: [30, 5, 1.5], look: [20, 2, 1.5], lookTo: [40, 2, 8], dur: 4.6, sfx: 'chime', cap: ['New district unlocked', 'Harbour Row', 'East along Pike Street: buoy lights and ship kits…'] },
@@ -1492,7 +1572,7 @@ function openHelp() {
       <div><span>⬆️</span><b>Upgrade and automate</b><p>Level each printer up to 5 for up to 1.8× speed. Assistants keep bays busy, a shipping clerk ships boxes, and a supply contract restocks filament, even while you’re away.</p></div>
       <div><span>⭐</span><b>Franchise</b><p>Once a shop earns ${money(M.FRANCHISE_MIN)}, sell it for permanent brand stars (+15% on every payout each) and start over stronger. Printers, upgrades and assistants get pricier the more you own.</p></div>
       <div><span>🚐</span><b>Oakwood deliveries</b><p>From level ${M.DELIVERY_LEVEL}, buy a delivery van (Build → Upgrades). Oakwood families post orders for their homes (Orders tab or the post office). Print them, then send a van, which drives there and pays at the door, or carry the box to the front door yourself for +25%. Arrive before it’s due for +30%.</p></div>
-      <div><span>🚶</span><b>Explore in first person</b><p>Drag to look and use the joystick or <kbd>WASD</kbd> to walk (<kbd>Shift</kbd> runs, arrows turn). Tap a station or press <kbd>E</kbd> to use it. Chat with locals for tips. Day turns to night every few minutes.</p></div>
+      <div><span>🚶</span><b>Explore in first person</b><p>Drag to look and use the joystick or <kbd>WASD</kbd> to walk (<kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps, arrows turn). Tap a station or press <kbd>E</kbd> to use it. Chat with locals for tips. Day turns to night every few minutes.</p></div>
       <div><span>🗺️</span><b>Find the district blueprints</b><p>Use the <b>Map</b> (<kbd>M</kbd>) to travel. Scan the counters at Maker Row and Motor Works to unlock new products and power the Signal Vault. <b>Scan</b> (<kbd>Q</kbd>) points you at hidden objects.</p></div>
       <div><span>🤖</span><b>Beat Chief Pontiac.EXE</b><p>Watch the boss flash a relay pattern, then echo it with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> before the timer runs out. Later phases scramble the relays and make you echo backwards. Win to unlock reactor core lamps and the <b>Overclocked</b> mode.</p></div>
       <div><span>🐍</span><b>The Spool Serpent</b><p>After the Chief, a second boss wakes in the vault: strike the coils with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> as they cross the line. Hard modes pay big and build a win streak.</p></div>
@@ -1526,8 +1606,11 @@ function openSettings() {
     <label class="toggle">Reduce motion (no shake, confetti or flying coins) <input type="checkbox" id="calmToggle" ${state.reduceMotion ? 'checked' : ''}></label>
     <label class="toggle">Colour-blind friendly colours <input type="checkbox" id="cbToggle" ${state.cbMode ? 'checked' : ''}></label>
     <label class="toggle">Cutscenes (first visits, boss intros and victories) <input type="checkbox" id="cineToggle" ${state.cutscenes !== false ? 'checked' : ''}></label>
+    <label class="toggle">Random “Meanwhile…” scenes <input type="checkbox" id="mwToggle" ${state.meanwhile !== false ? 'checked' : ''}></label>
+    <label class="toggle">Gags in cutscenes (UFOs, ducks, pigeons…) <input type="checkbox" id="gagToggle" ${state.cineGags !== false ? 'checked' : ''}></label>
+    <div class="field">Cutscene director<div class="seg" id="cineStyle">${[['random', '🎲 Random'], ['classic', '🎬 Classic']].map(([k, l]) => `<button class="${(state.cineStyle || 'random') === k ? 'on' : ''}" data-cs="${k}">${l}</button>`).join('')}</div></div>
     <label class="toggle">Footsteps <input type="checkbox" id="stepToggle" ${state.footsteps !== false ? 'checked' : ''}></label>
-    <button class="cta alt" data-act="replayintro">🎬 Replay the intro</button>
+    <div class="row2"><button class="cta alt" data-act="replayintro">🎬 Replay the intro</button><button class="cta alt" data-act="meanwhile">🎲 Random scene</button></div>
     <div class="sec">Save code</div>
     <p class="note">Progress saves automatically in this browser only. Copy a save code to keep a backup or move your shop to another device, then paste it there.</p>
     <div class="row2"><button class="cta alt" data-act="exportsave">📤 Show my save code</button><button class="cta alt" data-act="importsave">📥 Load a save code</button></div>
@@ -1541,6 +1624,9 @@ function openSettings() {
   $('cbToggle').onchange = e => { state.cbMode = e.target.checked; applyStyle(); commit(); };
   $('cineToggle').onchange = e => { state.cutscenes = e.target.checked; commit(); };
   $('stepToggle').onchange = e => { state.footsteps = e.target.checked; commit(); };
+  $('mwToggle').onchange = e => { state.meanwhile = e.target.checked; commit(); };
+  $('gagToggle').onchange = e => { state.cineGags = e.target.checked; commit(); };
+  $('cineStyle').onclick = e => { const b = e.target.closest('[data-cs]'); if (!b) return; state.cineStyle = b.dataset.cs; $('cineStyle').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); sfx.click(); commit(); };
   $('sndToggle').onchange = e => { sfx.enabled = e.target.checked; syncSound(); commit(); };
   $('musToggle').onchange = e => { state.music = e.target.checked; syncSound(); commit(); };
   $('vol').oninput = e => { sfx.volume = +e.target.value; sfx.ensure(); sfx.click(); commit(); };
@@ -2204,6 +2290,7 @@ document.addEventListener('click', e => {
     case 'help': openHelp(); break;
     case 'close': closeModal(); break;
     case 'cineskip': skipScene(); break;
+    case 'meanwhile': closeModal(); if (!isFirst()) setView('first'); queueScene(() => playMeanwhile(true)); break;
     case 'replayintro': closeModal(); if (!isFirst()) setView('first'); queueScene(() => playScene('intro', SCENES.intro(), null, { force: true, once: false })); break;
     case 'reset':
       if (b.dataset.armed) { try { store.removeItem(M.SAVE_KEY); } catch {} resetting = true; location.reload(); }
@@ -2290,6 +2377,7 @@ let fp = null, FPB = null;
 try {
   const mod = await import('./fp.js');
   FPB = mod.FP_BAYS;
+  CIN = await import('./cinema.js').catch(e => { console.warn('cinema', e); return null; });
   fp = new mod.FirstPerson($('fp'), {
     state,
     blocked: () => $('modal').classList.contains('open'),
@@ -2311,7 +2399,10 @@ try {
     onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
     onSplat: () => { const s = $('splat'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); sfx.burst?.(0.2, 300, 2200, 0.35); toast('❄️ Splat! Got you back.', '', 1800); },
     onSnowPoof: d => { if (d < 14) sfx.burst?.(0.09, 500, 3000, 0.12 * (1 - d / 14)); },
+    onGagFx: gagFx,
     onStep: kind => { if (state.footsteps !== false) sfx.footstep(kind); },
+    onJump: () => { if (state.footsteps !== false) sfx.burst?.(0.08, 400, 1800, 0.07); bumpFun('jumps'); },
+    onLand: k => { if (state.footsteps !== false) { sfx.footstep(fp.zone === 'foundry' ? 'floor' : 'street'); if (k > 0.5) sfx.tone(80, 0.08, 'sine', 0, 0.12 * k); } },
     onWeather: k => { state.weather = k; if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] + (M.WET_WEATHER.includes(k) ? ' Doorstep deliveries tip +20% while it lasts.' : '') || weatherName(k), '', 4200); },
     stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
     onHint: (st, near) => {
@@ -2332,7 +2423,7 @@ const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, f
 // Phones: the 3D view fills the space between the header and the fixed tab bar.
 { const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
-window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
+window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; } };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2393,7 +2484,7 @@ function frame(t) {
   bgTick = $('modal').classList.contains('open') ? (bgTick + 1) % 5 : 0;
   state.weather = isFirst() ? fp.wx?.kind : null;
   sfx.ambience?.(isFirst() && fp.wx ? fp.wx.rain : 0, isFirst() && fp.wx ? Math.max(fp.wx.snow * 0.7, fp.wx.fog * 0.3, fp.wx.rain * 0.4) : 0);
-  if (isFirst()) { fp.update(dt); if (!cine) eggs?.tick(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
+  if (isFirst()) { fp.update(dt); CIN?.updateGags(fp, dt); meanwhileTick(dt); if (!cine) eggs?.tick(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
   else { world.update(dt); if (bgTick === 0) world.render(now); }
   if (dirty) { renderUI(); dirty = false; }
   liveUpdate(now, dt);
@@ -2420,14 +2511,15 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12b';
+const NEWS_ID = 'news-2026-12c';
 const NEWS = [
+  ['🎬', 'Cutscenes, but unhinged', 'Every scene gets a random director: blockbuster, anime, noir, VHS, nature documentary, silent film, found footage, sports replay, telenovela or 8-bit. Watch out for UFOs, giant ducks and pigeons. And now and then… <i>meanwhile</i>.'],
+  ['🕺', 'Neighbours with moves', 'Everyone has their own walk, blinks, talks with their hands and has new habits: dancing, jumping jacks, yawning, sneezing, shivering in the snow.'],
+  ['🏃', 'Better first person', 'Momentum, footstep head bob, a sprint zoom, camera lean, and <kbd>Space</kbd> to jump.'],
   ['📷', 'Photo mode', 'Press <kbd>P</kbd> (or 📷) in first person. Pick a filter, scrub the time and weather, then snap a picture to keep.'],
   ['🎄', 'Holiday season', 'String lights over Pike Street, a tree in the park, wreaths on every door, and seasonal orders: ornaments, cookie cutters and silk menorahs.'],
   ['🗓️', 'Advent calendar', 'Every day from December 1 to 24, open a door (the 🎁 button) for cash, filament or XP. Door 24 is the big one.'],
   ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back, Biscuit plays fetch) and <kbd>N</kbd> to build a snowman.'],
-  ['🌧️', 'Weather', 'Rain, fog and snow roll through Pontiac. Hand-delivered town boxes earn a +20% tip in bad weather.'],
-  ['🥚', '49 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
 ];
 function openNews() {
   openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => (n[1] !== "Holiday season" || M.holidayOn()) && (n[1] !== "Advent calendar" || M.adventDay())).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);

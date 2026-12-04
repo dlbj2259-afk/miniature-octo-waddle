@@ -99,6 +99,22 @@ export class Sfx {
   setBoss(level) { this.boss = level; }
   whoosh() { this.tone(160, 0.45, 'triangle', 0, 0.16, 380); }
   sting() { [196, 247, 294, 392].forEach((f, i) => this.tone(f, 1.1, 'triangle', i * 0.05, 0.14)); }
+  // Cutscene sounds: trailer horns, record scratches, dramatic stings and the odd UFO.
+  braam() { [55, 55.6, 82.4, 110].forEach((f, i) => this.tone(f, 1.6, 'sawtooth', i * 0.01, i < 2 ? 0.3 : 0.16, -4)); this.burst(0.5, 40, 300, 0.25); }
+  impact() { this.tone(70, 0.4, 'sine', 0, 0.5, -40); this.burst(0.18, 200, 3000, 0.3); }
+  scratch() { this.tone(900, 0.12, 'sawtooth', 0, 0.18, -700); this.tone(300, 0.16, 'sawtooth', 0.11, 0.16, 800); this.burst(0.25, 1200, 5000, 0.12); }
+  dun() { [[294, 0], [277, 0.35], [262, 0.7]].forEach(([f, w], i) => this.tone(f, i === 2 ? 1.2 : 0.3, 'sawtooth', w, 0.2)); this.tone(73, 1.6, 'square', 0.7, 0.2, -10); }
+  boom() { this.tone(60, 0.9, 'sine', 0, 0.6, -35); this.burst(0.9, 60, 900, 0.45); this.burst(0.3, 800, 4000, 0.2, 0.05); }
+  thunder() { this.burst(1.6, 40, 500, 0.5); this.burst(0.25, 500, 3000, 0.25); this.tone(45, 1.4, 'sine', 0, 0.4, -10); }
+  ufo() { for (let i = 0; i < 8; i++) this.tone(600 + (i % 2) * 300, 0.18, 'sine', i * 0.15, 0.12, (i % 2 ? -250 : 250)); }
+  bark() { this.tone(420, 0.08, 'sawtooth', 0, 0.25, -200); this.tone(380, 0.1, 'sawtooth', 0.14, 0.22, -180); }
+  quack() { this.tone(520, 0.14, 'sawtooth', 0, 0.22, -180); this.tone(500, 0.16, 'sawtooth', 0.2, 0.2, -200); }
+  coo() { [0, 0.3].forEach(w => { this.tone(420, 0.12, 'sine', w, 0.16, -80); this.tone(360, 0.18, 'sine', w + 0.12, 0.14, -40); }); }
+  horn() { this.tone(98, 1.1, 'sawtooth', 0, 0.25); this.tone(147, 1.1, 'sawtooth', 0, 0.16); }
+  beat() { for (let i = 0; i < 8; i++) { this.tone(65, 0.12, 'sine', i * 0.25, 0.45, -30); if (i % 2) this.burst(0.06, 4000, 9000, 0.12, i * 0.25); } [523, 659, 784, 659].forEach((f, i) => this.tone(f, 0.2, 'square', 0.5 + i * 0.25, 0.08)); }
+  tape() { this.tone(160, 0.05, 'square', 0, 0.2); this.burst(0.4, 2000, 8000, 0.1, 0.04); }
+  sparkle() { [1568, 2093, 2637, 3136].forEach((f, i) => this.tone(f, 0.25, 'sine', i * 0.05, 0.1)); }
+  piano() { [262, 330, 392, 523, 392, 330].forEach((f, i) => this.tone(f, 0.22, 'triangle', i * 0.13, 0.18)); }
   chat() { [0, 1, 2].forEach(i => this.tone(300 + Math.random() * 260, 0.05, 'triangle', i * 0.07, 0.18)); }
 
   // ---------- music ----------

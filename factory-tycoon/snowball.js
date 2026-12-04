@@ -31,6 +31,10 @@ function spawn(f, pos, vel, from, npc = null) {
 
 // An NPC throws back at the player: aim with a lob that lands on the camera.
 function throwBack(f, n) {
+  n.throw = 0.6;   // wind up first (fp.js animates the arm), then let fly
+  setTimeout(() => lob(f, n), 300);
+}
+function lob(f, n) {
   const P = f.pose, dx = P.x - n.x, dz = P.z - n.z, d = Math.hypot(dx, dz), T = Math.max(0.35, d / 11);
   spawn(f, { x: n.x + dx / d * 0.4, y: 1.5, z: n.z + dz / d * 0.4 }, { x: dx / T, y: (1.62 - 1.5) / T + 0.5 * G * T, z: dz / T }, 'npc', n);
 }
@@ -45,7 +49,7 @@ export function updateSnowballs(f, dt) {
     if (b.from === 'player') {
       for (const n of f.npcs || []) {
         if (Math.abs(b.x - n.x) < 0.45 && Math.abs(b.z - n.z) < 0.45 && b.y > 0.2 && b.y < 2.0) {
-          done = true; f.say(n, HIT_LINES[Math.floor(Math.random() * HIT_LINES.length)], 2.4); n.wave = 1.1;
+          done = true; f.say(n, HIT_LINES[Math.floor(Math.random() * HIT_LINES.length)], 2.4); n.hit = 0.9; n.wave = 0; n.wait = Math.max(n.wait, 1); n.idle = 'look';
           f.game.onSnowHit?.(n);
           if (Math.random() < 0.55) setTimeout(() => throwBack(f, n), 900 + Math.random() * 600);
           break;

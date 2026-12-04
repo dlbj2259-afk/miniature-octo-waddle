@@ -89,9 +89,28 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   times and they give you a thank-you gift. A ❗ floats over anyone who still has something new to tell you. Dana's dog Biscuit follows her around Pike Street. Walk up and pet him.
   Nell fishes at Harbour Row and young Ollie hangs around Pike Street's east end. In Oakwood, Mayor June strolls
   around the gazebo, Postie Ray walks his round, Mrs. Kowalski tends Maple Avenue and Benny plays on the sidewalk.
+- **Body language**: everyone has their own walk (strolling, bouncy, swaggering, brisk or shuffling), blinks,
+  moves their mouth when they talk, gestures mid-sentence and nods along when listening. Idle habits include
+  checking a watch, scratching their head, dancing, jumping jacks, yawning, sneezing and, on snowy days,
+  shivering. They laugh at each other's jokes, stagger when a snowball hits them (then wind up and throw one
+  back), stop to clap and point at fireworks, and the dog gets the zoomies and tilts his head at you.
 - **Cutscenes**: a letterboxed intro, first visits to each district, a first-meeting scene for each boss, a
   victory scene after each first clear, the Harbour Row reveal and a scene for every franchise. Each plays
   once; skip with `Esc`/`Space` or the Skip button, turn them off or replay the intro in Settings.
+  Every scene is shot by a random **director**: Blockbuster (trailer voice, lens flare), Anime (speed lines,
+  zoom punches), Film noir (black and white, rain), VHS tape, Nature documentary, Silent film (intertitles,
+  iris wipes), Found footage (shaky, REC), Sports replay (slow-mo), Telenovela (dramatic zooms) or 8-bit
+  (chunky pixels). Each brings its own colour grade, captions, transitions and camera habits (orbits, dutch
+  angles, dolly zooms, hand-held wobble), and a scene may be crashed by a random gag: a UFO abducting a cow,
+  a giant rubber duck, a flock of pigeons, a meteor, the legendary Sky Benchy, a disco ball (the whole street
+  dances), a hot-air balloon, Biscuit sprinting through, fireworks, a pigeon landing on the lens, a phone
+  notification from Mom… Now and then the game also cuts away to a random **“Meanwhile…”** scene somewhere
+  in town (neighbour drama, the Chief plotting, the Kraken waving, Oakwood refreshing its tracking page).
+  Settings let you pick Random or Classic direction, turn gags or Meanwhile scenes off, or play a random
+  scene on demand.
+- **First person feel**: movement has momentum, the head bob follows your footsteps, sprinting widens the
+  view, strafing and turning lean the camera, `Space` jumps, and the scanner in your hand sways, lags behind
+  turns and jabs forward when you use something. Reduce motion turns the camera effects off.
 - **Smoother start**: after your first three hand deliveries the guide can ship boxes for you without the walk
   (carrying one to the belt still pays +10%). You start with 2.5 kg of PLA, and tapping a bay that is out of
   filament buys a spool and starts the print. Each franchise opens with an extra printer for every two brand stars
@@ -122,7 +141,7 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
 
-Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn), tap a station or press `E` to use it, `M` map,
+Controls: drag to look, `WASD` to walk (`Shift` runs, arrows turn, `Space` jumps), tap a station or press `E` to use it, `M` map,
 `Q` scan, `F` throw a snowball and `N` build a snowman (snowy days), `P` photo mode, `G` follow the guide, `V` switch between first person and overview, `1`–`4` tabs, `Space` to lock a tune, `1`–`3` relays and serpent lanes, `R` restock,
 `H` take the hot order, `C` claim a finished objective, `U` buy the cheapest bay upgrade, `B` fix the
 current power cut or jam, `J` field journal, `?` help.
@@ -142,6 +161,7 @@ Touch devices get an on-screen joystick.
 | `holiday.js` | Seasonal decorations: street lights, the park tree, wreaths |
 | `snowball.js` | Snowball throwing, hits and throw-backs, snowmen |
 | `fireworks.js` | Fireworks shows: shells, trails and burst patterns |
+| `cinema.js` | Cutscene directors, camera spice, gags and the random “Meanwhile…” scenes |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

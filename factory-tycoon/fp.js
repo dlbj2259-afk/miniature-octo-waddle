@@ -46,12 +46,21 @@ const C = hex => new THREE.Color(hex);
 const rng = seed => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
 // Quality tiers: pixel ratio cap, shadow map size, bloom, extra point lights.
+// Walking styles: cadence, stride, arm swing, hip sway, bounce and forward lean.
+const GAITS = [
+  { name: 'stroll', cad: 1, stride: 1, swing: 1, sway: 1, bounce: 1, lean: 0.4 },
+  { name: 'bouncy', cad: 1.15, stride: 0.9, swing: 1.3, sway: 0.7, bounce: 2.6, lean: 0 },
+  { name: 'swagger', cad: 0.85, stride: 1.1, swing: 1.4, sway: 2.4, bounce: 1.2, lean: -0.3 },
+  { name: 'brisk', cad: 1.25, stride: 1.05, swing: 0.8, sway: 0.5, bounce: 0.7, lean: 1.8 },
+  { name: 'shuffle', cad: 1.3, stride: 0.55, swing: 0.45, sway: 0.8, bounce: 0.4, lean: 1 },
+];
 export const TIERS = {
   high: { pr: 2, shadow: 2048, bloom: true, lights: true },
   medium: { pr: 1.5, shadow: 1024, bloom: false, lights: true },
   low: { pr: 1, shadow: 0, bloom: false, lights: false },
 };
 
+const IDLES = ['look', 'phone', 'stretch', 'look', 'watch', 'scratch', 'dance', 'jacks', 'yawn', 'sneeze', 'phone'];
 const SMOKE_DAY = C('#dfe3ea'), SMOKE_NIGHT = C('#3a3f50');
 const SKY = {
   day: { top: C('#2d6cc0'), hor: C('#b4d3ec'), bot: C('#7b8794') },
@@ -1121,8 +1130,8 @@ export class FirstPerson {
   }
 
   // ---------- people: pedestrians, assistants, shipping clerk ----------
-  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false }) {
-    const g = new THREE.Group();
+  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false, gait = null }) {
+    const g = new THREE.Group(); g.userData.person = true;
     const part = (w, h, d, col, parent, x, y, z, rr = 0.32) => {
       const geo = this.roundOK ? roundedBox(w, h, d, Math.min(w, h, d) * rr, rr >= 0.45 && Math.min(w, h, d) > 0.1 ? 2 : 1) : this.geo;
       const m = new THREE.Mesh(geo, this.mat(col, null, { rough: 0.85 })); if (!this.roundOK) m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m;
@@ -1135,13 +1144,16 @@ export class FirstPerson {
     // The head sits on its own pivot so it can turn, nod and look down at a phone.
     const hg = new THREE.Group(); hg.position.set(0, 1.66, 0); g.add(hg);
     const head = part(0.3, 0.32, 0.3, skin, hg, 0, 0, 0, 0.45);
+    // Face parts are kept so people can blink, raise their brows and move their mouths when they talk.
+    const eyes = [], brows = [];
     for (const x of [-0.068, 0.068]) {
-      part(0.06, 0.07, 0.02, '#f6f3ee', hg, x, 0.03, -0.146, 0.45);
-      part(0.034, 0.045, 0.02, '#1b1f26', hg, x, 0.025, -0.153, 0.45);
-      part(0.07, 0.018, 0.02, hair, hg, x, 0.085, -0.148, 0.45);
+      eyes.push(part(0.06, 0.07, 0.02, '#f6f3ee', hg, x, 0.03, -0.146, 0.45));
+      eyes.push(part(0.034, 0.045, 0.02, '#1b1f26', hg, x, 0.025, -0.153, 0.45));
+      brows.push(part(0.07, 0.018, 0.02, hair, hg, x, 0.085, -0.148, 0.45));
     }
     part(0.045, 0.06, 0.04, skin, hg, 0, -0.02, -0.16, 0.45);
-    part(0.09, 0.022, 0.02, '#9a4b3e', hg, 0, -0.085, -0.146, 0.45);
+    const mouth = part(0.09, 0.022, 0.02, '#9a4b3e', hg, 0, -0.085, -0.146, 0.45);
+    for (const m of [...eyes, ...brows, mouth]) m.userData.base = m.scale.clone();
     if (hat) {
       const dome = new THREE.Mesh(this.hatGeo ||= new THREE.SphereGeometry(0.175, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.mat(hat, null, { rough: 0.45 }));
       dome.scale.y = 0.85; dome.position.y = 0.1; hg.add(dome);
@@ -1153,7 +1165,8 @@ export class FirstPerson {
     blob.position.y = 0.04; g.add(blob);
     if (kid) g.scale.setScalar(0.72);
     this.scene.add(g); this.cullable(g);
-    return { g, legs, arms, torso, head, hg, phone, phase: Math.random() * 6, lift: 0 };
+    return { g, legs, arms, torso, head, hg, phone, eyes, brows, mouth, phase: Math.random() * 6, lift: 0, gait: gait || GAITS[Math.floor(Math.random() * GAITS.length)],
+      blinkT: 1 + Math.random() * 4, speak: 0, open: 0, browUp: 0, walkAmt: 0 };
   }
   // People and vehicles are made of many small parts, so hide the ones far from the camera (the fog hides them
   // anyway). Groups whose visibility the game sets every frame (own) are only ever hidden here, never shown.
@@ -1166,22 +1179,46 @@ export class FirstPerson {
     }
   }
   pose3(p, x, z, yaw) { p.g.position.x = x; p.g.position.z = -z; p.g.rotation.y = -yaw; }
+  // Walk cycle, idle sway, breathing, blinking and talking. Raising an arm forward is a positive x rotation.
+  // Everything here is the default pose for the frame: updatePeople layers gestures on top afterwards.
   animate(p, dt, speed, work = 0) {
-    const k = Math.min(1, dt * 10);
-    if (speed > 0.05) {
-      p.phase += dt * speed * 5.2;
-      const a = Math.sin(p.phase) * Math.min(1, speed / 1.3) * 0.6;
-      p.legs[0].rotation.x = a; p.legs[1].rotation.x = -a; p.arms[0].rotation.x = -a * 0.8; p.arms[1].rotation.x = a * 0.8;
+    const k = Math.min(1, dt * 10), G = p.gait, t = this.t;
+    p.walkAmt += ((speed > 0.05 ? Math.min(1, speed / 1.3) : 0) - p.walkAmt) * Math.min(1, dt * 7);
+    const W = p.walkAmt;
+    if (speed > 0.05) p.phase += dt * speed * 5.2 * G.cad;
+    const s = Math.sin(p.phase), c = Math.cos(p.phase);
+    if (W > 0.02) {
+      const a = s * W * 0.6 * G.stride;
+      p.legs[0].rotation.x = a; p.legs[1].rotation.x = -a;
+      p.arms[0].rotation.x = -a * 0.8 * G.swing; p.arms[1].rotation.x = a * 0.8 * G.swing;
     } else {
       for (const l of p.legs) l.rotation.x *= 0.85;
-      p.arms[0].rotation.x *= 0.85;
-      p.arms[1].rotation.x = work ? -1.1 + Math.sin(this.t * 7 + p.phase) * 0.25 * work : p.arms[1].rotation.x * 0.85;
-      if (work) p.arms[0].rotation.x = -0.9 + Math.cos(this.t * 6 + p.phase) * 0.2;
+      p.arms[0].rotation.x *= 0.85; p.arms[1].rotation.x *= 0.85;
     }
-    p.arms[0].rotation.z += (0 - p.arms[0].rotation.z) * k; p.arms[1].rotation.z += (0 - p.arms[1].rotation.z) * k;
+    if (work) { p.arms[1].rotation.x = 1.1 + Math.sin(t * 7 + p.phase) * 0.25 * work; p.arms[0].rotation.x = 0.9 + Math.cos(t * 6 + p.phase) * 0.2 * work; }
+    for (const l of [...p.arms, ...p.legs]) l.rotation.z += (0 - l.rotation.z) * k;
+    // Hips twist and the shoulders counter-swing; swaggering walkers roll a lot, brisk ones lean in.
+    p.torso.rotation.y = s * 0.13 * G.sway * W;
+    p.torso.rotation.z = c * 0.035 * G.sway * W;
+    p.torso.rotation.x = -0.07 * G.lean * W;
+    p.hg.rotation.z = -c * 0.05 * G.sway * W + Math.sin(t * 0.7 + p.phase) * 0.03 * (1 - W);
+    // Standing still: a slow weight shift from foot to foot.
+    p.g.rotation.x = 0; p.g.rotation.z = Math.sin(t * 0.9 + p.phase) * 0.022 * (1 - W);
     // Breathing, plus a little hop when someone celebrates.
-    p.torso.scale.y = (this.roundOK ? 1 : 0.62) * (1 + Math.sin(this.t * 2.2 + p.phase) * 0.018);
-    p.g.position.y = (speed > 0.05 ? Math.abs(Math.sin(p.phase)) * 0.04 : 0) + p.lift;
+    p.torso.scale.y = (this.roundOK ? 1 : 0.62) * (1 + Math.sin(t * 2.2 + p.phase) * 0.018);
+    p.g.position.y = Math.abs(s) * 0.05 * G.bounce * W + p.lift;
+    // Face: blink every few seconds, chatter while speaking, brows up when surprised.
+    p.blinkT -= dt;
+    if (p.blinkT < -0.13) p.blinkT = 1.5 + Math.random() * 4.5 - (Math.random() < 0.15 ? 1.3 : 0);
+    const shut = p.blinkT < 0 ? 0.12 : 1;
+    for (const e of p.eyes) e.scale.y = e.userData.base.y * shut;
+    p.speak = Math.max(0, p.speak - dt);
+    const jaw = Math.max(p.open, p.speak > 0 ? Math.abs(Math.sin(t * 17 + p.phase)) * 0.6 + Math.abs(Math.sin(t * 7.3)) * 0.4 : 0);
+    const mb = p.mouth.userData.base;
+    p.mouth.scale.y = mb.y * (1 + jaw * 3.2); p.mouth.scale.x = mb.x * (1 - jaw * 0.25);
+    p.mouth.position.y = -0.085 - jaw * 0.012;
+    for (const b of p.brows) b.position.y = 0.085 + p.browUp * 0.025;
+    p.open *= Math.max(0, 1 - dt * 4); p.browUp *= Math.max(0, 1 - dt * 3);
   }
   // Turn the head toward a world yaw (relative to the body), clamped to what a neck can do.
   lookYaw(p, bodyYaw, want, dt, pitch = 0) {
@@ -1193,10 +1230,10 @@ export class FirstPerson {
   buildPeople() {
     const r = rng(77);
     this.npcs = NPCS.map((n, i) => {
-      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid });
+      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid, gait: GAITS[n.kid ? 1 : Math.floor(r() * GAITS.length)] });
       for (const m of [p.torso, p.head]) { m.userData.station = { kind: 'npc', id: i }; this.pickables.push(m); }
       const [x, z] = n.lane[0];
-      return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0 };
+      return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0, hit: 0, laugh: 0 };
     });
     // Umbrellas for wet days: most pedestrians carry one, opened when it rains (or snows hard).
     const UMB = ['#d8343f', '#2f6fb0', '#ffcc33', '#2a2f38', '#3fae6a', '#bc5cc9'];
@@ -1247,7 +1284,7 @@ export class FirstPerson {
     this.scene.add(g);
     void body;
     this.cullable(g);
-    this.dog = { g, head, legs, tail, x: -25, z: 1.2, yaw: 0, phase: 0, pet: 0, sit: 0, say: '', sayT: 0, barkCd: 0, name: 'Biscuit' };
+    this.dog = { g, head, legs, tail, x: -25, z: 1.2, yaw: 0, phase: 0, pet: 0, sit: 0, say: '', sayT: 0, barkCd: 0, zoom: 0, za: 0, zc: [0, 0], cineRun: null, name: 'Biscuit' };
   }
   petDog() { const d = this.dog; if (!d) return; d.pet = 2.4; d.say = '❤️ Woof!'; d.sayT = 2.2; this.sparks.burst(d.x, 1, d.z, ['#ff7aa8', '#ffd1e0'], 24, 1.2, 2, 0.8); }
   updateDog(dt) {
@@ -1281,6 +1318,16 @@ export class FirstPerson {
     }
     if (F) { /* fetching: handled above */ }
     else if (d.pet > 0) { d.pet -= dt; const want = Math.atan2(P.x - d.x, P.z - d.z); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 6); }
+    else if (d.zoom > 0 || d.cineRun) {
+      // Zoomies: tear around in a tight loop (or, in a cutscene, sprint straight through the shot).
+      let gx, gz;
+      if (d.cineRun) { const R = d.cineRun; R.t += dt; const q = Math.min(1, R.t / R.dur); gx = R.a[0] + (R.b[0] - R.a[0]) * q; gz = R.a[1] + (R.b[1] - R.a[1]) * q; if (R.t === dt) { d.x = R.a[0]; d.z = R.a[1]; } if (q >= 1) d.cineRun = null; }
+      else { d.zoom -= dt; d.za += dt * 4.4; gx = d.zc[0] + Math.cos(d.za) * 1.4; gz = d.zc[1] + Math.sin(d.za) * 1.4; }
+      const zx = gx - d.x, zz = gz - d.z, zd = Math.hypot(zx, zz) || 1e-3;
+      speed = Math.min(7, zd * 12); const st = Math.min(zd, speed * dt);
+      d.x += zx / zd * st; d.z += zz / zd * st; speed = Math.max(speed, 5);
+      const want = Math.atan2(zx, zz); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 14);
+    }
     else if (dist > 0.25) {
       speed = Math.min(o.speed * 1.35, dist * 2.2); const st = Math.min(dist, speed * dt);
       d.x += dx / dist * st; d.z += dz / dist * st;
@@ -1291,8 +1338,13 @@ export class FirstPerson {
     const a = speed > 0.1 ? Math.sin(d.phase) * 0.6 : 0;
     d.legs[0].rotation.x = a; d.legs[3].rotation.x = a; d.legs[1].rotation.x = -a; d.legs[2].rotation.x = -a - d.sit * 1.2; d.legs[3].rotation.x -= d.sit * 1.2;
     d.g.rotation.x = 0; d.g.position.y = speed > 0.1 ? Math.abs(Math.sin(d.phase)) * 0.05 : 0;
-    d.tail.rotation.y = Math.sin(this.t * (d.pet > 0 ? 22 : speed > 0.1 ? 10 : 5)) * (d.pet > 0 ? 0.8 : 0.45);
+    d.tail.rotation.y = Math.sin(this.t * (d.pet > 0 || d.zoom > 0 ? 22 : speed > 0.1 ? 10 : Math.hypot(P.x - d.x, P.z - d.z) < 3 ? 16 : 5)) * (d.pet > 0 ? 0.8 : 0.45);
     d.head.rotation.x = d.sit * 0.15 + (d.pet > 0 ? Math.sin(this.t * 8) * 0.12 : 0);
+    // Head tilt when the player stands close; the odd burst of zoomies.
+    const dPl = Math.hypot(P.x - d.x, P.z - d.z);
+    d.head.rotation.z += ((d.sit > 0.6 && dPl < 4 ? Math.sin(this.t * 0.8) * 0.35 : 0) - d.head.rotation.z) * Math.min(1, dt * 4);
+    if (!d.zoom && !F && d.sit > 0.8 && dPl < 8 && Math.random() < dt / 30) { d.zoom = 3.2; d.zc = [d.x, d.z]; d.za = 0; d.say = '🐾 ZOOMIES!!'; d.sayT = 2; }
+    if (d.zoom < 0) d.zoom = 0;
     // Bark at the player now and then when close by.
     d.barkCd -= dt; d.sayT -= dt;
     if (d.barkCd <= 0 && Math.hypot(P.x - d.x, P.z - d.z) < 3.2) { d.barkCd = 14 + Math.random() * 10; d.say = Math.random() < 0.5 ? 'Woof!' : '🐾 Arf!'; d.sayT = 1.8; }
@@ -1345,18 +1397,24 @@ export class FirstPerson {
       const line = n && this.game.chatter?.(n);
       if (line) this.say(n, line, 2.5 + line.length * 0.045);
     }
+    const show = this.fw && this.fw.until > this.t, cold2 = cold && (this.wx?.snow || 0) > 0.2;
     for (const n of npcs) {
       let speed = 0, pitch = 0, lookAt = null;
+      const P = n.p, t = this.t;
       const dP = Math.hypot(p.x - n.x, p.z - n.z), toP = Math.atan2(p.x - n.x, p.z - n.z);
       n.sayT -= dt; n.greetCd -= dt;
-      if (n.pending && n.chat > 0 && n.chat <= n.pending.at) { this.say(n, n.pending.text, 2.6); n.pending = null; }
+      if (n.sayT > 0 && n.say !== n.saidLast) { n.saidLast = n.say; P.speak = Math.min(2.4, 0.5 + n.say.length * 0.05); P.browUp = 0.6; }
+      if (n.sayT <= 0) n.saidLast = '';
+      if (n.pending && n.chat > 0 && n.chat <= n.pending.at) { this.say(n, n.pending.text, 2.6); n.pending = null; const m = npcs[n.mate]; if (m && Math.random() < 0.4) m.laugh = 1.3; }
       if (n.cheer > 0) {
         n.cheer -= dt;
-        n.p.lift = Math.abs(Math.sin(n.cheer * 9)) * 0.22;
-        n.p.arms[0].rotation.x = -2.8; n.p.arms[1].rotation.x = -2.8; n.p.arms[0].rotation.z = -0.3; n.p.arms[1].rotation.z = 0.3;
+        P.lift = Math.abs(Math.sin(n.cheer * 9)) * 0.22;
         lookAt = toP;
-      } else n.p.lift *= 0.8;
-      if (n.talk > 0) {
+      } else P.lift *= 0.8;
+      if (n.hit > 0) n.hit -= dt;
+      if (n.laugh > 0) n.laugh -= dt;
+      if (n.hit > 0) { /* staggering after a snowball: stays put */ }
+      else if (n.talk > 0) {
         n.talk -= dt;
         n.yaw += Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw)) * Math.min(1, dt * 6);
         lookAt = toP;
@@ -1365,16 +1423,25 @@ export class FirstPerson {
         const m = npcs[n.mate], want = Math.atan2(m.x - n.x, m.z - n.z);
         n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 5);
         lookAt = want;
+        if (n.sayT <= 0) pitch = Math.sin(t * 5 + n.id) * 0.09;   // listening: nod along
       } else if (n.wait > 0) {
         n.wait -= dt; n.idleT += dt;
         if (n.idle === 'look') lookAt = n.yaw + Math.sin(n.idleT * 1.3) * 1.0;
         if (n.idle === 'phone') pitch = -0.45;
+        if (n.idle === 'watch') { pitch = -0.5; lookAt = n.yaw - 0.45; }
+        if (n.idle === 'yawn') pitch = 0.35 * Math.sin(Math.min(1, n.idleT / 2.4) * Math.PI);
+        if (n.idle === 'sneeze') pitch = n.idleT < 0.9 ? n.idleT * 0.4 : n.idleT < 1.3 ? -0.45 : 0;
+        if (n.idle === 'sky') pitch = 0.6;
       } else {
         const [tx, tz] = n.lane[n.i], dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
         if (d < 0.15) {
           if (n.loop) n.i = (n.i + 1) % n.lane.length;
           else { if (n.i + n.dir >= n.lane.length || n.i + n.dir < 0) n.dir *= -1; n.i += n.dir; }
-          if (Math.random() < 0.45) { n.wait = 2 + Math.random() * 4; n.idle = ['look', 'phone', 'stretch', 'look'][Math.floor(Math.random() * 4)]; n.idleT = 0; }
+          if (Math.random() < 0.5) {
+            const pool = cold2 ? IDLES.concat('shiver', 'shiver') : night ? IDLES.concat('sky') : IDLES;
+            n.idle = pool[Math.floor(Math.random() * pool.length)]; n.idleT = 0; n.idleSaid = false;
+            n.wait = { dance: 4.5, jacks: 3.6, yawn: 3, sneeze: 2.2 }[n.idle] || 2 + Math.random() * 4;
+          }
         } else {
           const ahead = dP < 1.1 && (p.x - n.x) * dx + (p.z - n.z) * dz > 0;
           speed = ahead ? 0 : n.speed * (night ? 0.85 : 1);
@@ -1384,6 +1451,8 @@ export class FirstPerson {
           if (ahead && n.greetCd <= 0) { n.greetCd = 30; this.say(n, 'Pardon me!', 1.6); }
         }
       }
+      // Fireworks overhead: stop and look up.
+      if (show && lookAt == null && n.talk <= 0) { pitch = 0.55; speed *= 0.3; }
       // Notice the player walking up: look over, and wave hello now and then.
       if (lookAt == null && dP < 5 && Math.abs(Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw))) < 1.9) {
         lookAt = toP;
@@ -1392,14 +1461,62 @@ export class FirstPerson {
           const g = GREETS[night ? 'night' : 'day']; this.say(n, g[Math.floor(Math.random() * g.length)], 1.8);
         }
       }
-      this.animate(n.p, dt, speed);
-      this.lookYaw(n.p, n.yaw, lookAt ?? n.yaw, dt, pitch);
-      const P = n.p;
-      P.phone.visible = n.wait > 0 && n.idle === 'phone' && n.talk <= 0 && n.chat <= 0;
-      if (P.phone.visible) P.arms[1].rotation.x = -1.9 + Math.sin(this.t * 3) * 0.05;
-      if (n.wait > 0 && n.idle === 'stretch' && n.idleT < 1.6 && n.talk <= 0) { const k = Math.sin(Math.min(1, n.idleT / 1.6) * Math.PI); P.arms[0].rotation.x = P.arms[1].rotation.x = -3 * k; }
-      if (n.chat > 0) P.arms[(n.id & 1)].rotation.x = -0.6 + Math.sin(this.t * 5 + n.id) * 0.35;
-      if (n.wave > 0) { n.wave -= dt; P.arms[1].rotation.x = -2.6; P.arms[1].rotation.z = 0.25 + Math.sin(this.t * 14) * 0.3; }
+      if (n.laugh > 0) pitch = 0.3;
+      if (n.hit > 0) pitch = 0.25;
+      this.animate(P, dt, speed);
+      this.lookYaw(P, n.yaw, lookAt ?? n.yaw, dt, pitch);
+      // Gestures on top of the walk cycle.
+      const A = P.arms, L = P.legs, idling = n.wait > 0 && n.talk <= 0 && n.chat <= 0 && n.hit <= 0;
+      P.phone.visible = idling && n.idle === 'phone';
+      if (P.phone.visible) { A[1].rotation.x = 1.25 + Math.sin(t * 3) * 0.04; A[1].rotation.z = -0.35; }
+      if (idling) {
+        const f = n.idleT;
+        if (n.idle === 'stretch' && f < 1.6) { const q = Math.sin(Math.min(1, f / 1.6) * Math.PI); A[0].rotation.x = A[1].rotation.x = 3 * q; }
+        else if (n.idle === 'watch') { A[0].rotation.x = 1.35; A[0].rotation.z = 0.55; if (f > 1.2 && !n.idleSaid && dP < 9) { n.idleSaid = true; if (Math.random() < 0.4) this.say(n, ['Is it that late already?', 'Running behind…', 'Hmm, five more minutes.'][Math.floor(Math.random() * 3)], 2); } }
+        else if (n.idle === 'scratch') { A[1].rotation.x = 2.55 + Math.sin(t * 16) * 0.12; A[1].rotation.z = -0.55; P.hg.rotation.z += 0.18; }
+        else if (n.idle === 'dance') {
+          const b = t * 7.5 + n.id, beat = Math.floor(b / Math.PI) & 1;
+          P.lift = Math.abs(Math.sin(b)) * 0.1;
+          A[0].rotation.x = beat ? 2.8 : 0.4; A[0].rotation.z = beat ? -0.5 : -0.2;
+          A[1].rotation.x = beat ? 0.4 : 2.8; A[1].rotation.z = beat ? 0.2 : 0.5;
+          L[0].rotation.z = -Math.max(0, Math.sin(b)) * 0.3; L[1].rotation.z = Math.max(0, -Math.sin(b)) * 0.3;
+          P.torso.rotation.y = Math.sin(b) * 0.25; P.g.rotation.z = Math.sin(b) * 0.06;
+          if (!n.idleSaid && dP < 10) { n.idleSaid = true; if (Math.random() < 0.6) this.say(n, ['🎶 ♪♫', '🕺 Can’t stop, won’t stop', '💃 This song slaps', '🎵 dun dun dun'][Math.floor(Math.random() * 4)], 2.2); }
+        }
+        else if (n.idle === 'jacks') {
+          const q = (1 - Math.cos(t * 8.5 + n.id)) / 2;
+          A[0].rotation.z = -2.7 * q; A[1].rotation.z = 2.7 * q; A[0].rotation.x = A[1].rotation.x = 0;
+          L[0].rotation.z = -0.28 * q; L[1].rotation.z = 0.28 * q; P.lift = Math.abs(Math.sin(t * 8.5 + n.id)) * 0.12;
+          if (!n.idleSaid && dP < 10) { n.idleSaid = true; if (Math.random() < 0.5) this.say(n, ['One! Two! One! Two!', 'Gotta get my steps in 💪', 'Feel the burn!'][Math.floor(Math.random() * 3)], 2); }
+        }
+        else if (n.idle === 'yawn') { const q = Math.sin(Math.min(1, f / 2.4) * Math.PI); A[0].rotation.x = A[1].rotation.x = 2.9 * q; A[0].rotation.z = -0.4 * q; A[1].rotation.z = 0.4 * q; P.open = Math.max(P.open, q); P.blinkT = Math.min(P.blinkT, q > 0.5 ? -0.01 : P.blinkT); }
+        else if (n.idle === 'shiver') { A[0].rotation.x = A[1].rotation.x = 1.15; A[0].rotation.z = 0.95; A[1].rotation.z = -0.95; P.g.rotation.z = Math.sin(t * 46) * 0.025; if (!n.idleSaid && dP < 9) { n.idleSaid = true; if (Math.random() < 0.5) this.say(n, ['Brrr! 🥶', 'Should’ve brought gloves…', 'My nose is an icicle.'][Math.floor(Math.random() * 3)], 2); } }
+        else if (n.idle === 'sneeze') {
+          if (f > 0.9 && f < 1.3) { P.browUp = 1; P.open = 1; P.g.rotation.x = -0.12; }
+          else if (f < 0.9) { P.browUp = f; P.open = f * 0.6; P.g.rotation.x = f * 0.12; }
+          if (f > 0.9 && !n.idleSaid) { n.idleSaid = true; if (dP < 12) this.say(n, ['AAH-CHOO! 🤧', 'Achoo!', '*sneezes* ’scuse me!'][Math.floor(Math.random() * 3)], 1.6); }
+          A[1].rotation.x = Math.max(A[1].rotation.x, f < 1.4 ? 1.9 : 0); A[1].rotation.z = -0.4;
+        }
+        else if (n.idle === 'sky') { A[1].rotation.x = 2.4; }
+      }
+      if (show && n.talk <= 0 && n.hit <= 0 && speed < 0.5) {   // oohs and aahs: clap, or point at the sky
+        if (n.id % 3) { const q = Math.abs(Math.sin(t * 9 + n.id)); A[0].rotation.x = A[1].rotation.x = 1.25; A[0].rotation.z = 0.55 - q * 0.5; A[1].rotation.z = -0.55 + q * 0.5; }
+        else A[1].rotation.x = 2.5;
+        P.open = Math.max(P.open, 0.45);
+      }
+      // Talking: hands move with the words.
+      if (n.sayT > 0 && (n.talk > 0 || n.chat > 0)) { const g = n.id & 1; A[g].rotation.x = 0.7 + Math.sin(t * 5 + n.id) * 0.35; A[g].rotation.z = (g ? -1 : 1) * (0.15 + Math.sin(t * 3.1) * 0.12); }
+      else if (n.chat > 0) A[(n.id & 1)].rotation.x = 0.25 + Math.sin(t * 2 + n.id) * 0.1;
+      if (n.laugh > 0) { P.g.rotation.x = 0.08; P.open = 0.8; P.torso.rotation.z = Math.sin(t * 28) * 0.06; A[0].rotation.x = A[1].rotation.x = 0.9; A[0].rotation.z = 0.6; A[1].rotation.z = -0.6; if (!n.laughSaid) { n.laughSaid = true; if (Math.random() < 0.5) this.say(n, ['Hahaha! 😂', 'Ha! Classic.', 'LOL 🤣'][Math.floor(Math.random() * 3)], 1.4); } }
+      else n.laughSaid = false;
+      if (n.cheer > 0) { A[0].rotation.x = A[1].rotation.x = 2.85; A[0].rotation.z = -0.3 - Math.sin(t * 18) * 0.15; A[1].rotation.z = 0.3 + Math.sin(t * 18) * 0.15; P.open = 0.7; }
+      if (n.hit > 0) {   // knocked back a step, arms flailing
+        const q = Math.min(1, n.hit / 0.9);
+        P.g.rotation.x = 0.28 * Math.sin(q * Math.PI); P.browUp = 1; P.open = 0.9;
+        A[0].rotation.x = 1.6 + Math.sin(t * 30) * 0.5; A[1].rotation.x = 1.6 - Math.sin(t * 30) * 0.5; A[0].rotation.z = -0.8; A[1].rotation.z = 0.8;
+      }
+      if (n.throw > 0) { n.throw -= dt; const q = 1 - n.throw / 0.6; n.yaw += Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw)) * Math.min(1, dt * 12); A[1].rotation.x = q < 0.5 ? -1.4 * q * 2 : 2.6 - (q - 0.5) * 3; A[1].rotation.z = 0.2; P.g.rotation.x = q < 0.5 ? 0.08 : -0.1; }
+      if (n.wave > 0) { n.wave -= dt; A[1].rotation.x = 2.7; A[1].rotation.z = 0.3 + Math.sin(t * 14) * 0.35; }
       this.pose3(P, n.x, n.z, n.yaw);
     }
     this.updateDog(dt);
@@ -1433,7 +1550,8 @@ export class FirstPerson {
         }
       }
       this.animate(w.p, dt, speed, w.cheer > 0 ? 0 : work);
-      if (w.cheer > 0) { w.cheer -= dt; w.p.lift = Math.abs(Math.sin(w.cheer * 9)) * 0.2; w.p.arms[0].rotation.x = w.p.arms[1].rotation.x = -2.8; } else w.p.lift *= 0.8;
+      if (w.cheer > 0) { w.cheer -= dt; w.p.lift = Math.abs(Math.sin(w.cheer * 9)) * 0.2; w.p.arms[0].rotation.x = w.p.arms[1].rotation.x = 2.85; w.p.open = 0.7; } else w.p.lift *= 0.8;
+      if (w.sayT > 0 && w.say !== w.saidLast) { w.saidLast = w.say; w.p.speak = 0.5 + w.say.length * 0.05; }
       this.lookYaw(w.p, w.yaw, w.yaw, dt, work > 0.5 ? -0.25 : 0);
       this.pose3(w.p, w.x, w.z, w.yaw);
     });
@@ -1442,7 +1560,8 @@ export class FirstPerson {
     if (c.p.g.visible) {
       this.animate(c.p, dt, 0, 0);
       this.lookYaw(c.p, 0, Math.hypot(p.x - 4.3, p.z + 18.85) < 6 ? Math.atan2(p.x - 4.3, p.z + 18.85) : Math.sin(this.t * 0.4) * 0.6, dt);
-      if (c.wave > 0) { c.wave -= dt; c.p.arms[1].rotation.x = -2.4 + Math.sin(this.t * 14) * 0.35; c.p.arms[0].rotation.x = -1.2; }
+      if (c.wave > 0) { c.wave -= dt; c.p.arms[1].rotation.x = 2.6; c.p.arms[1].rotation.z = 0.3 + Math.sin(this.t * 14) * 0.35; c.p.speak = Math.max(c.p.speak, 0.3); }
+      else { const q = Math.sin(this.t * 0.5) > 0.3; c.p.arms[0].rotation.x = c.p.arms[1].rotation.x = q ? 0.75 + Math.sin(this.t * 13) * 0.08 : c.p.arms[1].rotation.x; if (q) c.p.hg.rotation.x = -0.35; }   // tapping away at the shipping terminal
     }
   }
   planWorker(w, k) {
@@ -1941,6 +2060,7 @@ export class FirstPerson {
         this.keys.add(k); this.path = []; if (k.startsWith('arrow') || k.startsWith('page')) e.preventDefault();
       }
       if (k === 'e' && !e.repeat && this.focus) { e.preventDefault(); this.activate(this.focus); }
+      if (k === ' ' && !e.repeat && !this.photo) { e.preventDefault(); this.jump(); }
     });
     addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
     addEventListener('blur', () => this.keys.clear());
@@ -1952,7 +2072,21 @@ export class FirstPerson {
     for (const h of hits) { if (h.distance > 40) break; return this.stationFor(h.object.userData.station); }
     return null;
   }
+  // A little hop on Space: purely for fun (and for peeking over market stalls).
+  jump() {
+    if (this.airY || !this.active) return false;
+    this.airV = 4.3; this.airY = 0.001; this.game.onJump?.();
+    return true;
+  }
+  updateJump(dt) {
+    if (this.airY) {
+      this.airV -= 13 * dt; this.airY += this.airV * dt;
+      if (this.airY <= 0) { this.land = Math.min(1, -this.airV / 6); this.airY = 0; this.airV = 0; this.game.onLand?.(this.land); }
+    }
+    this.land = Math.max(0, (this.land || 0) - dt * 3.2);
+  }
   activate(st) {
+    this.reachT = 0.32;
     const p = this.pose, d = Math.hypot(st.x - p.x, st.z - p.z), da = Math.hypot(st.ax - p.x, st.az - p.z);
     if (d < st.reach + 0.6 || da < 0.6) { this.path = []; this.game.onUse(st); }
     else this.goTo(st);
@@ -1994,25 +2128,34 @@ export class FirstPerson {
         }
       }
       const len = Math.hypot(mx, mz);
-      this.moving = len > 0.01;
-      if (this.moving) {
-        const sp = (k.has('shift') ? 6.4 : 4.2) * (this.coffeeUntil > Date.now() ? 1.3 : 1) * dt / Math.max(1, len);
+      // Momentum: speed builds up over a few frames and bleeds off when you let go, so moving feels weighty.
+      const sprint = k.has('shift') && len > 0.01;
+      const top = (sprint ? 6.4 : 4.2) * (this.coffeeUntil > Date.now() ? 1.3 : 1) / Math.max(1, len);
+      const V = this.vel ||= { x: 0, z: 0 }, acc = Math.min(1, dt * (len > 0.01 ? 11 : 13));
+      V.x += (mx * top - V.x) * acc; V.z += (mz * top - V.z) * acc;
+      if (Math.hypot(V.x, V.z) < 0.03) V.x = V.z = 0;
+      this.sprint = sprint && this.path.length === 0;
+      this.moving = Math.hypot(V.x, V.z) > 0.25;
+      if (V.x || V.z) {
         const ox = p.x, oz = p.z;
-        if (!this.collide(p.x + mx * sp, p.z)) p.x += mx * sp;
-        if (!this.collide(p.x, p.z + mz * sp)) p.z += mz * sp;
-        // Footsteps: one every ~0.8 m, sounding like whatever is underfoot.
-        this.stepAcc = (this.stepAcc || 0) + Math.hypot(p.x - ox, p.z - oz);
-        if (this.stepAcc > 0.8) {
-          this.stepAcc = 0;
+        if (!this.collide(p.x + V.x * dt, p.z)) p.x += V.x * dt; else V.x *= 0.2;
+        if (!this.collide(p.x, p.z + V.z * dt)) p.z += V.z * dt; else V.z *= 0.2;
+        // Footsteps land at the bottom of each head-bob dip: one every ~0.8 m, sounding like whatever is underfoot.
+        const moved = Math.hypot(p.x - ox, p.z - oz);
+        this.stepDist = (this.stepDist || 0) + moved;
+        const step = Math.floor(this.stepDist / 0.8);
+        if (step !== this.stepN && !this.airY) {
+          this.stepN = step;
           const inside = p.x > -12 && p.x < 12 && p.z > -20 && p.z < 0;
           this.game.onStep?.(inside ? 'floor' : WX.snow.value > 0.3 ? 'snow' : WX.wet.value > 0.3 ? 'wet' : 'street');
         }
-        if (this.path.length && Math.hypot(p.x - ox, p.z - oz) < sp * 0.15) {
+        if (this.path.length && moved < top * dt * 0.15) {
           this.stuck += dt;
           if (this.stuck > 0.6) { this.path = []; const st = this.pathStation; this.pathStation = null; if (st && Math.hypot(st.x - p.x, st.z - p.z) < st.reach + 1) this.game.onUse(st); }
         } else this.stuck = 0;
       }
-    } else this.moving = false;
+    } else { this.moving = false; this.sprint = false; if (this.vel) this.vel.x = this.vel.z = 0; }
+    this.updateJump(dt);
     this.updateScene();
     const zone = districtAt(p.x, p.z).id;
     if (zone !== this.zone) { this.zone = zone; this.game.onEnter(zone); }
@@ -2104,8 +2247,13 @@ export class FirstPerson {
     if (!sh) return this.endScene();
     const eye = [this.pose.x, EYE, this.pose.z], el = this.eyeLook();
     const res = (v, prev, e) => v === 'prev' ? (prev || e) : v === 'eye' ? e : v;
-    sh._from = res(sh.from, c.prevPos, eye); sh._to = res(sh.to || sh.from, c.prevPos, eye);
-    sh._look = res(sh.look, c.prevLook, el); sh._lookTo = res(sh.lookTo || sh.look, c.prevLook, el);
+    if (sh.orbit) {   // circle around a point: from/to are worked out from the orbit
+      const O = sh.orbit, at = a => [O.c[0] + Math.sin(a) * O.r, O.c[1] + (O.h ?? 1.5), O.c[2] + Math.cos(a) * O.r];
+      sh._from = at(O.a0); sh._to = at(O.a1); sh._look = sh._lookTo = O.look || O.c;
+    } else {
+      sh._from = res(sh.from, c.prevPos, eye); sh._to = res(sh.to || sh.from, c.prevPos, eye);
+      sh._look = res(sh.look, c.prevLook, el); sh._lookTo = res(sh.lookTo || sh.look, c.prevLook, el);
+    }
     sh.start?.();
     this.game.onShot?.(sh, c.i, c.shots.length);
   }
@@ -2115,27 +2263,49 @@ export class FirstPerson {
     c.i = c.shots.length; c.shots.length = 0;
     this.endScene();
   }
-  endScene() { const c = this.cine; if (!c) return; this.cine = null; this.tagsHTML = null; c.done?.(); }
+  endScene() { const c = this.cine; if (!c) return; this.cine = null; this.cineFov = null; this.cineShake = 0; this.tagsHTML = null; c.done?.(); }
   updateScene() {
     const c = this.cine; if (!c) return;
     const sh = c.shots[c.i]; if (!sh) return;
     // Wall-clock timing, so a slow device doesn't drag the scene out.
     const now = performance.now(), dt = Math.min(0.25, (now - (c.last || now)) / 1000); c.last = now;
-    c.t += dt;
+    c.wall = (c.wall || 0) + dt;
+    c.t += dt * (sh.speed ?? 1);
     sh.tick?.(Math.min(1, c.t / sh.dur), dt);
     if (c.t >= sh.dur) this.nextShot();
   }
+  // Camera moves with extras: orbits, dutch-angle roll, FOV (zoom punches, dolly zooms), hand-held wobble
+  // and impact shake. Reduce-motion keeps only the plain glide.
   sceneCamera(cam, calm) {
-    const c = this.cine, sh = c?.shots[c.i]; if (!sh) return false;
-    let f = Math.min(1, c.t / sh.dur);
-    f = sh.ease === 'inout' ? f * f * (3 - 2 * f) : 1 - Math.pow(1 - f, 2.2) * 0.85 - 0.15 * (1 - f);
+    const c = this.cine, sh = c?.shots[c.i]; if (!sh) { this.cineFov = null; return false; }
+    const f0 = Math.min(1, c.t / sh.dur);
+    let f = sh.ease === 'inout' ? f0 * f0 * (3 - 2 * f0) : sh.ease === 'snap' ? 1 - Math.pow(1 - f0, 5) : sh.ease === 'linear' ? f0 : 1 - Math.pow(1 - f0, 2.2) * 0.85 - 0.15 * (1 - f0);
     if (calm && sh.from !== 'prev') f = 1;
-    const L = (a, b) => a + (b - a) * f;
-    const P = sh._from.map((v, i) => L(v, sh._to[i])), K = sh._look.map((v, i) => L(v, sh._lookTo[i]));
-    const sk = calm ? 0 : (sh.shake || 0) * (1 - f * 0.5);
-    cam.position.set(P[0] + (Math.random() - 0.5) * sk, P[1] + (Math.random() - 0.5) * sk, -P[2]);
-    cam.lookAt(K[0], K[1], -K[2]);
+    const L = (a, b) => a + (b - a) * f, LV = v => Array.isArray(v) ? L(v[0], v[1]) : v;
+    let P;
+    if (sh.orbit && !calm) { const O = sh.orbit, a = L(O.a0, O.a1); P = [O.c[0] + Math.sin(a) * O.r, O.c[1] + (O.h ?? 1.5) + (O.dh || 0) * f, O.c[2] + Math.cos(a) * O.r]; }
+    else P = sh._from.map((v, i) => L(v, sh._to[i]));
+    const K = sh._look.map((v, i) => L(v, sh._lookTo[i]));
+    this.cineShake = Math.max(0, (this.cineShake || 0) - 1.6 / 60);
+    const sk = calm ? 0 : (sh.shake || 0) * (1 - f * 0.5) + this.cineShake * 0.5;
+    const hh = calm ? 0 : sh.handheld || 0, w = c.wall || 0;
+    const n1 = Math.sin(w * 1.9) + Math.sin(w * 3.7 + 1.3) * 0.5, n2 = Math.sin(w * 1.3 + 2) + Math.sin(w * 4.3) * 0.4, n3 = Math.sin(w * 2.3 + 4);
+    cam.position.set(P[0] + (Math.random() - 0.5) * sk + n1 * hh, P[1] + (Math.random() - 0.5) * sk + n2 * hh, -P[2] + n3 * hh);
+    cam.lookAt(K[0] + n2 * hh * 2, K[1] + n1 * hh * 2, -K[2]);
+    const roll = calm ? 0 : (LV(sh.roll) || 0) + n3 * hh * 0.6;
+    if (roll) cam.rotateZ(roll);
+    let fov = LV(sh.fov) ?? 70;
+    if (sh.punch && !calm) { const q = c.t - (sh.punchAt ?? 0.15) * sh.dur; if (q > 0) fov -= sh.punch * 24 * Math.exp(-q * 4) * Math.min(1, q / 0.05); }
+    this.cineFov = calm ? 70 : clamp(fov, 18, 110);
     return true;
+  }
+  // Chunky pixels for the 8-bit cutscene look (n = pixel size; 0 restores the normal resolution).
+  setPixelate(n) {
+    if ((this.pixelN || 0) === n) return;
+    this.pixelN = n;
+    if (n) this.renderer.setPixelRatio(1 / n); else { this.tier = null; this.applyQuality(); }
+    this.canvas.style.imageRendering = n ? 'pixelated' : '';
+    this.resize();
   }
 
   // ---------- render ----------
@@ -2156,17 +2326,41 @@ export class FirstPerson {
     const calm = !!this.game.calm?.();
     if (this.warpUntil > t0) this.clock0 -= fdt * 1000 * 40;
     this.updateSky();
-    const bob = this.moving && !calm ? Math.sin(this.t * 9) * 0.035 : 0;
+    // Camera feel: the head bob follows the footsteps (a dip per step, a sway per stride), sprinting widens the
+    // view, strafing and turning lean into the move, and jumps land with a soft dip. Reduce-motion turns it all off.
+    const V = this.vel || { x: 0, z: 0 }, spd = Math.hypot(V.x, V.z), amp = calm ? 0 : Math.min(1, spd / 4.2) * (this.airY ? 0.2 : 1);
+    this.bobAmp = (this.bobAmp || 0) + (amp - (this.bobAmp || 0)) * Math.min(1, fdt * 8);
+    const ph = (this.stepDist || 0) / 0.8 * Math.PI, A = this.bobAmp;
+    const bob = (-Math.abs(Math.sin(ph)) + 0.5) * 0.05 * A, sway = Math.sin(ph) * 0.022 * A;
+    const right = V.x * Math.cos(p.yaw) - V.z * Math.sin(p.yaw);
+    let yawV = (p.yaw - (this.lastYaw ?? p.yaw)); yawV = Math.atan2(Math.sin(yawV), Math.cos(yawV)) / Math.max(1e-3, fdt); this.lastYaw = p.yaw;
+    this.yawV = (this.yawV || 0) + (clamp(yawV, -6, 6) - (this.yawV || 0)) * Math.min(1, fdt * 10);
+    const lean = calm ? 0 : clamp(-right * 0.006 - this.yawV * 0.006, -0.05, 0.05);
+    this.lean = (this.lean || 0) + (lean - (this.lean || 0)) * Math.min(1, fdt * 6);
+    const air = this.airY || 0, dip = calm ? 0 : -Math.sin(Math.min(1, this.land || 0) * Math.PI) * 0.09 * (this.land > 0 ? 1 : 0);
     this.rage = Math.max(this.bossMode ? 0.15 : 0, (this.rage || 0) - fdt * 1.2);
     const shake = calm ? 0 : this.rage * 0.07;
-    cam.position.set(p.x + (Math.random() - 0.5) * shake, EYE + bob + (Math.random() - 0.5) * shake, -p.z);
+    cam.position.set(p.x + Math.cos(p.yaw) * sway + (Math.random() - 0.5) * shake, EYE + bob + air + dip + (Math.random() - 0.5) * shake, -(p.z - Math.sin(p.yaw) * sway));
     const powerOut = s.power > Date.now();
     this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.12;
     this.rollT = Math.max(0, (this.rollT || 0) - fdt);
-    cam.rotation.set(p.pitch, -p.yaw, this.rollT > 0 ? (1 - this.rollT / 1.2) * Math.PI * 2 : 0);
+    cam.rotation.set(p.pitch + (calm ? 0 : bob * 0.15), -p.yaw, (this.rollT > 0 ? (1 - this.rollT / 1.2) * Math.PI * 2 : 0) + this.lean);
     const inScene = this.sceneCamera(cam, calm);
+    // Field of view: a kick when sprinting; cutscenes set their own.
+    const fovWant = this.cineFov ?? (70 + (this.sprint && spd > 4.6 && !calm ? 8 : 0));
+    this.fovNow = this.cineFov != null ? this.cineFov : (this.fovNow || 70) + (fovWant - (this.fovNow || 70)) * Math.min(1, fdt * 6);
+    if (Math.abs(cam.fov - this.fovNow) > 0.01) { cam.fov = this.fovNow; cam.updateProjectionMatrix(); }
     this.sky.position.copy(cam.position);
-    this.hand.position.y = -0.27 + bob * 0.4;
+    // The scanner hand: lags behind turns, bobs in a figure-eight with the steps, breathes when idle,
+    // drops and tilts when sprinting, and jabs forward when you use something.
+    const H = this.hand, sp = this.sprint && spd > 4.6 ? 1 : 0;
+    this.handSp = (this.handSp || 0) + (sp - (this.handSp || 0)) * Math.min(1, fdt * 6);
+    this.reachT = Math.max(0, (this.reachT || 0) - fdt);
+    const reach = this.reachT > 0 ? Math.sin((1 - this.reachT / 0.32) * Math.PI) : 0, breathe = calm ? 0 : Math.sin(this.t * 1.7) * 0.004;
+    const lagX = calm ? 0 : clamp(-this.yawV * 0.018, -0.06, 0.06);
+    H.position.set(0.3 + Math.sin(ph) * 0.014 * A + lagX, -0.27 - Math.abs(Math.cos(ph)) * 0.012 * A + breathe - this.handSp * 0.05 - air * 0.05 + dip * 0.4, -0.62 - reach * 0.09);
+    H.rotation.set(0.2 + this.handSp * 0.35 + reach * 0.3, -0.4 + lagX * 2, 0.08 + Math.sin(ph) * 0.03 * A);
+    this.carryBox.position.set(Math.sin(ph) * 0.012 * A + lagX * 0.6, -0.36 + (-Math.abs(Math.sin(ph)) + 0.5) * 0.02 * A - air * 0.06 + dip * 0.5 + breathe, -0.75);
     this.carryBox.visible = s.carrying !== null && !inScene && !this.photo;
     this.hand.visible = s.carrying === null && !inScene && !this.photo;
     (this.bays || []).forEach((b, i) => {
