@@ -4,8 +4,10 @@ A browser tycoon game about running a 3D-print shop in Pontiac, Michigan. Walk t
 (or switch to the isometric overview), start print jobs, tune nozzles for bonuses, carry boxes to the shipping
 belt, explore the Pike Street districts and take back the Signal Vault from Chief Pontiac.EXE.
 
-No build step and no image or audio assets: the world, printers, product icons and sounds are drawn or
-synthesized in code. The 3D view uses a bundled copy of three.js (MIT, `vendor/`).
+No build step. The world, printers and product icons are drawn in code. Sound effects and the boss theme are
+CC0 recordings in `sounds/` (see `sounds/CREDITS.md`), with synthesized fallbacks. UI type is bundled Inter and
+Outfit (SIL OFL, `fonts/`), and UI icons are Lucide line icons (ISC, `LICENSE-lucide.txt`). The 3D view uses a
+bundled copy of three.js (MIT, `vendor/`).
 
 ## Run
 
@@ -194,5 +196,8 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `ui.css` | The interface design layer: glass HUD, panels, buttons, toasts, dialogs, phone layouts |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |
-| `audio.js` | Web Audio sound effects and procedural music |
+| `audio.js` | Web Audio: recorded sound effects, boss theme, procedural music, reverb and a master compressor |
+| `icons.js` | UI icon set (Lucide); swaps emoji glyphs in the interface for crisp line icons |
+| `sounds/` | CC0 sound effects and music, with credits and licences |
+| `fonts/` | Inter and Outfit variable fonts (SIL OFL) |
 | `vendor/` | three.js and its post-processing passes (MIT) |

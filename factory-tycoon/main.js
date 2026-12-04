@@ -8,9 +8,11 @@ import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
 import { weatherIcon, weatherName, WEATHER_KINDS } from './weather.js';
 import { canThrow } from './snowball.js';
+import { watchIcons } from './icons.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
+watchIcons();
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 const pad2 = n => String(n).padStart(2, '0');
 
@@ -157,6 +159,7 @@ const EMOJI_LEAD = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Picto
 function toast(text, kind = '', ms = 2600) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind; el.style.setProperty('--life', ms + 'ms');
+  if (kind === 'gold' && Date.now() - (toast.last || 0) > 1500) { toast.last = Date.now(); sfx.ui('notify', 0.35); }
   const m = String(text).match(EMOJI_LEAD);
   const icon = document.createElement('span'); icon.className = 'ti';
   icon.textContent = m ? m[1] : ({ good: '✅', warn: '⚠️', gold: '⭐' }[kind] || '💬');
@@ -1740,11 +1743,13 @@ function openModal(html, closable = true) {
   ui.keys = null; clearDuelTimers();
   $('sheet').classList.remove('overclock');
   $('sheet').innerHTML = (closable ? '<button class="x" data-act="close" aria-label="Close">✕</button>' : '') + html;
+  if (!$('modal').classList.contains('open')) sfx.ui('open', 0.4);
   $('modal').classList.add('open');
   world.keys.clear(); fp?.keys.clear();
 }
 function closeModal() {
   ui.townModal = null;
+  if ($('modal').classList.contains('open')) sfx.ui('close', 0.35);
   $('modal').classList.remove('open', 'hurt'); cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
   if (ui.duelOpen) abandonFight();
   duel = null; song = null; race = null; stall = null; kraken = null;
@@ -2293,6 +2298,7 @@ function renderUI() {
     if (swap) { ui.shownTab = ui.tab + (ui.sub || ''); P.classList.remove('swap'); void P.offsetWidth; P.classList.add('swap'); clearTimeout(ui.swapT); ui.swapT = setTimeout(() => P.classList.remove('swap'), 600); }
   }
   const t = ticketHTML(); if (t !== ui.ticketHTML) { $('ticket').innerHTML = t; ui.ticketHTML = t; }
+  document.body.classList.toggle('tab-floor', ui.tab === 'floor');
   const mi = missionHTML(); if (mi !== ui.missionHTML) { $('missionBar').innerHTML = mi; ui.missionHTML = mi; }
   const m = M.nextMission(state);
   $('missionBar').classList.toggle('done', !!m && m.read(state) >= m.goal);
@@ -2754,8 +2760,11 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12f';
+const NEWS_ID = 'news-2026-12g';
 const NEWS = [
+  ['🔊', 'Real sound', 'Every click, cash register, level-up, boss roar and explosion is now a real recorded sound, with reverb and proper mixing. Bosses have a full orchestral battle theme.'],
+  ['🖨️', 'Better-looking factory', 'Printers sit on white steel benches with wooden tops, the enclosed printers have glass sides and a lit chamber, and the whole view is colour graded with less haze.'],
+  ['🎨', 'Sharper interface', 'Crisp line icons replace emoji across the HUD and panels, new bundled fonts, and less clutter on screen.'],
   ['✨', 'A fresh new look', 'The whole interface got a redesign: glass HUD over the city, a cleaner shop, notifications that stay out of your way, floating cash gains, goal progress bars, smooth panels and a one-row header on phones.'],
   ['👹', 'Bosses, rebuilt', 'Chief Pontiac.EXE is now a walking mech with missile pods and a laser visor. The Spool Serpent coils, lunges and spits. The Kraken swings eight tentacles. They move, they attack you, and your hits blast them back.'],
   ['🛣️', 'Woodward Avenue', 'The city got bigger: a four-lane boulevard south of the Foundry with shops, a bus stop, a giant billboard and two-way traffic. Walk through the park gate to get there.'],

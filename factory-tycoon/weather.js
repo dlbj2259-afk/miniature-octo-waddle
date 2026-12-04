@@ -142,6 +142,6 @@ export function weatherSky(f) {
   f.sun.intensity *= 1 - 0.72 * c;
   f.hemi.intensity *= 1 + 0.12 * c;
   const fogK = Math.max(wx.fog, wx.snow * 0.55, wx.rain * 0.4);
-  f.scene.fog.near = 34 - 26 * fogK; f.scene.fog.far = 130 - 92 * fogK;
+  f.scene.fog.near = 48 - 40 * fogK; f.scene.fog.far = 175 - 137 * fogK;
   f.scene.fog.color.copy(U.horizon.value).lerp(U.bottom.value, 0.25);
 }

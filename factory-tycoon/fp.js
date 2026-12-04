@@ -5,6 +5,7 @@ import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
+import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
@@ -256,13 +257,31 @@ export function roundedBox(w, h, d, r, seg = 1) {
   return g;
 }
 
+// Final colour grade (high tier): gentle S-curve contrast, richer colour, cool shadows / warm highlights and a
+// soft vignette, so the image reads like a graded game shot instead of flat, washed-out vertex colours.
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, uAmt: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uAmt; varying vec2 vUv;
+    void main() {
+      vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 g = mix(vec3(l), c, 1.14);                                     // saturation
+      g = mix(g, g * g * (3.0 - 2.0 * g), 0.32);                         // S-curve contrast
+      g += mix(vec3(-0.012, 0.0, 0.022), vec3(0.03, 0.012, -0.024), smoothstep(0.15, 0.85, l));   // split tone
+      vec2 d = vUv - 0.5; float v = smoothstep(0.95, 0.32, length(d * vec2(1.05, 1.0)));
+      g *= mix(0.74, 1.0, v);                                            // vignette
+      gl_FragColor = vec4(mix(c, clamp(g, 0.0, 1.0), uAmt), t.a);
+    }`,
+};
+
 export class FirstPerson {
   constructor(root, game) {
     this.root = root; this.game = game;   // game: { state, onUse, onHint, onEnter, blocked, guide, quality }
     this.canvas = root.querySelector('canvas');
     this.tagsEl = root.querySelector('.fp-tags');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.localClippingEnabled = true;
     this.aniso = Math.min(8, r.capabilities.getMaxAnisotropy());
     this.scene = new THREE.Scene();
@@ -331,6 +350,7 @@ export class FirstPerson {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.55, 0.88);
       c.addPass(this.bloom);
       c.addPass(new OutputPass());
+      c.addPass(this.grade = new ShaderPass(GRADE));
       this.composer = c;
     }
     this.useBloom = T.bloom;
@@ -461,6 +481,16 @@ export class FirstPerson {
       speckle(c, S, r, 2600, ['#7d8584', '#c4c9c6', '#8f9694'], 0.5, 2);
       c.fillStyle = 'rgba(55,60,62,.55)'; c.fillRect(0, 0, S, 2); c.fillRect(0, 0, 2, S);
     });
+    T.wood = canvasTex(256, (c, S) => {
+      // butcher-block worktop: glued maple/oak strips with grain lines
+      const r = rng(21), n = 9, w = S / n;
+      for (let i = 0; i < n; i++) {
+        const l = r(); c.fillStyle = `rgb(${196 + l * 30 | 0},${146 + l * 26 | 0},${96 + l * 20 | 0})`; c.fillRect(i * w, 0, w, S);
+        c.strokeStyle = 'rgba(120,76,40,.22)'; c.lineWidth = 1;
+        for (let k = 0; k < 5; k++) { c.beginPath(); const x0 = i * w + r() * w; c.moveTo(x0, 0); for (let y = 0; y <= S; y += 16) c.lineTo(x0 + Math.sin(y * 0.05 + k) * 1.6, y); c.stroke(); }
+        c.fillStyle = 'rgba(90,56,28,.35)'; c.fillRect(i * w, 0, 1, S);
+      }
+    });
     T.asphalt = canvasTex(256, (c, S) => {
       const r = rng(5);
       c.fillStyle = '#3b414c'; c.fillRect(0, 0, S, S);
@@ -578,7 +608,7 @@ export class FirstPerson {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), m);
     this.sky.renderOrder = -10; this.sky.frustumCulled = false;
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog('#8a9fb8', 34, 130);
+    this.scene.fog = new THREE.Fog('#8a9fb8', 48, 175);
     this.hemi = new THREE.HemisphereLight('#dfe6ff', '#56506a', 1.4);
     this.scene.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight('#fff1dc', 2.6);
@@ -621,12 +651,12 @@ export class FirstPerson {
     this.scene.fog.color.copy(U.horizon.value).lerp(U.bottom.value, 0.25);
     this.hemi.color.lerpColors(C('#3e4d86'), C('#dfe8ff'), day);
     this.hemi.groundColor.lerpColors(C('#191b28'), C('#6d665a'), day);
-    this.hemi.intensity = 0.6 + 0.5 * day;
+    this.hemi.intensity = 0.5 + 0.32 * day;
     const envK = 0.14 + 0.5 * day;
     if (Math.abs(envK - (this.envSet ?? -1)) > 0.01) { this.envSet = this.envK = envK; for (const m of this.stdMats) m.envMapIntensity = envK * (m.userData.envBoost || 1); }
     const p = this.pose, sun = this.sun;
     sun.target.position.set(Math.round(p.x), 0, -Math.round(p.z));
-    if (e > 0) { sun.position.copy(sun.target.position).addScaledVector(dir, 60); sun.color.set('#fff1dc').lerp(C('#ffb07a'), dusk * 0.8); sun.intensity = 2.8 * smooth(0, 0.16, e); }
+    if (e > 0) { sun.position.copy(sun.target.position).addScaledVector(dir, 60); sun.color.set('#fff1dc').lerp(C('#ffb07a'), dusk * 0.8); sun.intensity = 3.1 * smooth(0, 0.16, e); }
     else { sun.position.copy(sun.target.position).addScaledVector(dir, -60); sun.color.set('#9fb3ff'); sun.intensity = 0.5 * smooth(0, 0.16, -e); }
     for (const n of this.nightMats) n.m.emissiveIntensity = n.lo + (n.hi - n.lo) * this.night;
     if (this.poolMat) this.poolMat.opacity = 0.6 * this.night;
@@ -791,7 +821,7 @@ export class FirstPerson {
 
   buildFoundry() {
     const a = DISTRICTS[0], T = this.tex;
-    this.box(a.x, a.z, a.w, a.d, -0.05, 0.07, '#ffffff', { tex: T.concrete, tile: 2, shadow: false });
+    this.box(a.x, a.z, a.w, a.d, -0.05, 0.07, '#b4b6b8', { tex: T.concrete, mat: this.texMat(T.concrete, '#b4b6b8', { rough: 0.55, metal: 0.05 }), tile: 2, shadow: false });
     this.box(-2.1, -19.6, 0.14, 19.6, 0.03, 0.01, '#f2c14e', { shadow: false }); this.box(1.96, -19.6, 0.14, 19.6, 0.03, 0.01, '#f2c14e', { shadow: false });
     for (let z = -19; z < 0; z += 1.6) this.box(-0.12, z, 0.24, 0.8, 0.03, 0.01, '#f4f0d8', { shadow: false });
     this.enclosure(a, 'north', -3, 3, 5.2, '#ffffff', T.brick, 1.6);
@@ -1604,7 +1634,7 @@ export class FirstPerson {
       q.position.set(x, y, -z); q.castShadow = true; (parent || root).add(q); if (!parent) statics.push(q); return q;
     };
     const M = (c, o = {}) => this.mat(c, o.glow ? c : null, { rough: o.rough ?? 0.5, metal: o.metal ?? 0.1, glow: o.glow });
-    const steel = M('#3b444e', { rough: 0.42, metal: 0.55 }), steelDk = M('#2a3038', { rough: 0.5, metal: 0.5 }), chrome = M('#d6dbe0', { rough: 0.18, metal: 0.9 });
+    const steel = M('#d3d8de', { rough: 0.48, metal: 0.25 }), steelDk = M('#bcc3cb', { rough: 0.42, metal: 0.3 }), chrome = M('#d6dbe0', { rough: 0.18, metal: 0.9 });
     const rubber = M('#1c2024', { rough: 0.9 }), alu = M('#b9c0c7', { rough: 0.3, metal: 0.8 }), black = M('#16191d', { rough: 0.55 });
     const accent = M(t.color, { rough: 0.4, metal: 0.15 });
     // --- workbench cabinet
@@ -1616,7 +1646,8 @@ export class FirstPerson {
       P(x, y + h - 0.07, 0.72, 0.3, 0.025, 0.025, chrome, 0.01);
     }
     for (const side of [-1, 1]) for (let k = 0; k < 5; k++) P(side * 0.905, 0.42 + k * 0.06, -0.3, 0.01, 0.02, 0.5, black, 0);
-    P(0, 0.86, 0, 1.86, 0.05, 1.46, M('#20252b', { rough: 0.7 }), 0.02);                        // worktop
+    P(0, 0.06, 0.66, 1.72, 0.05, 0.08, M('#2a3038', { rough: 0.6 }), 0.01);                    // toe kick
+    P(0, 0.84, 0, 1.86, 0.07, 1.46, this.texMat(this.tex.wood, '#ffffff', { rough: 0.55 }), 0.02);   // butcher-block worktop
     // status strip + level pips on the worktop edge
     const lightMat = new THREE.MeshStandardMaterial({ color: '#2a3138', emissive: new THREE.Color('#000'), emissiveIntensity: 2.4, roughness: 0.3 });
     const light = P(-0.2, 0.795, 0.712, 1.3, 0.03, 0.012, lightMat, 0.006, root);
@@ -1653,11 +1684,19 @@ export class FirstPerson {
     } else {
       // --- enclosed CoreXY (X1C / X2D)
       const big = type === 'x2', W = big ? 1.26 : 1.12, D = big ? 1.08 : 0.98, H = big ? 1.12 : 0.98;
-      const shell = M(big ? '#2b2836' : '#262c34', { rough: 0.35, metal: 0.35 });
+      const shell = M(big ? '#3a3548' : '#353c46', { rough: 0.32, metal: 0.4 });
       P(0, y0, -0.05, W, 0.14, D, shell, 0.04, null, 2);                                      // base
-      for (const side of [-1, 1]) P(side * (W / 2 - 0.03), y0 + 0.14, -0.05, 0.06, H - 0.14, D, shell, 0.025);
+      // side walls are framed glass so the lit chamber shows from the aisle as well as the front
+      for (const side of [-1, 1]) {
+        const sx = side * (W / 2 - 0.03);
+        P(sx, y0 + 0.14, -0.05, 0.06, 0.08, D, shell, 0.02);
+        for (const sz of [-1, 1]) P(sx, y0 + 0.14, -0.05 + sz * (D / 2 - 0.05), 0.06, H - 0.14, 0.1, shell, 0.02);
+      }
       P(0, y0 + 0.14, -0.05 - D / 2 + 0.03, W, H - 0.14, 0.06, shell, 0.025);                // back
       P(0, y0 + H - 0.05, -0.05, W, 0.05, D, shell, 0.02);                                    // top frame
+      // brushed-aluminium corner pillars outline the cabinet, and a softly lit chamber liner makes the inside glow
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) P(sx * (W / 2 - 0.012), y0 + 0.02, -0.05 + sz * (D / 2 - 0.012), 0.03, H - 0.02, 0.03, alu, 0.012);
+      P(0, y0 + 0.16, -0.05 - D / 2 + 0.065, W - 0.14, H - 0.3, 0.01, this.chamberMat ||= this.mat('#dfe8f2', '#cfe2ff', { glow: 0.55 }), 0.004);
       P(0, y0 + 0.14, -0.05 + D / 2 - 0.02, W, 0.06, 0.05, shell, 0.02);                      // door sill
       for (const side of [-1, 1]) P(side * (W / 2 - 0.05), y0 + 0.2, -0.05 + D / 2, 0.035, H - 0.26, 0.04, black, 0.012);   // door frame
       P(0, y0 + H - 0.1, -0.05 + D / 2, W - 0.06, 0.04, 0.04, black, 0.012);
@@ -1665,12 +1704,13 @@ export class FirstPerson {
       const glass = this.glassMat ||= new THREE.MeshStandardMaterial({ color: '#9fc6d4', transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.3, depthWrite: false });
       const pane = P(0, y0 + 0.2, -0.05 + D / 2 - 0.005, W - 0.12, H - 0.3, 0.012, glass, 0, null); pane.castShadow = false; statics.splice(statics.indexOf(pane), 1);
       const lid = P(0, y0 + H - 0.02, -0.05, W - 0.1, 0.012, D - 0.1, glass, 0, null); lid.castShadow = false; statics.splice(statics.indexOf(lid), 1);
+      for (const side of [-1, 1]) { const sp = P(side * (W / 2 - 0.03), y0 + 0.22, -0.05, 0.012, H - 0.3, D - 0.2, glass, 0, null); sp.castShadow = false; statics.splice(statics.indexOf(sp), 1); }
       // accent stripe and screen on the base
       P(0, y0 + 0.03, -0.05 + D / 2 + 0.002, W - 0.1, 0.012, 0.01, this.mat(t.color, t.color, { glow: 1.4 }), 0.004);
       const scr = P(-W / 2 + 0.2, y0 + 0.05, -0.05 + D / 2 + 0.01, 0.24, 0.08, 0.012, black, 0.008);
       const face = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.065), screen); face.position.set(0, 0, 0.007); scr.add(face);
       // chamber LED bar and side exhaust fan
-      P(0, y0 + H - 0.1, -0.05 - D / 2 + 0.07, W - 0.2, 0.02, 0.03, this.mat('#ffffff', '#eaf6ff', { glow: 2.2 }), 0.008);
+      for (const zz of [-D / 2 + 0.09, D / 2 - 0.1]) P(0, y0 + H - 0.1, -0.05 + zz, W - 0.2, 0.02, 0.03, this.mat('#ffffff', '#eaf6ff', { glow: 2.6 }), 0.008);
       if (big) { C(-W / 2 - 0.005, y0 + 0.55, -0.15, 0.14, 0.02, black, 'x', null, 24); for (let k = 0; k < 3; k++) C(-W / 2 - 0.012, y0 + 0.55, -0.15, 0.13 - k * 0.04, 0.012, chrome, 'x', null, 24); }
       // CoreXY gantry: two side rails, a cross rod that moves in Y and a toolhead that moves in X
       for (const side of [-1, 1]) P(side * (W / 2 - 0.12), y0 + H - 0.2, -0.05, 0.04, 0.04, D - 0.16, alu, 0.01);
@@ -2319,7 +2359,7 @@ export class FirstPerson {
     const shake = calm ? 0 : this.rage * 0.07;
     cam.position.set(p.x + Math.cos(p.yaw) * sway + (Math.random() - 0.5) * shake, EYE + bob + air + dip + (Math.random() - 0.5) * shake, -(p.z - Math.sin(p.yaw) * sway));
     const powerOut = s.power > Date.now();
-    this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.12;
+    this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.0;
     this.rollT = Math.max(0, (this.rollT || 0) - fdt);
     cam.rotation.set(p.pitch + (calm ? 0 : bob * 0.15), -p.yaw, (this.rollT > 0 ? (1 - this.rollT / 1.2) * Math.PI * 2 : 0) + this.lean);
     const inScene = this.sceneCamera(cam, calm);

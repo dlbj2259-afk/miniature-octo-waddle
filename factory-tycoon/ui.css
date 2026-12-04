@@ -287,3 +287,38 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: .001s
 
 /* ---------- boss fights keep their own docked layout ---------- */
 body.bossfight .sheet { animation: none; }
+
+/* =====================================================================
+   Premium pass: bundled type (Inter for UI, Outfit for display), Lucide
+   line icons in place of emoji glyphs, tabular numbers everywhere.
+   ===================================================================== */
+@font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Outfit"; src: url("fonts/outfit.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --display: "Outfit", "Inter", ui-sans-serif, system-ui, sans-serif; --mono: "Inter", ui-sans-serif, system-ui, sans-serif; }
+body { font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; font-feature-settings: "cv11", "ss01"; }
+h1, h2, h3, .wordmark b, .ph h2, .vital strong, .ticket b, .missionbar strong, .modal h2, .sheet h2 { font-family: var(--display); }
+.map-heading h1 { font-weight: 800; letter-spacing: -.035em; }
+.vital strong { font-weight: 700; letter-spacing: -.01em; }
+kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+.icw { display: inline-flex; align-items: center; justify-content: center; line-height: 1; vertical-align: -0.16em; }
+.uic { width: 1.12em; height: 1.12em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* icon tiles: tint the line icon instead of showing a full-colour emoji */
+.vital .vi { color: #ffd29d; }
+.vital .vi .uic { width: 19px; height: 19px; stroke-width: 2.1; }
+.vital.cash .vi { color: #7dffb0; background: rgba(95, 227, 154, .12); }
+.vital.filament .vi { color: #8fd3ff; background: rgba(121, 189, 255, .12); }
+.vital.lvl .vi { color: #c9b5ff; background: rgba(188, 156, 252, .13); }
+.toast .ti { color: #ffd29d; }
+.toast .ti .uic { width: 16px; height: 16px; }
+.missionbar .flag { color: #ffb36b; }
+.missionbar .flag .uic { width: 17px; height: 17px; }
+.tabs .uic { width: 19px; height: 19px; stroke-width: 2.1; }
+.pillbtn .uic, .viewbtn .uic { width: 16px; height: 16px; opacity: .9; }
+.icw { margin-right: .32em; }
+.icw:last-child { margin-right: 0; }
+.vi .icw, .ti .icw, .flag .icw { margin: 0; }
+.job .stats b, .job .stats strong { white-space: nowrap; }
+/* Declutter: with the side panel on screen the Floor tab already shows the dispatch desk, so the floating
+   "next batch" ticket would only repeat it. */
+@media (min-width: 821px) and (min-height: 561px) { body.tab-floor .ticket { display: none; } }
