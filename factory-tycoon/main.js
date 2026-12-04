@@ -2395,3 +2395,21 @@ else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
 persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
+
+// What's new: returning players get one card per update listing the features they haven't seen yet.
+const NEWS_ID = 'news-2026-12a';
+const NEWS = [
+  ['📷', 'Photo mode', 'Press <kbd>P</kbd> (or 📷) in first person. Pick a filter, scrub the time and weather, then snap a picture to keep.'],
+  ['🎄', 'Holiday season', 'String lights over Pike Street, a tree in the park, wreaths on every door, and seasonal orders: ornaments, cookie cutters and silk menorahs.'],
+  ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back) and <kbd>N</kbd> to build a snowman.'],
+  ['🌧️', 'Weather', 'Rain, fog and snow roll through Pontiac. Hand-delivered town boxes earn a +20% tip in bad weather.'],
+  ['🥚', '47 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
+];
+function openNews() {
+  openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => n[1] !== "Holiday season" || M.holidayOn()).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);
+}
+if (!firstVisit && !state.seen.includes(NEWS_ID)) {
+  let tries = 0;
+  const tryNews = () => { if (cine || $('modal').classList.contains('open')) { if (++tries < 12) setTimeout(tryNews, 5000); return; } state.seen.push(NEWS_ID); persist(); openNews(); };
+  setTimeout(tryNews, 2500);
+} else if (firstVisit && !state.seen.includes(NEWS_ID)) state.seen.push(NEWS_ID);
