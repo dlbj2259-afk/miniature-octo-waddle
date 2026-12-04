@@ -108,6 +108,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
   Seasonal jobs join the order book: holiday ornaments, cookie cutter sets and silk menorahs.
+- **Advent calendar** (December 1 to 24): the 🎁 button opens one door a day for cash, filament or XP;
+  door 24 is worth five ordinary days.
   Pedestrians open umbrellas when it rains.
 - **47 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words

@@ -2147,6 +2147,14 @@ document.addEventListener('click', e => {
     case 'map': openMap(); sfx.click(); break;
     case 'journal': openJournal(); sfx.click(); break;
     case 'secrets': openSecrets(); sfx.click(); break;
+    case 'advent': openAdventCal(); sfx.click(); break;
+    case 'adventopen': {
+      const g = M.openAdvent(state); if (!g) break;
+      sfx.fanfare(); const r = b.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + r.height / 2, g.day === 24 ? 220 : 90, g.day === 24 ? 1.6 : 1);
+      if (g.cash) coins(g.day === 24 ? 18 : 8, [r.left + r.width / 2, r.top]);
+      toast(`🎁 Door ${g.day}: ${[g.cash && money(g.cash), g.g && grams(g.g) + ' filament', '+' + g.xp + ' XP'].filter(Boolean).join(' · ')}`, 'gold', 4200);
+      commit(); syncAdvent(); setTimeout(openAdventCal, 50); break;
+    }
     case 'scan': scan(); break;
     case 'travel': travel(d.id); break;
     case 'fpuse': if (fp?.focus) fp.activate(fp.focus); break;
@@ -2401,15 +2409,35 @@ const NEWS_ID = 'news-2026-12a';
 const NEWS = [
   ['📷', 'Photo mode', 'Press <kbd>P</kbd> (or 📷) in first person. Pick a filter, scrub the time and weather, then snap a picture to keep.'],
   ['🎄', 'Holiday season', 'String lights over Pike Street, a tree in the park, wreaths on every door, and seasonal orders: ornaments, cookie cutters and silk menorahs.'],
+  ['🗓️', 'Advent calendar', 'Every day from December 1 to 24, open a door (the 🎁 button) for cash, filament or XP. Door 24 is the big one.'],
   ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back) and <kbd>N</kbd> to build a snowman.'],
   ['🌧️', 'Weather', 'Rain, fog and snow roll through Pontiac. Hand-delivered town boxes earn a +20% tip in bad weather.'],
   ['🥚', '47 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
 ];
 function openNews() {
-  openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => n[1] !== "Holiday season" || M.holidayOn()).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);
+  openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => (n[1] !== "Holiday season" || M.holidayOn()) && (n[1] !== "Advent calendar" || M.adventDay())).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);
 }
 if (!firstVisit && !state.seen.includes(NEWS_ID)) {
   let tries = 0;
   const tryNews = () => { if (cine || $('modal').classList.contains('open')) { if (++tries < 12) setTimeout(tryNews, 5000); return; } state.seen.push(NEWS_ID); persist(); openNews(); };
   setTimeout(tryNews, 2500);
 } else if (firstVisit && !state.seen.includes(NEWS_ID)) state.seen.push(NEWS_ID);
+
+// Advent calendar (Dec 1–24): one door a day, 🎁 next to the photo button.
+function syncAdvent() {
+  const b = $('adventBtn'), day = M.adventDay();
+  b.hidden = !day; b.classList.toggle('ready', !!day && !M.adventOpened(state, day));
+}
+function openAdventCal() {
+  const today = M.adventDay(); if (!today) return;
+  let doors = '';
+  for (let d = 1; d <= 24; d++) {
+    const open = M.adventOpened(state, d), g = M.adventGift(state, d);
+    const icon = d === 24 ? '🌟' : g.g && !g.cash ? '🧵' : d % 5 === 0 ? '⭐' : '🪙';
+    doors += d === today && !open ? `<button class="door today${d === 24 ? ' big' : ''}" data-act="adventopen"><b>${d}</b><span>Open!</span></button>`
+      : `<div class="door${open ? ' open' : d < today ? ' missed' : ''}${d === 24 ? ' big' : ''}"><b>${d}</b>${open ? `<span>${icon}</span>` : d < today ? '<span>·</span>' : d === 24 ? '<span>🎁</span>' : ''}</div>`;
+  }
+  const done = M.adventOpened(state, today);
+  openModal(`<div class="kicker">December at the print works</div><h2>Advent calendar</h2><p class="adv-sub">${done ? 'Today’s door is open. Come back tomorrow for the next one.' : 'A new door every day until the 24th. Door 24 is the big one.'}</p><div class="advent">${doors}</div>`);
+}
+syncAdvent(); setInterval(syncAdvent, 60000);

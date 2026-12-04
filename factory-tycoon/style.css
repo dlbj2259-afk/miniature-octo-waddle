@@ -737,3 +737,16 @@ a.cta { display: flex; justify-content: center; text-decoration: none; }
   .guide .gd { font-size: 11px; }
   .missionbar { align-self: flex-start; width: auto; max-width: calc(100vw - 20px); }
 }
+/* Advent calendar */
+.advbtn { position: relative; }
+.advbtn.ready::after { content: ''; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ff5a6a; box-shadow: 0 0 0 2px #152034; animation: pulse 1.4s infinite; }
+.adv-sub { margin: 4px 0 12px; color: var(--muted); font-size: 13px; }
+.advent { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.advent .door { aspect-ratio: 1; border-radius: 10px; display: grid; place-items: center; align-content: center; gap: 2px; background: linear-gradient(160deg, #24385a, #1a2740); border: 1px solid var(--line); color: #c7d4e4; position: relative; }
+.advent .door b { font: 800 15px ui-monospace, monospace; }
+.advent .door span { font-size: 15px; line-height: 1; }
+.advent .door.open { background: #1f3a2e; border-color: #2f6b4a; }
+.advent .door.missed { opacity: .4; }
+.advent .door.big { grid-column: span 2; aspect-ratio: auto; background: linear-gradient(160deg, #5a1e2a, #3a1420); border-color: #d8343f; }
+.advent .door.today { background: linear-gradient(160deg, #d8343f, #9c1f2d); border: 2px solid #ffd166; color: #fff; box-shadow: 0 0 0 3px rgba(255,209,102,.25); animation: pulse 1.4s infinite; cursor: pointer; }
+.advent .door.today span { font: 800 10px ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; color: #ffe7a8; }

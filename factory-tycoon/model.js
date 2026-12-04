@@ -222,7 +222,7 @@ export function fresh() {
     twist: null, daily: freshDaily(),
     seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0,
     delivery: 0, vans: 0, townOffers: [], townNext: 0, deliveries: [], delivered: 0, doorDrops: 0, onTime: 0,
-    eggs: [], eggData: {},
+    eggs: [], eggData: {}, advent: [],
   };
 }
 export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
@@ -712,7 +712,7 @@ export function franchise(s, pick = null) {
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
-    seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
+    seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, advent: s.advent, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
     delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
@@ -966,4 +966,26 @@ export function checkAchievements(s, now = Date.now()) {
   const fresh = [];
   for (const a of ACHIEVEMENTS) if (!s.ach[a.id] && a.test(s)) { s.ach[a.id] = now; fresh.push(a); }
   return fresh;
+}
+
+// ---------- advent calendar: Dec 1–24, one door a day ----------
+// Doors are keyed by year so next December starts fresh. Day 24 is the big one.
+export const adventDay = (now = Date.now()) => { const d = new Date(now); return holidayOn(now) && d.getMonth() === 11 && d.getDate() <= 24 ? d.getDate() : 0; };
+const adventKey = (day, now = Date.now()) => new Date(now).getFullYear() + '-' + day;
+export const adventOpened = (s, day, now = Date.now()) => (s.advent || []).includes(adventKey(day, now));
+export function adventGift(s, day) {
+  const L = level(s), big = day === 24;
+  if (big) return { cash: Math.round((400 + L * 160) * 5), g: 2000, xp: 60, label: 'The big one' };
+  if (day % 3 === 0) return { cash: 0, g: 600 + L * 60, xp: 10, label: 'Filament spools' };
+  if (day % 5 === 0) return { cash: Math.round(250 + L * 90), g: 0, xp: 30, label: 'Bonus XP and cash' };
+  return { cash: Math.round(150 + L * 70), g: 0, xp: 8, label: 'Holiday tips' };
+}
+export function openAdvent(s, now = Date.now()) {
+  const day = adventDay(now);
+  if (!day || adventOpened(s, day, now)) return null;
+  const g = adventGift(s, day);
+  s.advent = [...(s.advent || []), adventKey(day, now)].slice(-40);
+  s.cash += g.cash; s.revenue += g.cash; addStock(s, 'pla', g.g); s.xp += g.xp;
+  log(s, `Advent door ${day}: ${g.label}.`);
+  return { day, ...g };
 }
