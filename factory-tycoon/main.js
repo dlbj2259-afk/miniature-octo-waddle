@@ -152,9 +152,16 @@ function persist() {
   $('saveState').textContent = ok ? '💾 Saved on this device' : '⚠️ Could not save';
 }
 
+// A leading emoji becomes the toast's icon; otherwise one is picked from the kind.
+const EMOJI_LEAD = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*)\s*/u;
 function toast(text, kind = '', ms = 2600) {
   const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.textContent = text;
+  el.className = 'toast ' + kind; el.style.setProperty('--life', ms + 'ms');
+  const m = String(text).match(EMOJI_LEAD);
+  const icon = document.createElement('span'); icon.className = 'ti';
+  icon.textContent = m ? m[1] : ({ good: '✅', warn: '⚠️', gold: '⭐' }[kind] || '💬');
+  const body = document.createElement('span'); body.textContent = m ? String(text).slice(m[0].length) : text;
+  el.append(icon, body);
   $('toasts').prepend(el);
   while ($('toasts').children.length > 4) $('toasts').lastChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, ms);
@@ -697,9 +704,13 @@ function setView(v) {
   ui.guideHTML = '';
   commit();
 }
+function setPlace(name) {
+  const h = $('placeName'); if (h.textContent === name) return;
+  h.textContent = name; h.classList.remove('enter'); void h.offsetWidth; h.classList.add('enter');
+}
 function onEnter(zone) {
   const d = D.districtById(zone) || D.STREET;
-  if (state.district.view === 'first') $('placeName').textContent = d.name;
+  if (state.district.view === 'first') setPlace(d.name);
   if (D.visit(state, zone)) {
     sfx.good(); toast(`📍 Discovered ${d.name} — ${d.detail}.`, 'gold', 3600); commit();
     if (state.cutscenes !== false && isFirst() && SCENES.district(zone)) queueScene(() => playScene('district:' + zone, SCENES.district(zone)));
@@ -2271,12 +2282,16 @@ function missionHTML() {
   const m = M.nextMission(state);
   if (!m) return `<span class="flag">🏆</span><span><small>All objectives</small><strong>Factory tycoon!</strong></span>`;
   const v = Math.min(m.goal, m.read(state)), done = v >= m.goal;
-  return `<span class="flag">${done ? '🎁' : '🚩'}</span><span><small>Next goal</small><strong>${m.name}</strong></span><span class="side">${done ? 'Claim ' + money(m.prize) : v + '/' + m.goal + ' ›'}</span>`;
+  return `<span class="flag">${done ? '🎁' : '🚩'}</span><span><small>Next goal</small><strong>${m.name}</strong></span><span class="side">${done ? 'Claim ' + money(m.prize) : v + '/' + m.goal + ' ›'}</span><i class="mprog"><i style="--p:${Math.round(100 * v / m.goal)}%"></i></i>`;
 }
 
 function renderUI() {
   const panel = { floor: floorPanel, orders: ordersPanel, build: buildPanel, career: careerPanel }[ui.tab]();
-  if (panel !== ui.panelHTML) { const sc = $('panel').scrollTop; $('panel').innerHTML = panel; $('panel').scrollTop = sc; ui.panelHTML = panel; }
+  if (panel !== ui.panelHTML) {
+    const P = $('panel'), swap = ui.shownTab !== ui.tab + (ui.sub || ''), sc = swap ? 0 : P.scrollTop;
+    P.innerHTML = panel; P.scrollTop = sc; ui.panelHTML = panel;
+    if (swap) { ui.shownTab = ui.tab + (ui.sub || ''); P.classList.remove('swap'); void P.offsetWidth; P.classList.add('swap'); clearTimeout(ui.swapT); ui.swapT = setTimeout(() => P.classList.remove('swap'), 600); }
+  }
   const t = ticketHTML(); if (t !== ui.ticketHTML) { $('ticket').innerHTML = t; ui.ticketHTML = t; }
   const mi = missionHTML(); if (mi !== ui.missionHTML) { $('missionBar').innerHTML = mi; ui.missionHTML = mi; }
   const m = M.nextMission(state);
@@ -2344,6 +2359,16 @@ function liveUpdate(now, dt) {
     el.classList.toggle('soon', left <= 20);
   });
   document.querySelectorAll('[data-until]').forEach(el => { const left = Math.max(0, Math.ceil((+el.dataset.until - now) / 1000)); el.textContent = mmss(left); });
+  // A floating "+$70" chip whenever cash changes.
+  if (ui.lastCash === undefined) ui.lastCash = state.cash;
+  if (state.cash !== ui.lastCash) {
+    const dd = Math.round(state.cash - ui.lastCash); ui.lastCash = state.cash;
+    if (Math.abs(dd) >= 1 && !state.reduceMotion) {
+      const el = document.createElement('span'); el.className = 'delta' + (dd < 0 ? ' neg' : '');
+      el.textContent = (dd > 0 ? '+' : '−') + money(Math.abs(dd)); $('cash').closest('.vital').append(el);
+      setTimeout(() => el.remove(), 1400);
+    }
+  }
   // Cash counts up/down toward the real value.
   if (shownCash !== state.cash) {
     const d = state.cash - shownCash;
@@ -2729,8 +2754,9 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12e';
+const NEWS_ID = 'news-2026-12f';
 const NEWS = [
+  ['✨', 'A fresh new look', 'The whole interface got a redesign: glass HUD over the city, a cleaner shop, notifications that stay out of your way, floating cash gains, goal progress bars, smooth panels and a one-row header on phones.'],
   ['👹', 'Bosses, rebuilt', 'Chief Pontiac.EXE is now a walking mech with missile pods and a laser visor. The Spool Serpent coils, lunges and spits. The Kraken swings eight tentacles. They move, they attack you, and your hits blast them back.'],
   ['🛣️', 'Woodward Avenue', 'The city got bigger: a four-lane boulevard south of the Foundry with shops, a bus stop, a giant billboard and two-way traffic. Walk through the park gate to get there.'],
   ['🗺️', 'Bigger map', 'The district map and corner minimap are larger and show more of the city.'],

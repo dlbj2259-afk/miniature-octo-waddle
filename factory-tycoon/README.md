@@ -191,6 +191,7 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `south.js` | Woodward Avenue: the boulevard, storefronts and its traffic |
 | `bosses3d.js` | The three bosses in 3D: models, movement, attacks and hit effects |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
+| `ui.css` | The interface design layer: glass HUD, panels, buttons, toasts, dialogs, phone layouts |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |
 | `audio.js` | Web Audio sound effects and procedural music |
