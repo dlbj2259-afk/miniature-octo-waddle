@@ -8,7 +8,7 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
-import { buildHoliday, updateHoliday } from './holiday.js';
+import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
@@ -280,7 +280,7 @@ export class FirstPerson {
     buildTraffic(this);
     buildEggs(this);
     buildWeather(this);
-    buildHoliday(this);
+    buildHoliday(this); this.holidayOn = holidayOn();
     this.finishLook();
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
@@ -1202,6 +1202,23 @@ export class FirstPerson {
       top.position.y = 2.28; top.castShadow = true; u.add(top); this.enhance(top.material);
       n.p.umb = u;
     });
+    // Winter wear: knitted scarves for everyone, and a bobble beanie for anyone without a hat.
+    const KNIT = ['#d8343f', '#2f7bd6', '#3fae6a', '#ffd24a', '#f4f4f4', '#bc5cc9', '#ff8a3d'];
+    this.scarfGeo ||= new THREE.TorusGeometry(0.15, 0.05, 6, 14);
+    this.beanieGeo ||= new THREE.SphereGeometry(0.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    this.pomGeo ||= new THREE.SphereGeometry(0.06, 8, 6);
+    this.npcs.forEach((n, i) => {
+      const a = KNIT[(i * 3) % KNIT.length], b = KNIT[(i * 5 + 2) % KNIT.length], w = [];
+      const scarf = new THREE.Mesh(this.scarfGeo, this.mat(a, null, { rough: 0.95 })); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.25, 0.9, 1); scarf.position.y = 1.5; n.p.g.add(scarf); w.push(scarf);
+      const tail = new THREE.Mesh(this.geo, this.mat(a, null, { rough: 0.95 })); tail.scale.set(0.1, 0.32, 0.04); tail.position.set(0.09, 1.34, -0.15); n.p.g.add(tail); w.push(tail);
+      if (!(n.hat || i % 3 === 1)) {
+        const bn = new THREE.Mesh(this.beanieGeo, this.mat(b, null, { rough: 0.95 })); bn.position.y = 0.08; bn.scale.y = 1.05; n.p.hg.add(bn); w.push(bn);
+        const cuff = new THREE.Mesh(this.scarfGeo, this.mat(a, null, { rough: 0.95 })); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.24, 1.24, 0.9); cuff.position.y = 0.1; n.p.hg.add(cuff); w.push(cuff);
+        const pom = new THREE.Mesh(this.pomGeo, this.mat(a, null, { rough: 1 })); pom.position.y = 0.3; n.p.hg.add(pom); w.push(pom);
+      }
+      for (const m of w) { m.visible = false; m.castShadow = true; }
+      n.p.winter = w;
+    });
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
     this.cullList.at(-1).own = true;
@@ -1288,6 +1305,8 @@ export class FirstPerson {
     const npcs = this.npcs;
     const wet = (this.wx?.rain || 0) > 0.3 || (this.wx?.snow || 0) > 0.75;
     for (const n of npcs) if (n.p.umb) n.p.umb.visible = wet;
+    const cold = this.holidayOn || (this.wx?.snow || 0) > 0.2;
+    if (cold !== this.dressedCold) { this.dressedCold = cold; for (const n of npcs) for (const m of n.p.winter || []) m.visible = cold; }
     // Pedestrians who cross paths sometimes stop for a quick chat.
     for (const n of npcs) n.chatCd -= dt;
     for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {

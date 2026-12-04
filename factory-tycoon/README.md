@@ -107,7 +107,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   Noir, Vivid, Frost), scrub the time of day and weather, then snap a watermarked picture to save.
 - **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
-  Seasonal jobs join the order book: holiday ornaments, cookie cutter sets and silk menorahs.
+  Seasonal jobs join the order book: holiday ornaments, cookie cutter sets and silk menorahs. Neighbours
+  bundle up in knitted scarves and bobble beanies (also on any snowy day).
 - **Advent calendar** (December 1 to 24): the 🎁 button opens one door a day for cash, filament or XP;
   door 24 is worth five ordinary days. The soundtrack picks up sleigh bells and a glockenspiel shimmer.
   Pedestrians open umbrellas when it rains.
