@@ -1801,7 +1801,7 @@ function delivered(x) {
   const h = D.houseById(x.order.town), byHand = x.handBonus > 0;
   sfx.cash(); coins(Math.min(14, 3 + Math.round(x.total / 140)));
   if (isFirst()) fp.celebrate('ship', h.door[0], h.door[1]);
-  const extras = [x.onTime ? `on time +${money(x.townBonus)}` : 'late, no on-time bonus', byHand && `doorstep +${money(x.handBonus)}`, x.starBonus && `⭐ +${money(x.starBonus)}`].filter(Boolean).join(' · ');
+  const extras = [x.onTime ? `on time +${money(x.townBonus)}` : 'late, no on-time bonus', byHand && `doorstep +${money(x.handBonus)}`, x.wxBonus && `${['snow', 'flurries'].includes(state.weather) ? '❄️' : '🌧️'} weather tip +${money(x.wxBonus)}`, x.starBonus && `⭐ +${money(x.starBonus)}`].filter(Boolean).join(' · ');
   toast(`🏡 ${byHand ? 'You delivered' : 'Delivered'} the ${product(x.order).name} to ${h.addr} · ${money(x.total)} (${extras}) · +${x.xp} XP`, 'good', 4200);
   if (byHand && isFirst()) { const n = fp.npcs.find(n => Math.hypot(n.x - h.door[0], n.z - h.door[1]) < 9); if (n) fp.talk(n.id, ['Special delivery! 👏', 'Door to door, love it!', 'That’s service!'][Math.floor(Math.random() * 3)]); }
   if (x.levelUp) levelUp(x.levelUp);
@@ -2224,7 +2224,7 @@ try {
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
     onStep: kind => { if (state.footsteps !== false) sfx.footstep(kind); },
-    onWeather: k => { if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] || weatherName(k), '', 3200); },
+    onWeather: k => { state.weather = k; if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] + (M.WET_WEATHER.includes(k) ? ' Doorstep deliveries tip +20% while it lasts.' : '') || weatherName(k), '', 4200); },
     stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
     onHint: (st, near) => {
       const b = $('fpUse');
@@ -2303,6 +2303,7 @@ function frame(t) {
   }
   // Behind an open dialog the scene is blurred anyway: redraw it at a fraction of the rate.
   bgTick = $('modal').classList.contains('open') ? (bgTick + 1) % 5 : 0;
+  state.weather = isFirst() ? fp.wx?.kind : null;
   sfx.ambience?.(isFirst() && fp.wx ? fp.wx.rain : 0, isFirst() && fp.wx ? Math.max(fp.wx.snow * 0.7, fp.wx.fog * 0.3, fp.wx.rain * 0.4) : 0);
   if (isFirst()) { fp.update(dt); if (!cine) eggs?.tick(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
   else { world.update(dt); if (bgTick === 0) world.render(now); }

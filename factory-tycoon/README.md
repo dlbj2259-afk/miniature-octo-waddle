@@ -98,7 +98,8 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   (up to four printers in all).
 - **Weather**: clear days, clouds, rain, drizzle, fog, and in winter, snow and flurries drift over Pontiac.
   Snow settles on streets, roofs and cars and melts again; rain leaves the streets dark and shiny. Rain and wind
-  have their own ambient sound, and the clock shows the current weather.
+  have their own ambient sound, footsteps crunch in snow and splash in puddles, and the clock shows the current
+  weather. Carrying a box to a front door in rain or snow earns a +20% weather tip.
 - **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
   Pedestrians open umbrellas when it rains.

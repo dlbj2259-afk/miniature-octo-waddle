@@ -568,6 +568,7 @@ export function tune(s, id, value, now = Date.now()) {
   return band;
 }
 
+export const WEATHER_TIP = 0.2, WET_WEATHER = ['rain', 'drizzle', 'snow', 'flurries'];
 export function payout(s, o, now = Date.now(), byHand = false) {
   const c = product(o);
   const fest = festivalOn(s, o.key, now);
@@ -583,9 +584,11 @@ export function payout(s, o, now = Date.now(), byHand = false) {
   const handBonus = byHand ? Math.round(base * (o.town ? DOOR_BONUS : HAND_BONUS)) : 0;
   const onTime = !!(o.town && o.due && now <= o.due);
   const townBonus = onTime ? Math.round(base * ON_TIME) : 0;
-  const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus + townBonus;
+  // Walking a box to a front door in rain or snow earns a bigger tip (s.weather is set by the 3D view, never saved).
+  const wxBonus = byHand && o.town && WET_WEATHER.includes(s.weather) ? Math.round(base * WEATHER_TIP) : 0;
+  const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus + townBonus + wxBonus;
   const starBonus = Math.round(sub * (payMult(s) - 1));
-  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, townBonus, onTime, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1 && !o.town, total: sub + starBonus };
+  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, townBonus, wxBonus, onTime, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1 && !o.town, total: sub + starBonus };
 }
 
 export function pickUp(s, id) {
