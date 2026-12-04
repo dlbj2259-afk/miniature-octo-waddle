@@ -111,6 +111,7 @@ export const EGGS = [
   { id: 'roll', cat: 'code', icon: '🌀', name: 'Barrel roll', hint: 'Type what a famous fox would tell you to do.', done: 'Do a barrel roll!' },
   { id: 'time', cat: 'code', icon: '🕰️', name: 'Time lord', hint: 'Type a time of day. Night? Noon? Sunrise?', done: 'Day and night bow to you.' },
   { id: 'weather', cat: 'code', icon: '🌦️', name: 'Weather maker', hint: 'Out walking? Type the weather you’d like.', done: 'Snow, rain, fog or sunny: just type it.' },
+  { id: 'fetch', cat: 'deed', icon: '🐕', name: 'Good boy!', hint: 'Biscuit loves a game. Snow makes a fine ball.', done: 'Played fetch with Biscuit three times.' },
   { id: 'snowman', cat: 'deed', icon: '⛄', name: 'Snow sculptor', hint: 'Snow is for more than throwing.', done: 'Built a snowman (N or the ⛄ button).' },
   { id: 'snowball', cat: 'deed', icon: '☃️', name: 'Snowball champion', hint: 'When the snow settles, the neighbours are fair game.', done: 'Five direct hits (F or the ❄️ button).' },
   { id: 'pets', cat: 'deed', icon: '🐶', name: 'Good boy', hint: 'Biscuit deserves a lot of pets. Like, a lot.', done: 'Ten pets. Biscuit is in heaven.' },

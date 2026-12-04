@@ -2292,6 +2292,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onFetch: n => { sfx.chat?.(); eggs?.fetch(n); },
     onSnowman: () => { sfx.burst?.(0.35, 200, 1400, 0.25); eggs?.snowman(); },
     onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
     onSplat: () => { const s = $('splat'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); sfx.burst?.(0.2, 300, 2200, 0.35); toast('❄️ Splat! Got you back.', '', 1800); },
@@ -2410,9 +2411,9 @@ const NEWS = [
   ['📷', 'Photo mode', 'Press <kbd>P</kbd> (or 📷) in first person. Pick a filter, scrub the time and weather, then snap a picture to keep.'],
   ['🎄', 'Holiday season', 'String lights over Pike Street, a tree in the park, wreaths on every door, and seasonal orders: ornaments, cookie cutters and silk menorahs.'],
   ['🗓️', 'Advent calendar', 'Every day from December 1 to 24, open a door (the 🎁 button) for cash, filament or XP. Door 24 is the big one.'],
-  ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back) and <kbd>N</kbd> to build a snowman.'],
+  ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back, Biscuit plays fetch) and <kbd>N</kbd> to build a snowman.'],
   ['🌧️', 'Weather', 'Rain, fog and snow roll through Pontiac. Hand-delivered town boxes earn a +20% tip in bad weather.'],
-  ['🥚', '47 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
+  ['🥚', '48 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
 ];
 function openNews() {
   openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => (n[1] !== "Holiday season" || M.holidayOn()) && (n[1] !== "Advent calendar" || M.adventDay())).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);

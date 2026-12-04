@@ -101,7 +101,7 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   have their own ambient sound, footsteps crunch in snow and splash in puddles, and the clock shows the current
   weather. Carrying a box to a front door in rain or snow earns a +20% weather tip.
 - **Snowball fights**: once snow has settled, press `F` (or the ❄️ button) to throw snowballs. Neighbours
-  react, some throw one back (splat!), and Biscuit chases them. Press `N` (or ⛄) to roll up a snowman;
+  react, some throw one back (splat!), and Biscuit fetches the ones that land near him. Press `N` (or ⛄) to roll up a snowman;
   each gets its own scarf, and they melt when the snow goes.
 - **Photo mode** (`P` or the 📷 button in first person): hides the HUD, lets you pick a filter (Warm, Film,
   Noir, Vivid, Frost), scrub the time of day and weather, then snap a watermarked picture to save.
@@ -111,10 +111,10 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Advent calendar** (December 1 to 24): the 🎁 button opens one door a day for cash, filament or XP;
   door 24 is worth five ordinary days. The soundtrack picks up sleigh bells and a glockenspiel shimmer.
   Pedestrians open umbrellas when it rains.
-- **47 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
+- **48 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words
   you can type anywhere, odd things to do, and hidden clicks in the interface. Every find pays cash and XP, with
-  bonuses at 10, 25 and all 47. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
+  bonuses at 10, 25 and all 48. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
   are only shown once you've found each one; the rest have a hint.
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.

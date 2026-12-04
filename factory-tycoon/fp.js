@@ -1233,7 +1233,31 @@ export class FirstPerson {
     const tx = o.x - Math.sin(o.yaw) * 1.1 + Math.cos(o.yaw) * 0.5, tz = o.z - Math.cos(o.yaw) * 1.1 - Math.sin(o.yaw) * 0.5;
     const dx = tx - d.x, dz = tz - d.z, dist = Math.hypot(dx, dz);
     let speed = 0;
-    if (d.pet > 0) { d.pet -= dt; const want = Math.atan2(P.x - d.x, P.z - d.z); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 6); }
+    // Fetch: run to a snowball that landed nearby, then bring it back to the player.
+    const F = d.fetch;
+    if (F) {
+      F.t += dt;
+      const gx = F.phase === 'go' ? F.x : P.x - Math.sin(P.yaw) * -0.9, gz = F.phase === 'go' ? F.z : P.z - Math.cos(P.yaw) * -0.9;
+      const fx = gx - d.x, fz = gz - d.z, fd = Math.hypot(fx, fz);
+      if (F.t > 14) { d.fetch = null; if (d.ball) d.ball.visible = false; }
+      else if (fd > (F.phase === 'go' ? 0.35 : 0.8)) {
+        speed = Math.min(4.6, fd * 3); const st = Math.min(fd, speed * dt);
+        d.x += fx / fd * st; d.z += fz / fd * st;
+        const want = Math.atan2(fx, fz); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 10);
+      } else if (F.phase === 'go') {
+        F.phase = 'back'; F.t = 0;
+        if (!d.ball) { d.ball = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9 })); this.scene.add(d.ball); }
+        d.ball.visible = true;
+      } else {
+        d.fetch = null; d.ball.visible = false; d.pet = 1.6; d.fetches = (d.fetches || 0) + 1;
+        d.say = ['🐾 Again! Again!', '🐾 Woof! Throw it!', '🐾 *drops snowball*', '🐾 Arf! Best game!'][d.fetches % 4]; d.sayT = 2;
+        this.confetti.burst(d.x, 0.2, d.z, ['#ffffff', '#e6eefc'], 8, 1.2, 1.6, 0.4);
+        this.game.onFetch?.(d.fetches);
+      }
+      if (d.ball?.visible) d.ball.position.set(d.x + Math.sin(d.yaw) * 0.42, 0.36 + (speed > 0.1 ? Math.abs(Math.sin(d.phase)) * 0.05 : 0), -(d.z + Math.cos(d.yaw) * 0.42));
+    }
+    if (F) { /* fetching: handled above */ }
+    else if (d.pet > 0) { d.pet -= dt; const want = Math.atan2(P.x - d.x, P.z - d.z); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 6); }
     else if (dist > 0.25) {
       speed = Math.min(o.speed * 1.35, dist * 2.2); const st = Math.min(dist, speed * dt);
       d.x += dx / dist * st; d.z += dz / dist * st;

@@ -53,6 +53,7 @@ export function updateSnowballs(f, dt) {
       }
       const d = f.dog;
       if (!done && d && Math.hypot(b.x - d.x, b.z - d.z) < 0.5 && b.y < 0.9) { done = true; d.say = '🐾 Woof! Again!'; d.sayT = 2; d.pet = 1.5; }
+      else if (done && d && !d.fetch && b.y < 0.3 && Math.hypot(b.x - d.x, b.z - d.z) < 10 && !f.collide(b.x, b.z)) { d.fetch = { phase: 'go', x: b.x, z: b.z, t: 0 }; d.pet = 0; d.say = '🐾 Arf! I’ll get it!'; d.sayT = 1.5; }
       else if (done && d && Math.hypot(b.x - d.x, b.z - d.z) < 6) { d.say = '🐾 Arf arf!'; d.sayT = 1.5; }
     } else if (Math.hypot(b.x - f.pose.x, b.z - f.pose.z) < 0.6 && Math.abs(b.y - 1.6) < 0.6) {
       done = true; f.game.onSplat?.();
