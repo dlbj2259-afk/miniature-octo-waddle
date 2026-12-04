@@ -2,14 +2,9 @@
 // a big decorated tree in the park, and wreaths on every Oakwood door. The bulbs twinkle.
 import * as THREE from './vendor/three.module.min.js';
 import { HOUSES } from './district.js';
+import { holidayOn } from './model.js';
 
-export const holidayOn = () => {
-  const q = new URLSearchParams(location.search).get('holiday');
-  if (q === '0') return false;
-  if (q === '1') return true;
-  const d = new Date();
-  return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
-};
+export { holidayOn };
 const BULBS = ['#ff4a5a', '#ffd24a', '#4ad8ff', '#5aff7a', '#ff8af0', '#fff4d6'];
 
 export function buildHoliday(f) {

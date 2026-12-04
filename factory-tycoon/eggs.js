@@ -395,6 +395,7 @@ export function createEggs(ctx) {
     }
   }
 
+  function snowman() { if (!has('snowman')) { setTimeout(() => say('⛄ Snow sculptor! Pontiac has a new resident.', 'gold'), 700); found('snowman'); } }
   function snowHit() { const d = data(); d.snowHits = (d.snowHits || 0) + 1; if (d.snowHits >= 5 && !has('snowball')) { setTimeout(() => say('☃️ Five direct hits! Pontiac’s snowball champion.', 'gold'), 600); found('snowball'); } }
   function pet() { if ((S.friends.Biscuit || 0) >= 10 && !has('pets')) { setTimeout(() => say('🐶 Ten pets! Biscuit is in heaven.', 'gold'), 800); found('pets'); } }
   function knock(id) {
@@ -410,7 +411,7 @@ export function createEggs(ctx) {
   document.querySelector('.vital.cash')?.addEventListener('click', multi('cash', 10, 5000, () => { coins(20); sfx.cash(); say('🪙 Stop poking your money. It’s ticklish.'); found('poke'); }));
   document.getElementById('clock')?.addEventListener('click', multi('clock', 5, 3000, () => { const f = fp(); if (f) f.warpUntil = performance.now() + 9000; sfx.whoosh(); say('⏩ Time-lapse!'); found('lapse'); }));
 
-  return { use, key, tick, pet, knock, found, has, snowHit };
+  return { use, key, tick, pet, knock, found, has, snowHit, snowman };
 }
 
 // Journal modal markup

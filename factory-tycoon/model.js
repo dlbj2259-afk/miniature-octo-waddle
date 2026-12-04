@@ -15,8 +15,19 @@ const ORIGINAL = [
   { key: 'wholesale', name: 'Regional wholesale',     client: 'Southeast Michigan retailers', qty: 500, pay: 2800, g: 4200, t: 105, lvl: 8, hue: '#a1cdff' },
 ];
 
-export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR];
-export const designLock = (s, c) => (c.part ? '' : blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
+// Holiday season (December to Jan 6, or ?holiday=1 / ?holiday=0): seasonal jobs appear and the town lights up.
+export const holidayOn = (now = Date.now()) => {
+  if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search).get('holiday'); if (q === '0') return false; if (q === '1') return true; }
+  const d = new Date(now);
+  return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+};
+const SEASONAL = [
+  { key: 'ornament', name: 'Holiday ornaments',   client: 'Pontiac Winter Market', qty: 24, pay: 150, g: 180, t: 16, lvl: 1, hue: '#d8343f', season: true },
+  { key: 'cutter',   name: 'Cookie cutter sets',  client: 'Oakwood bakery',        qty: 12, pay: 230, g: 260, t: 20, lvl: 2, hue: '#7ecf8a', season: true },
+  { key: 'menorah',  name: 'Silk menorahs',       client: 'Temple gift shop',      qty: 6,  pay: 620, g: 520, t: 34, lvl: 4, hue: '#ffd166', season: true, fil: 'silk' },
+];
+export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR, ...SEASONAL];
+export const designLock = (s, c) => (c.part ? '' : c.season && !holidayOn() ? 'Holiday season only' : blueprintLock(s, c) || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
 
 // ---------- filament types ----------
 // PLA is the everyday stock (kept in s.material); the others live in s.fil.

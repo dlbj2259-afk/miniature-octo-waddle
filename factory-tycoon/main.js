@@ -1499,7 +1499,7 @@ function openHelp() {
       <div><span>📅</span><b>Daily rush</b><p>Once a day, a three-minute sprint with two featured products that pay extra. Play on consecutive days to grow a streak bonus.</p></div>
       <div><span>⚓</span><b>After your first franchise</b><p>Each new shop gets a twist you choose. Harbour Row opens east along Pike Street with new blueprints and a third boss, the <b>Tidewater Kraken</b>: strike tentacles with <kbd>1</kbd>–<kbd>6</kbd>, never the glowing ink sacs.</p></div>
       <div><span>🏛️</span><b>Legacy perks and achievements</b><p>Spend big money on perks that survive every franchise, and collect achievements on the Career tab.</p></div>
-      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>F</kbd> snowball · <kbd>P</kbd> photo · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
+      <div><span>⌨️</span><b>Shortcuts</b><p><kbd>G</kbd> guide · <kbd>R</kbd> restock · <kbd>H</kbd> hot order · <kbd>C</kbd> claim · <kbd>U</kbd> upgrade · <kbd>B</kbd> fix event · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>Q</kbd> scan · <kbd>F</kbd> snowball · <kbd>N</kbd> snowman · <kbd>P</kbd> photo · <kbd>V</kbd> view · <kbd>1</kbd>–<kbd>4</kbd> tabs · <kbd>?</kbd> help</p></div>
     </div>
     <button class="cta" data-act="close">▶ Back to the factory</button>`);
 }
@@ -1618,7 +1618,7 @@ function jobCard(c, { state: st, stateClass = '', rush = false, hot = 0, extra =
     <div class="body">
       ${cycle ? '<div class="cycle"><button data-act="cycle" data-dir="-1" title="Previous contract">‹</button><button data-act="cycle" data-dir="1" title="Next contract">›</button></div>' : ''}
       <div class="state ${stateClass}">${st}</div>
-      <h3>${esc(c.name)}</h3><div class="client">${esc(c.client)}</div>
+      <h3>${esc(c.name)}</h3><div class="client">${c.season ? '🎄 ' : ''}${esc(c.client)}</div>
       <div class="stats">${stats}</div>${extra}
     </div></div>`;
 }
@@ -1767,7 +1767,7 @@ function ordersPanel() {
     <div class="sec">Available contracts <span class="meta">${state.stars ? '⭐ +' + state.stars * 15 + '% incl.' : 'Base payout'}</span></div><div class="list">`;
   for (const c of unlocked()) {
     html += `<button class="item" data-act="print" data-key="${c.key}" data-anybay="1"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span>
-      <span class="tx"><b>${esc(c.name)}</b><span>${esc(c.client)} · ${grams(M.gramsFor(state, c))} ${filTag(c)} · ${c.t}s</span></span>
+      <span class="tx"><b>${esc(c.name)}${c.season ? ' 🎄' : ''}</b><span>${esc(c.client)} · ${grams(M.gramsFor(state, c))} ${filTag(c)} · ${c.t}s</span></span>
       <span class="end"><b>${money(c.pay * (ui.express ? 1 + M.RUSH_BONUS : 1) * M.payMult(state))}</b><span>${M.idleBay(state) >= 0 ? 'Print ›' : 'Queue ›'}</span></span></button>`;
   }
   html += '</div>';
@@ -1784,7 +1784,7 @@ function ordersPanel() {
       const pill = o.status === 'Ready' ? '<span class="pill ready">Ready</span>' : o.status === 'Printing' ? `<span class="pill printing">${bayName(o.bay)}</span>` : '<span class="pill queued">Queued</span>';
       const g = o.grp && state.groups.find(g => g.gid === o.grp);
       const hh = o.town && D.houseById(o.town);
-      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${o.rush ? ' ⚡' : ''}${o.mult > 1 && !hh ? ' 🔥' : ''}${hh ? ' 🏡' : ''} ${filTag(c)}</b><span>#${String(o.id).padStart(3, '0')} · ${g ? M.ASSEMBLIES[g.kind].icon + ' part of the ' + esc(M.ASSEMBLIES[g.kind].name.toLowerCase()) : hh ? esc(hh.addr) + ' · due <em data-until="' + o.due + '"></em>' : esc(c.client)}</span></span>${pill}
+      html += `<div class="item"><span class="ic"><img src="${art(c.key, c.hue)}" alt=""></span><span class="tx"><b>${esc(c.name)}${c.season ? ' 🎄' : ''}${o.rush ? ' ⚡' : ''}${o.mult > 1 && !hh ? ' 🔥' : ''}${hh ? ' 🏡' : ''} ${filTag(c)}</b><span>#${String(o.id).padStart(3, '0')} · ${g ? M.ASSEMBLIES[g.kind].icon + ' part of the ' + esc(M.ASSEMBLIES[g.kind].name.toLowerCase()) : hh ? esc(hh.addr) + ' · due <em data-until="' + o.due + '"></em>' : esc(c.client)}</span></span>${pill}
         ${o.status === 'Ready' && state.carrying !== o.id ? (hh ? `<button class="mini" data-act="van" data-id="${o.id}" ${M.vansFree(state) > 0 ? '' : 'disabled'}>🚐 Send</button>` : `<button class="mini" data-act="ship" data-id="${o.id}">${g ? 'Pack' : 'Ship'}</button>`) : ''}${o.status === 'Queued' && !g ? `<button class="mini" data-act="cancel" data-id="${o.id}">✕</button>` : ''}</div>`;
     }
     html += '</div>';
@@ -2156,6 +2156,7 @@ document.addEventListener('click', e => {
     case 'photowx': if (ui.photo) { const i = WEATHER_KINDS.indexOf(fp.wx.kind); fp.setWeather(WEATHER_KINDS[(i + 1) % WEATHER_KINDS.length]); syncPhoto(); sfx.click(); } break;
     case 'photosnap': snapPhoto(); break;
     case 'snowball': if (isFirst() && fp.throwSnowball()) sfx.whoosh(); break;
+    case 'snowman': if (isFirst() && !fp.buildSnowman()) toast('⛄ Not enough room here. Face an open patch of snow.', '', 1800); break;
     case 'duelstart': startDuel(d.diff); break;
     case 'serpentstart': startSerpent(d.diff); break;
     case 'lane': serpentLane(+d.lane); break;
@@ -2224,6 +2225,7 @@ addEventListener('keydown', e => {
   if (k === 'm' && !e.repeat) { openMap(); sfx.click(); }
   if (k === 'q' && !e.repeat) scan();
   if (k === 'p' && !e.repeat) setPhoto(true);
+  if (k === 'n' && isFirst() && canThrow(fp) && !e.repeat) { if (!fp.buildSnowman()) toast('⛄ Not enough room here. Face an open patch of snow.', '', 1800); }
   if (k === 'f' && isFirst()) { if (fp.throwSnowball()) sfx.whoosh(); else if (!e.repeat && !ui.snowTip) { ui.snowTip = true; toast('❄️ Snowballs need settled snow outside. Wait for a snowy day!'); } }
   if (k === 'g' && !e.repeat) followStep();
   if (e.repeat) return;
@@ -2282,6 +2284,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onSnowman: () => { sfx.burst?.(0.35, 200, 1400, 0.25); eggs?.snowman(); },
     onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
     onSplat: () => { const s = $('splat'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); sfx.burst?.(0.2, 300, 2200, 0.35); toast('❄️ Splat! Got you back.', '', 1800); },
     onSnowPoof: d => { if (d < 14) sfx.burst?.(0.09, 500, 3000, 0.12 * (1 - d / 14)); },
@@ -2315,7 +2318,7 @@ function frame(t) {
   if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
-  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); const th = $('fpThrow'), ok = canThrow(fp); if (th.hidden === ok) th.hidden = !ok; }
+  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); const th = $('fpThrow'), ok = canThrow(fp); if (th.hidden === ok) { th.hidden = !ok; $('fpSnowman').hidden = !ok; } }
   if (tickAcc > 0.1) {
     tickAcc = 0;
     const r = M.tick(state, now);
@@ -2391,3 +2394,4 @@ if (firstVisit) setTimeout(() => { if (!cine) toast(matchMedia('(max-width: 820p
 else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
 persist();
+if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);

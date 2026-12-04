@@ -61,6 +61,30 @@ const DRAW = {
     slab(c, c => { c.beginPath(); c.moveTo(64, 26); c.lineTo(100, 46); c.lineTo(100, 84); c.lineTo(64, 104); c.lineTo(28, 84); c.lineTo(28, 46); c.closePath(); }, hue, 8);
     c.strokeStyle = shade(hue, 0.55); c.lineWidth = 3; c.beginPath(); c.moveTo(28, 46); c.lineTo(64, 66); c.lineTo(100, 46); c.moveTo(64, 66); c.lineTo(64, 104); c.stroke();
   },
+  ornament(c, hue) {
+    shadow(c, 64, 108, 34);
+    c.fillStyle = '#c9a84a'; c.fillRect(56, 20, 16, 12); c.strokeStyle = '#c9a84a'; c.lineWidth = 3; c.beginPath(); c.arc(64, 16, 6, 0, 7); c.stroke();
+    const g = c.createRadialGradient(52, 50, 4, 64, 66, 38); g.addColorStop(0, '#fff'); g.addColorStop(0.25, hue); g.addColorStop(1, shade(hue, 0.45));
+    c.fillStyle = g; c.beginPath(); c.arc(64, 66, 36, 0, 7); c.fill();
+    c.strokeStyle = '#ffd166'; c.lineWidth = 5; c.beginPath(); c.moveTo(30, 62); c.quadraticCurveTo(64, 78, 98, 62); c.stroke();
+    W(c, 45, 72, 0.95, '#fff4d6');
+  },
+  cutter(c, hue) {
+    shadow(c, 64, 108, 48);
+    const star = c => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 13 : 28; c.lineTo(40 + Math.cos(a) * q, 66 + Math.sin(a) * q); } c.closePath(); };
+    const man = c => { c.beginPath(); c.arc(86, 38, 11, 2.2, 0.94 + Math.PI * 2 - 2 * Math.PI); c.lineTo(104, 54); c.lineTo(104, 64); c.lineTo(96, 64); c.lineTo(100, 96); c.lineTo(88, 96); c.lineTo(86, 80); c.lineTo(84, 96); c.lineTo(72, 96); c.lineTo(76, 64); c.lineTo(68, 64); c.lineTo(68, 54); c.closePath(); };
+    const outline = (path, col) => { c.lineJoin = 'round'; for (let i = 7; i > 0; i--) { c.save(); c.translate(0, i); path(c); c.lineWidth = 6; c.strokeStyle = shade(col, 0.6); c.stroke(); c.restore(); } path(c); c.lineWidth = 6; c.strokeStyle = col; c.stroke(); };
+    outline(man, shade(hue, 0.85)); outline(star, hue);
+  },
+  menorah(c, hue) {
+    shadow(c, 64, 108, 46);
+    slab(c, rr(46, 92, 36, 10, 3), hue, 6); slab(c, rr(60, 50, 8, 44, 2), hue, 4);
+    c.strokeStyle = hue; c.lineWidth = 5; c.lineCap = 'round';
+    for (let i = 1; i <= 4; i++) { c.beginPath(); c.moveTo(64 - i * 11, 46); c.quadraticCurveTo(64 - i * 11, 76, 64, 76); c.quadraticCurveTo(64 + i * 11, 76, 64 + i * 11, 46); c.stroke(); }
+    c.shadowColor = '#ffb81a'; c.shadowBlur = 10; c.fillStyle = '#ffe27a';
+    for (let i = -4; i <= 4; i++) { c.beginPath(); c.ellipse(64 + i * 11, i ? 38 : 32, 3.5, 6, 0, 0, 7); c.fill(); }
+    c.shadowBlur = 0;
+  },
   keys(c, hue) {
     shadow(c, 64, 104, 42);
     c.save(); c.translate(64, 64); c.rotate(-0.25); c.translate(-64, -64);
