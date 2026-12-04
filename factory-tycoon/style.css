@@ -637,3 +637,8 @@ body.calm .cine .cap { transition: none; }
 @keyframes newsBob { 50% { margin-top: -4px; } }
 body.calm .fp-tag.news { animation: none; }
 #mapcv { cursor: crosshair; }
+/* Filmic finish on the 3D view: a gentle grade and a vignette that pulls the eye to the centre. */
+.fp > canvas { z-index: 0; filter: saturate(1.1) contrast(1.05); }
+.fp::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 58%, rgba(6, 10, 22, .42) 100%); }
+.fp > :not(canvas) { z-index: 2; }

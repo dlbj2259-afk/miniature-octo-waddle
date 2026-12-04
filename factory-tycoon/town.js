@@ -131,8 +131,9 @@ function frame(h) {
 export function buildTown(f) {
   makeTownTextures(f);
   const T = f.tex;
-  f.winMat = f.nightMat('#9fbfd2', '#ffcf7a', 0.02, 1.5, { rough: 0.15 });
-  f.shopGlass = f.nightMat('#b9d8e6', '#ffe2a8', 0.15, 2.2, { rough: 0.1 });
+  f.winMat = f.nightMat('#3d5566', '#ffcf7a', 0.02, 1.5, { rough: 0.06 }); f.winMat.metalness = 0.6; f.winMat.userData.envBoost = 2.2;
+  const inside = shopInterior();
+  f.shopGlass = f.nightMat('#8aa0ab', '#ffe6b8', 0.12, 1.15, { rough: 0.05, map: inside, emap: inside }); f.shopGlass.metalness = 0.45; f.shopGlass.userData.envBoost = 1.8;
   // Roads: Elm Street (north from Pike) and Maple Avenue (east-west), with lines, curbs and crosswalks.
   const road = { tex: T.asphalt, tile: 4, shadow: false };
   f.box(26, 3, 3, 55.5, -0.15, 0.17, '#ffffff', road);
@@ -553,8 +554,8 @@ function vanMesh(f, i) {
   const body = f.mat('#f4f6f8', null, { rough: 0.35, metal: 0.3 }), blue = f.mat('#24456e', null, { rough: 0.4, metal: 0.3 });
   const glass = f.mat('#22303a', null, { rough: 0.1, metal: 0.7 }), wheel = f.mat('#1b1f24', null, { rough: 0.9 }), hub = f.mat('#c9ccd2', null, { metal: 0.8, rough: 0.3 });
   const B = (x, z, w, d, y, h, m) => f.box(x, z, w, d, y, h, '#fff', { parent: g, mat: m });
-  B(-0.95, -2.1, 1.9, 3.0, 0.45, 2.0, body);         // cargo box (rear)
-  B(-0.92, 0.9, 1.84, 1.2, 0.45, 1.35, body);         // cab
+  f.box(-0.95, -2.1, 1.9, 3.0, 0.45, 2.0, '#fff', { parent: g, mat: body, r: 0.14 });   // cargo box (rear)
+  f.box(-0.92, 0.9, 1.84, 1.2, 0.45, 1.35, '#fff', { parent: g, mat: body, r: 0.2 });   // cab
   B(-0.88, 1.6, 1.76, 0.5, 1.25, 0.5, glass);         // windscreen
   rbox(f, 0, 1.68, -1.45, 1.8, 0.62, 0.08, glass, { parent: g, rx: -0.35 });
   B(-0.97, -2.0, 1.94, 2.85, 1.0, 0.32, blue);        // livery stripe
@@ -642,17 +643,46 @@ export function buildTraffic(f) {
     return { g, pts, len, d: start * len, v: 0 };
   });
 }
+// What you see through a shop window: warm walls, shelves of colourful stock and pendant lamps.
+function shopInterior() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
+  const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#6b5446'); g.addColorStop(0.6, '#a07c5e'); g.addColorStop(1, '#4a3a30'); c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+  const cols = ['#ff9b54', '#5be0c6', '#ffd166', '#e04f5f', '#79bdff', '#bc9cfc', '#5fd48f'];
+  let k = 0;
+  for (const y of [70, 120, 170]) {
+    c.fillStyle = '#3a2c24'; c.fillRect(14, y, 228, 7);
+    for (let x = 20; x < 236; x += 16 + (k % 3) * 4) { c.fillStyle = cols[k++ % cols.length]; const h = 14 + (k * 7) % 14; c.fillRect(x, y - h, 11, h); }
+  }
+  c.fillStyle = '#2b211c'; c.fillRect(0, 200, 256, 56);                     // counter
+  c.fillStyle = '#c9a26b'; c.fillRect(0, 200, 256, 6);
+  for (const x of [60, 190]) { const r = c.createRadialGradient(x, 26, 2, x, 26, 46); r.addColorStop(0, 'rgba(255,240,200,1)'); r.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = r; c.fillRect(x - 46, 0, 92, 80); c.fillStyle = '#fff3d0'; c.fillRect(x - 8, 20, 16, 8); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 function carMesh(f, color) {
-  const g = new THREE.Group(), body = f.mat(color, null, { rough: 0.3, metal: 0.55 });
-  const B = (x, z, w, d, y, h, m) => f.box(x, z, w, d, y, h, '#fff', { parent: g, mat: m });
-  B(-0.85, -1.9, 1.7, 3.8, 0.3, 0.55, body);
-  B(-0.78, -1.05, 1.56, 2.0, 0.85, 0.5, f.mat('#22303a', null, { rough: 0.1, metal: 0.7 }));
-  B(-0.75, -1.0, 1.5, 1.9, 1.35, 0.06, body);
-  const head = f.nightMat('#fff6d8', '#fff1c0', 0.4, 3.0), tail = f.nightMat('#7a1d24', '#ff2b3b', 0.3, 2.0);
-  for (const x of [-0.7, 0.45]) { B(x, 1.88, 0.25, 0.04, 0.6, 0.14, head); B(x, -1.92, 0.25, 0.04, 0.6, 0.14, tail); }
-  const wheel = f.mat('#1b1f24', null, { rough: 0.9 });
-  for (const z of [-1.2, 1.2]) for (const x of [-0.85, 0.85]) { const w = f.cylinder(x, z, 0.32, 0.32, 0.22, wheel, { parent: g, axis: 'x', bake: false }); w.position.set(x, 0.32, -z); }
+  const g = sedan(f, color);
   g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  return g;
+}
+// A rounded little sedan, front toward +z (game coords), centred on the origin.
+export function sedan(f, color) {
+  const g = new THREE.Group(), paint = f.mat(color, null, { rough: 0.22, metal: 0.6 });
+  const glass = f.mat('#1c2a35', null, { rough: 0.04, metal: 0.85 }), trim = f.mat('#22272d', null, { rough: 0.6 }), chrome = f.mat('#d9dde2', null, { rough: 0.15, metal: 0.9 });
+  const B = (x, z, w, d, y, h, m, r) => f.box(x, z, w, d, y, h, '#fff', { parent: g, mat: m, r });
+  B(-0.86, -1.95, 1.72, 3.9, 0.3, 0.52, paint, 0.2);                // lower body
+  B(-0.74, -1.12, 1.48, 1.9, 0.7, 0.5, glass, 0.22);                // glasshouse
+  B(-0.71, -0.98, 1.42, 1.55, 1.13, 0.1, paint, 0.05);              // roof
+  B(-0.88, 1.83, 1.76, 0.2, 0.26, 0.2, trim, 0.07);                 // bumpers
+  B(-0.88, -2.03, 1.76, 0.2, 0.26, 0.2, trim, 0.07);
+  B(-0.36, 1.9, 0.72, 0.06, 0.5, 0.14, trim, 0.025);                // grille
+  B(-0.88, -0.2, 0.04, 0.3, 0.72, 0.03, chrome, 0.01); B(0.84, -0.2, 0.04, 0.3, 0.72, 0.03, chrome, 0.01);
+  for (const x of [-1, 1]) B(x > 0 ? 0.84 : -0.98, 0.55, 0.14, 0.1, 0.72, 0.09, paint, 0.03);   // mirrors
+  const head = f.nightMat('#fff6d8', '#fff1c0', 0.4, 3.0), tail = f.nightMat('#7a1d24', '#ff2b3b', 0.3, 2.0);
+  for (const x of [-0.72, 0.42]) { B(x, 1.88, 0.3, 0.06, 0.56, 0.13, head, 0.04); B(x, -1.96, 0.3, 0.06, 0.58, 0.12, tail, 0.04); }
+  const wheel = f.mat('#17191c', null, { rough: 0.85 });
+  for (const z of [-1.2, 1.2]) for (const x of [-0.8, 0.8]) {
+    const w = f.cylinder(x, z, 0.33, 0.33, 0.24, wheel, { parent: g, axis: 'x', bake: false }); w.position.set(x, 0.33, -z);
+    const h = f.cylinder(x, z, 0.17, 0.33, 0.25, chrome, { parent: g, axis: 'x', bake: false }); h.position.set(x * 1.01, 0.33, -z);
+  }
   return g;
 }
 function loopAt(c, d) {

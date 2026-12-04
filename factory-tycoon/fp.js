@@ -6,7 +6,7 @@ import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
-import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown } from './town.js';
+import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
@@ -191,6 +191,50 @@ const SMALLTALK = [['Did you see the Foundry sign?', 'Hard to miss!'], ['Coffee 
   ['Nice jacket!', 'Silk-printed buttons 😎'], ['Heard the vault hum last night.', 'Creepy…'], ['How’s business?', 'Booming, thanks to the Foundry!'], ['Lovely day.', 'Perfect printing weather.']];
 const CHEERS = ['🎉', 'Woo!', 'Nice one!', '👏', 'Yes!', '🙌', 'Go Foundry!'];
 
+// Surface detail for every lit material: soft world-space wear so flat colours aren't flat, a little roughness
+// variation so highlights break up, and contact shadow where walls and props meet the ground.
+const NOISE_GLSL = `
+varying vec3 vWP; varying vec3 vWN;
+float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
+function enhanceShader(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float gN = vnoise(vWP * 1.3) * 0.6 + vnoise(vWP * 5.1) * 0.4;
+      float side = 1.0 - abs(normalize(vWN).y);
+      float cAO = mix(1.0, 0.6 + 0.4 * smoothstep(0.0, 0.7, vWP.y), side);
+      diffuseColor.rgb *= (0.9 + 0.18 * gN) * cAO;`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.78 + 0.44 * gN), 0.04, 1.0);');
+}
+// Rounded (bevelled) box geometry at real size: edges catch the light instead of looking like flat cardboard.
+const RGEO = new Map();
+export function roundedBox(w, h, d, r, seg = 1) {
+  const key = [w, h, d, r, seg].map(v => +v.toFixed(3)).join('|');
+  if (RGEO.has(key)) return RGEO.get(key);
+  r = Math.max(0.001, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+  const N = seg * 2 + 1, g = new THREE.BoxGeometry(w, h, d, N, N, N), P = g.attributes.position, Nm = g.attributes.normal;
+  const half = [w / 2, h / 2, d / 2], c = [0, 0, 0];
+  for (let i = 0; i < P.count; i++) {
+    let nx = 0, ny = 0, nz = 0;
+    for (let a = 0; a < 3; a++) {
+      const hf = half[a], v = a === 0 ? P.getX(i) : a === 1 ? P.getY(i) : P.getZ(i);
+      const k = Math.round((v + hf) / (2 * hf) * N);
+      c[a] = k <= seg ? -hf + r * (k / seg) : hf - r * ((N - k) / seg);
+    }
+    const ix = Math.max(-half[0] + r, Math.min(half[0] - r, c[0])), iy = Math.max(-half[1] + r, Math.min(half[1] - r, c[1])), iz = Math.max(-half[2] + r, Math.min(half[2] - r, c[2]));
+    nx = c[0] - ix; ny = c[1] - iy; nz = c[2] - iz;
+    const L = Math.hypot(nx, ny, nz) || 1;
+    P.setXYZ(i, ix + nx / L * r, iy + ny / L * r, iz + nz / L * r);
+    Nm.setXYZ(i, nx / L, ny / L, nz / L);
+  }
+  RGEO.set(key, g);
+  return g;
+}
+
 export class FirstPerson {
   constructor(root, game) {
     this.root = root; this.game = game;   // game: { state, onUse, onHint, onEnter, blocked, guide, quality }
@@ -212,7 +256,11 @@ export class FirstPerson {
     this.path = []; this.t = 0; this.focus = null; this.flashCh = -1; this.flashUntil = 0; this.zone = '';
     this.clock0 = performance.now(); this.night = 0; this.hours = 9;
     this.movers = []; this.smoke = []; this.smokeT = 0;
+    const q0 = game.quality?.() || 'auto';
+    this.roundOK = q0 !== 'low' && !(q0 === 'auto' && game.state.autoTier === 'low');
+    this.stdMats = new Set();
     this.makeTextures();
+    this.buildEnv();
     this.buildSky();
     this.buildStatic();
     this.bake();
@@ -223,6 +271,7 @@ export class FirstPerson {
     this.buildBeacon();
     this.buildPeople();
     buildTraffic(this);
+    this.finishLook();
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
     this.autoTier = TIERS[game.state.autoTier] ? game.state.autoTier : null;
@@ -276,20 +325,43 @@ export class FirstPerson {
     if (!this.mats.has(k)) {
       const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.82, metalness: o.metal ?? 0.04 });
       if (emissive) { m.emissive = new THREE.Color(emissive); m.emissiveIntensity = o.glow ?? 1.5; }
-      this.mats.set(k, m);
+      if ((o.metal ?? 0) > 0.3 || (o.rough ?? 1) < 0.35) m.userData.envBoost = 1.6;
+      this.mats.set(k, m); this.enhance(m);
     }
     return this.mats.get(k);
   }
+  enhance(m) {
+    if (!m?.isMeshStandardMaterial || this.stdMats.has(m)) return;
+    this.stdMats.add(m);
+    m.envMapIntensity = (this.envK ?? 0.6) * (m.userData.envBoost || 1);
+    if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) { m.onBeforeCompile = enhanceShader; m.customProgramCacheKey = () => 'enh'; }
+  }
+  finishLook() {
+    const visit = o => { if (o.material) for (const m of [].concat(o.material)) this.enhance(m); };
+    this.scene.traverse(visit); this.camera.traverse(visit);
+  }
+  // A soft studio-and-sky environment so metal, glass, car paint and polished floors have something to reflect.
+  buildEnv() {
+    const pm = new THREE.PMREMGenerator(this.renderer), sc = new THREE.Scene();
+    sc.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide,
+      vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec3 vP; void main() { float h = normalize(vP).y; vec3 c = mix(vec3(0.22, 0.2, 0.18), vec3(0.62, 0.74, 0.95), smoothstep(-0.2, 0.3, h)); c = mix(c, vec3(1.25, 1.18, 1.05), smoothstep(0.6, 1.0, h)); gl_FragColor = vec4(c, 1.0); }' })));
+    const panel = (x, y, z, w, h, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k * 0.97, k * 0.92), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); };
+    panel(0, 38, 0, 26, 26, 3.2); panel(36, 12, 12, 10, 22, 2.4); panel(-30, 9, -26, 18, 8, 1.6); panel(-20, 14, 30, 8, 14, 1.2);
+    this.scene.environment = pm.fromScene(sc, 0.03).texture;
+    pm.dispose();
+    this.envK = 0.6;
+  }
   texMat(tex, color = '#ffffff', o = {}) {
     const k = tex.uuid + color + (o.rough ?? '') + (o.metal ?? '');
-    if (!this.mats.has(k)) this.mats.set(k, new THREE.MeshStandardMaterial({ map: tex, color, roughness: o.rough ?? 0.9, metalness: o.metal ?? 0.02 }));
+    if (!this.mats.has(k)) { const m = new THREE.MeshStandardMaterial({ map: tex, color, roughness: o.rough ?? 0.9, metalness: o.metal ?? 0.02 }); this.mats.set(k, m); this.enhance(m); }
     return this.mats.get(k);
   }
   nightMat(color, emissive, lo, hi, o = {}) {
     const m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: lo, roughness: o.rough ?? 0.6, metalness: 0 });
     if (o.emap) m.emissiveMap = o.emap;
     if (o.map) m.map = o.map;
-    this.nightMats.push({ m, lo, hi });
+    this.nightMats.push({ m, lo, hi }); this.enhance(m);
     return m;
   }
   uvBox(w, h, d, tile) {
@@ -299,10 +371,11 @@ export class FirstPerson {
     return g;
   }
   // Box with world-min-corner (x,z), size w×d, base y, height h.
-  box(x, z, w, d, y, h, color, { solid = false, parent = this.scene, glow = null, station = null, mat = null, tex = null, tile = 1, keep = false, shadow = true } = {}) {
-    const geo = tex ? this.uvBox(w, h, d, tile) : this.geo;
+  box(x, z, w, d, y, h, color, { solid = false, parent = this.scene, glow = null, station = null, mat = null, tex = null, tile = 1, keep = false, shadow = true, sharp = false, r = null } = {}) {
+    const lo = Math.min(w, h, d), round = !tex && !sharp && this.roundOK && lo > 0.02 && (r != null || Math.max(w, h, d) <= 4.6);
+    const geo = tex ? this.uvBox(w, h, d, tile) : round ? roundedBox(w, h, d, r ?? Math.min(lo * 0.22, 0.07), r ? 2 : 1) : this.geo;
     const m = new THREE.Mesh(geo, mat || (tex ? this.texMat(tex, color) : this.mat(color, glow)));
-    m.scale.set(w, h, d);
+    if (!round) m.scale.set(w, h, d);
     m.position.set(x + w / 2, y + h / 2, -(z + d / 2));
     m.castShadow = shadow && h > 0.05; m.receiveShadow = true;
     parent.add(m);
@@ -514,7 +587,9 @@ export class FirstPerson {
     this.scene.fog.color.copy(U.horizon.value).lerp(U.bottom.value, 0.25);
     this.hemi.color.lerpColors(C('#3e4d86'), C('#dfe8ff'), day);
     this.hemi.groundColor.lerpColors(C('#191b28'), C('#6d665a'), day);
-    this.hemi.intensity = 0.85 + 0.75 * day;
+    this.hemi.intensity = 0.6 + 0.5 * day;
+    const envK = 0.14 + 0.5 * day;
+    if (Math.abs(envK - (this.envSet ?? -1)) > 0.01) { this.envSet = this.envK = envK; for (const m of this.stdMats) m.envMapIntensity = envK * (m.userData.envBoost || 1); }
     const p = this.pose, sun = this.sun;
     sun.target.position.set(Math.round(p.x), 0, -Math.round(p.z));
     if (e > 0) { sun.position.copy(sun.target.position).addScaledVector(dir, 60); sun.color.set('#fff1dc').lerp(C('#ffb07a'), dusk * 0.8); sun.intensity = 2.8 * smooth(0, 0.16, e); }
@@ -627,20 +702,12 @@ export class FirstPerson {
     }
   }
   car(x, z, color, along = 'z') {
-    const L = 3.8, W = 1.7;
-    const w = along === 'x' ? L : W, d = along === 'x' ? W : L;
-    const body = this.mat(color, null, { rough: 0.35, metal: 0.5 });
-    this.box(x - w / 2, z - d / 2, w, d, 0.3, 0.55, '#fff', { mat: body, solid: true });
-    const cw = along === 'x' ? L * 0.55 : W * 0.9, cd = along === 'x' ? W * 0.9 : L * 0.55;
-    this.box(x - cw / 2, z - cd / 2, cw, cd, 0.85, 0.5, '#fff', { mat: this.mat('#9cc3d6', null, { rough: 0.1, metal: 0.6 }) });
-    this.box(x - cw / 2 + 0.05, z - cd / 2 + 0.05, cw - 0.1, cd - 0.1, 1.35, 0.06, '#fff', { mat: body });
-    const wheel = this.mat('#1b1f24', null, { rough: 0.9 });
-    for (const a of [-1, 1]) for (const b of [-1, 1]) {
-      const wx = along === 'x' ? x + a * L * 0.32 : x + b * (W / 2 - 0.05), wz = along === 'x' ? z + b * (W / 2 - 0.05) : z + a * L * 0.32;
-      this.cylinder(wx, wz, 0.32, 0.32, 0.24, wheel, { axis: along === 'x' ? 'z' : 'x' });
-    }
-    const tail = this.nightMat('#7a1d24', '#ff2b3b', 0.2, 1.8);
-    if (along === 'z') { this.box(x - W / 2 + 0.1, z - d / 2 - 0.02, 0.3, 0.04, 0.6, 0.12, '#fff', { mat: tail }); this.box(x + W / 2 - 0.4, z - d / 2 - 0.02, 0.3, 0.04, 0.6, 0.12, '#fff', { mat: tail }); }
+    const g = sedan(this, color);
+    g.position.set(x, 0, -z); g.rotation.y = along === 'x' ? Math.PI / 2 : 0; this.scene.add(g); g.updateMatrixWorld(true);
+    for (const m of [...g.children]) { this.scene.attach(m); m.userData.bake = true; }
+    this.scene.remove(g);
+    const w = along === 'x' ? 3.9 : 1.7, d = along === 'x' ? 1.7 : 3.9;
+    this.solids.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
   }
   buildOutskirts() {
     const T = this.tex;
@@ -683,7 +750,7 @@ export class FirstPerson {
     for (let z = -19; z < 0; z += 1.6) this.box(-0.12, z, 0.24, 0.8, 0.03, 0.01, '#f4f0d8', { shadow: false });
     this.enclosure(a, 'north', -3, 3, 5.2, '#ffffff', T.brick, 1.6);
     // Windows on side walls
-    const glass = this.mat('#9cc8d8', '#3d6070', { rough: 0.08, metal: 0.7, glow: 0.5 });
+    const glass = this.mat('#3a5566', '#1a3040', { rough: 0.05, metal: 0.8, glow: 0.35 }); glass.userData.envBoost = 2.2;
     for (let z = -18; z < -1; z += 4) {
       this.box(a.x + 0.31, z, 0.05, 2.6, 1.6, 1.8, '#fff', { mat: glass });
       this.box(a.x + a.w - 0.36, z, 0.05, 2.6, 1.6, 1.8, '#fff', { mat: glass });
@@ -831,7 +898,7 @@ export class FirstPerson {
     vl.position.set(0, 5, -31); this.scene.add(vl); this.points.push(vl);
     this.bossLight = vl;
     this.bossRig();
-    this.relays = CHANNELS.map((ch, i) => this.box(-3.6 + i * 3, 30.0, 1.2, 0.6, 0.5, 0.5, ch.color, { keep: true, mat: new THREE.MeshStandardMaterial({ color: ch.color, emissive: new THREE.Color(ch.color), emissiveIntensity: 0.2, roughness: 0.4 }) }));
+    this.relays = CHANNELS.map((ch, i) => this.box(-3.6 + i * 3, 30.0, 1.2, 0.6, 0.5, 0.5, ch.color, { keep: true, sharp: true, mat: new THREE.MeshStandardMaterial({ color: ch.color, emissive: new THREE.Color(ch.color), emissiveIntensity: 0.2, roughness: 0.4 }) }));
     this.box(-5, 29.1, 10, 0.25, 0, 1.0, '#20262c', { solid: true, station: { kind: 'boss' } });
     // The Spool Serpent's terminal and coiled body on the west side of the vault.
     this.box(-8.6, 25.2, 1.0, 1.6, 0, 1.1, '#1f2a26', { solid: true, station: { kind: 'serpent' } });
@@ -948,7 +1015,7 @@ export class FirstPerson {
     const groups = new Map(), CH = 24, plainMats = new Set();
     for (const m of this.mats.values()) if (!m.map && !m.emissive?.getHex() && !m.transparent) plainMats.add(m);
     const vcMats = new Map();
-    const vcMat = (r, mt) => { const k = r + '|' + mt; if (!vcMats.has(k)) vcMats.set(k, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: mt })); return vcMats.get(k); };
+    const vcMat = (r, mt) => { const k = r + '|' + mt; if (!vcMats.has(k)) { const vm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: mt }); if (mt > 0.3 || r < 0.35) vm.userData.envBoost = 1.6; vcMats.set(k, vm); this.enhance(vm); } return vcMats.get(k); };
     for (const m of [...this.scene.children]) {
       if (!m.isMesh || !m.userData.bake) continue;
       const big = m.scale.x > CH * 1.5 || m.scale.z > CH * 1.5;
@@ -981,15 +1048,35 @@ export class FirstPerson {
   }
   buildHand() {
     const h = new THREE.Group();
-    const add = (x, y, z, w, hh, d, col, glow) => { const m = new THREE.Mesh(this.geo, this.mat(col, glow, { rough: 0.5 })); m.scale.set(w, hh, d); m.position.set(x, y, z); h.add(m); return m; };
-    add(0, 0, 0, 0.16, 0.24, 0.07, '#ff9b54');
-    this.scanScreen = add(0, 0.02, 0.04, 0.11, 0.12, 0.01, '#3fc4ad', '#2aa58f');
-    add(0, 0.15, -0.01, 0.05, 0.08, 0.04, '#d9dde0');
-    add(0.02, -0.17, 0.02, 0.13, 0.12, 0.09, '#c88a62');
+    const rb = (w, hh, d, r, mat, x, y, z) => { const m = new THREE.Mesh(roundedBox(w, hh, d, r, 3), mat); m.position.set(x, y, z); h.add(m); return m; };
+    const shell = new THREE.MeshStandardMaterial({ color: '#23272e', roughness: 0.35, metalness: 0.5 });
+    const bumper = new THREE.MeshStandardMaterial({ color: '#ff8a3d', roughness: 0.45, metalness: 0.05 });
+    shell.userData.envBoost = bumper.userData.envBoost = 1.4;
+    // Screen UI drawn once on a canvas: a header, a radar ring and signal bars.
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 160; const c = cv.getContext('2d');
+    const gr = c.createLinearGradient(0, 0, 0, 160); gr.addColorStop(0, '#0d3b3a'); gr.addColorStop(1, '#082322'); c.fillStyle = gr; c.fillRect(0, 0, 128, 160);
+    c.fillStyle = '#5be0c6'; c.fillRect(10, 10, 108, 16); c.fillStyle = '#082322'; c.font = 'bold 12px monospace'; c.fillText('FIELD SCAN', 22, 22);
+    c.strokeStyle = '#5be0c6'; c.lineWidth = 2; for (const r of [14, 26, 38]) { c.beginPath(); c.arc(64, 78, r, 0, Math.PI * 2); c.stroke(); }
+    c.beginPath(); c.moveTo(64, 78); c.lineTo(98, 58); c.stroke(); c.fillStyle = '#ffd166'; c.beginPath(); c.arc(86, 66, 4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#5be0c6'; for (let i = 0; i < 6; i++) c.fillRect(14 + i * 17, 148 - (8 + i * 4), 11, 8 + i * 4);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    rb(0.17, 0.25, 0.05, 0.02, bumper, 0, 0, 0);
+    rb(0.15, 0.23, 0.055, 0.016, shell, 0, 0, 0.002);
+    this.scanScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.118, 0.17), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.2, roughness: 0.15, metalness: 0 }));
+    this.scanScreen.position.set(0, 0.012, 0.031); h.add(this.scanScreen);
+    rb(0.04, 0.03, 0.03, 0.012, shell, 0, 0.14, -0.005);                         // sensor nub
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 8), new THREE.MeshStandardMaterial({ color: '#ff5a4f', emissive: new THREE.Color('#ff3b30'), emissiveIntensity: 2 }));
+    lens.position.set(0, 0.155, -0.005); h.add(lens);
+    // Gloved hand holding it from below
+    const glove = new THREE.MeshStandardMaterial({ color: '#3a4250', roughness: 0.8 });
+    rb(0.12, 0.09, 0.08, 0.035, glove, 0.015, -0.15, -0.01);
+    for (let i = 0; i < 3; i++) rb(0.03, 0.06, 0.03, 0.013, glove, -0.035 + i * 0.033, -0.1, 0.035);
+    rb(0.03, 0.07, 0.03, 0.013, glove, 0.08, -0.09, 0.01).rotation.z = -0.5;
+    rb(0.1, 0.14, 0.09, 0.04, new THREE.MeshStandardMaterial({ color: '#2f6f8f', roughness: 0.85 }), 0.03, -0.25, -0.03);  // sleeve
     h.position.set(0.3, -0.27, -0.62); h.scale.setScalar(0.55); h.rotation.set(0.2, -0.4, 0.08);
     this.camera.add(h); this.hand = h;
     const box = new THREE.Group();
-    const b = new THREE.Mesh(this.geo, this.mat('#c98d53')); b.scale.set(0.42, 0.3, 0.34); box.add(b);
+    const b = new THREE.Mesh(roundedBox(0.42, 0.3, 0.34, 0.02, 2), this.mat('#c98d53')); box.add(b);
     const tape = new THREE.Mesh(this.geo, this.mat('#ffd27a')); tape.scale.set(0.07, 0.305, 0.345); box.add(tape);
     box.position.set(0, -0.36, -0.75); box.scale.setScalar(0.8); box.visible = false;
     this.camera.add(box); this.carryBox = box;
@@ -1010,7 +1097,10 @@ export class FirstPerson {
   // ---------- people: pedestrians, assistants, shipping clerk ----------
   person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false }) {
     const g = new THREE.Group();
-    const part = (w, h, d, col, parent, x, y, z) => { const m = new THREE.Mesh(this.geo, this.mat(col, null, { rough: 0.85 })); m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m; };
+    const part = (w, h, d, col, parent, x, y, z, rr = 0.32) => {
+      const geo = this.roundOK ? roundedBox(w, h, d, Math.min(w, h, d) * rr, rr >= 0.45 && Math.min(w, h, d) > 0.1 ? 2 : 1) : this.geo;
+      const m = new THREE.Mesh(geo, this.mat(col, null, { rough: 0.85 })); if (!this.roundOK) m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m;
+    };
     const legs = [-0.11, 0.11].map(x => { const hip = new THREE.Group(); hip.position.set(x, 0.86, 0); g.add(hip); part(0.17, 0.84, 0.2, pants, hip, 0, -0.42, 0); part(0.18, 0.1, 0.28, '#24262c', hip, 0, -0.81, -0.04); return hip; });
     const torso = part(0.46, 0.62, 0.26, shirt, g, 0, 1.17, 0);
     torso.castShadow = true;
@@ -1018,11 +1108,20 @@ export class FirstPerson {
     const arms = [-0.3, 0.3].map(x => { const sh = new THREE.Group(); sh.position.set(x, 1.44, 0); g.add(sh); part(0.13, 0.6, 0.15, shirt, sh, 0, -0.3, 0); part(0.12, 0.12, 0.12, skin, sh, 0, -0.64, 0); return sh; });
     // The head sits on its own pivot so it can turn, nod and look down at a phone.
     const hg = new THREE.Group(); hg.position.set(0, 1.66, 0); g.add(hg);
-    const head = part(0.3, 0.32, 0.3, skin, hg, 0, 0, 0);
-    for (const x of [-0.07, 0.07]) part(0.05, 0.05, 0.01, '#1b1f26', hg, x, 0.03, -0.152);
-    part(0.08, 0.02, 0.01, '#8a4a3a', hg, 0, -0.07, -0.152);
-    if (hat) { part(0.34, 0.13, 0.34, hat, hg, 0, 0.2, 0); part(0.36, 0.03, 0.2, hat, hg, 0, 0.14, -0.2); }
-    else part(0.32, 0.09, 0.32, hair, hg, 0, 0.18, 0.01);
+    const head = part(0.3, 0.32, 0.3, skin, hg, 0, 0, 0, 0.45);
+    for (const x of [-0.068, 0.068]) {
+      part(0.06, 0.07, 0.02, '#f6f3ee', hg, x, 0.03, -0.146, 0.45);
+      part(0.034, 0.045, 0.02, '#1b1f26', hg, x, 0.025, -0.153, 0.45);
+      part(0.07, 0.018, 0.02, hair, hg, x, 0.085, -0.148, 0.45);
+    }
+    part(0.045, 0.06, 0.04, skin, hg, 0, -0.02, -0.16, 0.45);
+    part(0.09, 0.022, 0.02, '#9a4b3e', hg, 0, -0.085, -0.146, 0.45);
+    if (hat) {
+      const dome = new THREE.Mesh(this.hatGeo ||= new THREE.SphereGeometry(0.175, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.mat(hat, null, { rough: 0.45 }));
+      dome.scale.y = 0.85; dome.position.y = 0.1; hg.add(dome);
+      part(0.34, 0.025, 0.36, hat, hg, 0, 0.1, -0.03, 0.4);
+    }
+    else part(0.32, 0.12, 0.32, hair, hg, 0, 0.16, 0.01, 0.45);
     const phone = part(0.07, 0.12, 0.02, '#1b1f26', arms[1], 0, -0.72, -0.06); phone.visible = false;
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.tex.blob, transparent: true, depthWrite: false }));
     blob.position.y = 0.04; g.add(blob);
@@ -1055,7 +1154,7 @@ export class FirstPerson {
     }
     p.arms[0].rotation.z += (0 - p.arms[0].rotation.z) * k; p.arms[1].rotation.z += (0 - p.arms[1].rotation.z) * k;
     // Breathing, plus a little hop when someone celebrates.
-    p.torso.scale.y = 0.62 * (1 + Math.sin(this.t * 2.2 + p.phase) * 0.018);
+    p.torso.scale.y = (this.roundOK ? 1 : 0.62) * (1 + Math.sin(this.t * 2.2 + p.phase) * 0.018);
     p.g.position.y = (speed > 0.05 ? Math.abs(Math.sin(p.phase)) * 0.04 : 0) + p.lift;
   }
   // Turn the head toward a world yaw (relative to the body), clamped to what a neck can do.
@@ -1083,7 +1182,7 @@ export class FirstPerson {
   // Biscuit the dog trots along behind Dana; walk up and press E to pet him.
   buildDog() {
     const g = new THREE.Group(), fur = '#c98d53', dark = '#6b4a2b';
-    const part = (w, h, d, col, parent, x, y, z) => { const m = new THREE.Mesh(this.geo, this.mat(col, null, { rough: 0.9 })); m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); m.castShadow = true; m.userData.station = { kind: 'dog' }; this.pickables.push(m); return m; };
+    const part = (w, h, d, col, parent, x, y, z) => { const rd = this.roundOK; const m = new THREE.Mesh(rd ? roundedBox(w, h, d, Math.min(w, h, d) * 0.4, 1) : this.geo, this.mat(col, null, { rough: 0.9 })); if (!rd) m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); m.castShadow = true; m.userData.station = { kind: 'dog' }; this.pickables.push(m); return m; };
     const body = part(0.28, 0.24, 0.56, fur, g, 0, 0.42, 0);
     const head = new THREE.Group(); head.position.set(0, 0.6, -0.34); g.add(head);
     part(0.24, 0.22, 0.24, fur, head, 0, 0, 0); part(0.14, 0.1, 0.14, dark, head, 0, -0.04, -0.17);
@@ -1314,7 +1413,7 @@ export class FirstPerson {
       if (m.type === 'a1') this.cylinder(x + 1.62, z + 0.9, 0.2, 1.8, 0.12, this.mat('#ff9b54', null, { rough: 0.4 }), { parent: this.dyn, axis: 'x' });
       const head = D(x + 0.6, z + 0.5, 0.25, 0.25, 1.5, 0.25, t.color, { mat: shell(t.color) });
       const printMat = new THREE.MeshStandardMaterial({ color: '#ff9b54', roughness: 0.55 });
-      const print = D(x + 0.45, z + 0.35, 0.7, 0.6, 1.02, 1, '#ff9b54', { mat: printMat });
+      const print = D(x + 0.45, z + 0.35, 0.7, 0.6, 1.02, 1, '#ff9b54', { mat: printMat, sharp: true });
       print.visible = false;
       const light = D(x + 1.55, z + 0.05, 0.14, 0.05, 0.6, 0.14, '#6c7a86', { mat: new THREE.MeshStandardMaterial({ color: '#6c7a86', emissive: new THREE.Color('#000'), emissiveIntensity: 2 }) });
       const box = D(x + 0.55, z + 0.4, 0.7, 0.6, 2.4, 0.5, '#c98d53'); box.visible = false;
@@ -1876,7 +1975,9 @@ export class FirstPerson {
       const dist = Math.hypot(x - this.pose.x, z - this.pose.z); if (dist > (w < 600 ? 9 : 22)) return;
       out.push(`<span class="fp-tag ${cls}" style="transform:translate(${((v.x + 1) / 2 * w).toFixed(0)}px,${((1 - v.y) / 2 * h).toFixed(0)}px) translate(-50%,-100%)">${text}</span>`);
     };
+    const inFoundry = districtAt(this.pose.x, this.pose.z).id === 'foundry';
     s.machines.forEach((m, i) => {
+      if (!inFoundry) return;   // bay labels would otherwise float through the Foundry's walls
       const [x, z] = FP_BAYS[i], name = PRINTERS[m.type].name, lv = `<em>Lv ${m.lvl || 1}</em>`;
       const ready = s.orders.find(o => o.bay === i && o.status === 'Ready' && s.carrying !== o.id);
       const o = m.job && s.orders.find(o => o.id === m.job.id);
@@ -1885,7 +1986,7 @@ export class FirstPerson {
       else if (ready) push(x, 3.2, z, `${ready.mult > 1 ? '🔥 ' : ''}Ready · Bay ${String(i + 1).padStart(2, '0')}`, 'ready');
       else if (!m.job && this.game.stalled?.()) push(x, 2.6, z, '🧵 NO FILAMENT', 'alert');
       else if (m.job) push(x, 2.7, z, `${o?.crit && !o.tune ? '⚠️ ' : ''}${o?.mult > 1 ? '🔥 ' : ''}${name} ${lv} · ${Math.max(0, Math.ceil((m.job.endAt - now) / 1000))}s<i style="width:${(progress(m.job, now) * 100).toFixed(0)}%"></i>`, 'busy');
-      else push(x, 2.4, z, `${name} ${lv}`);
+      else if (Math.hypot(x - this.pose.x, z - this.pose.z) < 9) push(x, 2.4, z, `${name} ${lv}`);
     });
     push(0, 10, 32.6, 'Chief Pontiac.EXE', s.district.bossWon ? 'ok' : 'boss');
     if (s.district.bossWon) push(-6.6, 5.6, 36.2, 'Spool Serpent', s.district.boss2Won ? 'ok' : 'boss');
