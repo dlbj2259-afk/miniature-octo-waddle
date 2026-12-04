@@ -99,6 +99,9 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Weather**: clear days, clouds, rain, drizzle, fog, and in winter, snow and flurries drift over Pontiac.
   Snow settles on streets, roofs and cars and melts again; rain leaves the streets dark and shiny. Rain and wind
   have their own ambient sound, and the clock shows the current weather.
+- **Holiday season** (December to early January, or add `?holiday=1` to the URL): string lights over Pike
+  Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
+  Pedestrians open umbrellas when it rains.
 - **45 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words
   you can type anywhere, odd things to do, and hidden clicks in the interface. Every find pays cash and XP, with
@@ -124,6 +127,7 @@ Touch devices get an on-screen joystick.
 | `map.js` | The live district map |
 | `district.js` | District data, blueprints, relics, the Easter egg list, boss duel rules |
 | `weather.js` | Weather: rain and snow particles, settled snow, wet streets, overcast skies, fog |
+| `holiday.js` | Seasonal decorations: street lights, the park tree, wreaths |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

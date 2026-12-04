@@ -235,6 +235,15 @@ function levelUp(lvl) {
 }
 
 // ---------- actions ----------
+// After a print starts from a bay tap, the next batch moves on to another quick job, so the shop doesn't print
+// keychains forever. Choosing a product yourself (the ‹ › arrows) pins it; a festival keeps its product featured.
+function rotateFeatured() {
+  if (ui.pinned || M.festivalOn(state, null)) return;
+  const list = unlocked().filter(c => !c.fil && c.t <= 30);
+  if (list.length < 2) return;
+  const i = list.findIndex(c => c.key === ui.featured);
+  ui.featured = list[(i + 1) % list.length].key;
+}
 function startPrint(key, bay = ui.bay, rush = ui.express) {
   const c = contract(key);
   if (state.orders.length >= M.MAX_ORDERS) { sfx.error(); return toast('Order board is full (12 active).', 'warn'); }
@@ -405,7 +414,9 @@ function useStation(st) {
       restock(f);
       if (!M.canAfford(state, want)) return;
     }
-    return startPrint(ui.featured, st.bay, ui.express);
+    const r = startPrint(ui.featured, st.bay, ui.express);
+    rotateFeatured();
+    return r;
   }
   if (st.kind === 'belt') {
     const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying);
@@ -1449,6 +1460,7 @@ function openSettings() {
   const q = state.quality;
   openModal(`
     <div class="kicker">Settings</div><h2>Game settings</h2>
+    <button class="cta alt" data-act="help" style="margin:0 0 12px">❔ How to play</button>
     <label class="toggle">Sound effects <input type="checkbox" id="sndToggle" ${sfx.enabled ? 'checked' : ''}></label>
     <label class="toggle">Music <input type="checkbox" id="musToggle" ${state.music !== false ? 'checked' : ''}></label>
     <label class="field">Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="${sfx.volume}"></label>
@@ -2077,7 +2089,7 @@ document.addEventListener('click', e => {
     case 'collect': { closeModal(); const off = state.offline; state.offline = null; if (off?.earned > 0) { sfx.cash(); coins(Math.min(16, 4 + off.shipped)); } commit(); break; }
     case 'cycle': {
       const list = unlocked(), i = list.findIndex(c => c.key === ui.featured);
-      ui.featured = list[(i + +d.dir + list.length) % list.length].key; sfx.click(); break;
+      ui.featured = list[(i + +d.dir + list.length) % list.length].key; ui.pinned = true; sfx.click(); break;
     }
     case 'walkbelt':
       if (isFirst()) { fp.goTo({ kind: 'belt' }); break; }
@@ -2308,7 +2320,8 @@ syncSound();
 renderUI();
 requestAnimationFrame(frame);
 ui.bootAt = performance.now();
-if (firstVisit) setTimeout(openHelp, 400);
+// New players get the intro flyover and the guide; the full help is one tap away rather than a wall of text up front.
+if (firstVisit) setTimeout(() => { if (!cine) toast(matchMedia('(max-width: 820px)').matches ? '❔ Stuck? How to play is in ⚙️ Settings.' : '❔ Stuck? Tap “How to play” (or press ?) any time.', '', 4200); }, 45000);
 else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
 persist();

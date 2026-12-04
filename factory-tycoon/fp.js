@@ -8,6 +8,7 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
+import { buildHoliday, updateHoliday } from './holiday.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
@@ -278,6 +279,7 @@ export class FirstPerson {
     buildTraffic(this);
     buildEggs(this);
     buildWeather(this);
+    buildHoliday(this);
     this.finishLook();
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
@@ -1187,6 +1189,16 @@ export class FirstPerson {
       const [x, z] = n.lane[0];
       return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0 };
     });
+    // Umbrellas for wet days: most pedestrians carry one, opened when it rains (or snows hard).
+    const UMB = ['#d8343f', '#2f6fb0', '#ffcc33', '#2a2f38', '#3fae6a', '#bc5cc9'];
+    this.npcs.forEach((n, i) => {
+      if (i % 4 === 3) return;
+      const u = new THREE.Group(); u.position.set(0.2, 0, -0.06); u.visible = false; n.p.g.add(u);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.0, 6), this.mat('#2b2f36', null, { metal: 0.6, rough: 0.4 })); shaft.position.y = 1.72; u.add(shaft);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.3, 8, 1, true), new THREE.MeshStandardMaterial({ color: UMB[i % UMB.length], roughness: 0.45, side: THREE.DoubleSide }));
+      top.position.y = 2.28; top.castShadow = true; u.add(top); this.enhance(top.material);
+      n.p.umb = u;
+    });
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
     this.cullList.at(-1).own = true;
@@ -1247,6 +1259,8 @@ export class FirstPerson {
   updatePeople(dt) {
     const p = this.pose, night = (this.night || 0) > 0.5;
     const npcs = this.npcs;
+    const wet = (this.wx?.rain || 0) > 0.3 || (this.wx?.snow || 0) > 0.75;
+    for (const n of npcs) if (n.p.umb) n.p.umb.visible = wet;
     // Pedestrians who cross paths sometimes stop for a quick chat.
     for (const n of npcs) n.chatCd -= dt;
     for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {
@@ -1891,6 +1905,7 @@ export class FirstPerson {
     this.refresh();
     updateEggs(this, dt);
     updateWeather(this, dt);
+    updateHoliday(this, dt);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);
