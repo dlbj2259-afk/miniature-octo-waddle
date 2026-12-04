@@ -194,6 +194,18 @@ export class Sfx {
     if (Math.abs(r) < (this.night ? 0.28 : 0.42) && beat !== 7) {
       const n = chord[1 + (Math.floor(Math.abs(r) * 100) % 3)] + 24 + (Math.abs(r) < 0.1 ? 2 : 0);
       this.voice(NOTE(n), t, spb * 2.2, { type: 'triangle', gain: 0.045, attack: 0.005 });
+      // Holidays: a glockenspiel shimmer an octave above the melody
+      if (this.festive) this.voice(NOTE(n + 12), t, spb * 3, { type: 'sine', gain: 0.03, attack: 0.002 });
+    }
+    // Holidays: sleigh bells on the off-beats (a double shake), quieter at night
+    if (this.festive && beat % 2 === 1) {
+      const ac = this.ctx, lvl = this.night ? 0.035 : 0.06;
+      for (const off of beat === 3 || beat === 7 ? [0, spb * 0.22] : [0]) {
+        const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain(), tt = t + off;
+        src.buffer = this.noise; bp.type = 'bandpass'; bp.frequency.value = 8800 + Math.random() * 1200; bp.Q.value = 4;
+        g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(lvl, tt + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.13);
+        src.connect(bp).connect(g).connect(this.mbus); src.start(tt, Math.random() * 0.3, 0.15);
+      }
     }
   }
 }

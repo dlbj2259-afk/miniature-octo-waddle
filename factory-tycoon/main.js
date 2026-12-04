@@ -2317,7 +2317,7 @@ const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, f
 // Phones: the 3D view fills the space between the header and the fixed tab bar.
 { const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
-window.__ft = { state, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
+window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2441,3 +2441,5 @@ function openAdventCal() {
   openModal(`<div class="kicker">December at the print works</div><h2>Advent calendar</h2><p class="adv-sub">${done ? 'Today’s door is open. Come back tomorrow for the next one.' : 'A new door every day until the 24th. Door 24 is the big one.'}</p><div class="advent">${doors}</div>`);
 }
 syncAdvent(); setInterval(syncAdvent, 60000);
+
+sfx.festive = M.holidayOn();
