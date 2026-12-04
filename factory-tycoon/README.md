@@ -66,7 +66,10 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Street details**: working traffic lights, cars that stop for pedestrians, street signs, stop signs, hydrants,
   manholes, a bus stop, planters, rooftop clutter and billboards on the skyline.
 - **Live map** (`M`): a detailed top-down map of the whole town with roads, buildings, water and parks, plus
-  moving vans and cars, neighbours, delivery pins and your position. Fast-travel from it to any district.
+  moving vans and cars, neighbours, delivery pins and your position. Fast-travel from it to any district. Tap any spot on
+  it to walk there. In first person, a rotating minimap in the corner shows the streets around you and your route.
+- **Smooth on big maps**: static scenery is merged into chunks the camera can skip, and far-away people and cars are
+  hidden, so the larger town draws far fewer objects.
 - **Blueprints**: scan the counters at Maker Row and Motor Works to unlock jersey tags, stadium lightboxes, NFC pit passes and race car kits.
 - **Bosses**: echo Chief Pontiac.EXE's relay patterns against a per-input timer. Later phases scramble or reverse
   the relays, and the boss taunts, shakes the screen and switches the music to a boss track. Beat the Chief to unlock
