@@ -442,12 +442,17 @@ function hintText(st) {
 // ---------- next-step guide ----------
 function nextStep() {
   const s = state, now = Date.now();
-  if (s.power > now) return { icon: '⚡', text: 'Power cut! Reset the breaker', act: 'breaker', st: { kind: 'desk' } };
+  if (s.power > now) return { icon: '⚡', text: 'Power cut! Reset the breaker', act: 'breaker', st: { kind: 'desk' }, urgent: true };
   const jam = s.machines.findIndex(m => m.jam > now);
-  if (jam >= 0) return { icon: '🔧', text: `Clear the jam at ${bayName(jam)}`, act: 'fixjam', bay: jam, st: { kind: 'bay', bay: jam } };
+  if (jam >= 0) return { icon: '🔧', text: `Clear the jam at ${bayName(jam)}`, act: 'fixjam', bay: jam, st: { kind: 'bay', bay: jam }, urgent: true };
   if (s.carrying !== null) return { icon: '🚚', text: 'Carry the box to the shipping belt', st: { kind: 'belt' } };
   const crit = s.orders.find(o => o.status === 'Printing' && o.crit && !o.tune);
-  if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay } };
+  if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay }, urgent: true };
+  // Growing the shop beats another lap of the print-and-ship loop once the money is clearly there.
+  if (s.completed >= 2 && s.machines.length < M.capacity(s) && s.cash >= M.costOf(s, 'a1') * (s.machines.length < 2 ? 1 : 1.5))
+    return { icon: '🔧', text: s.machines.length < 2 ? 'Build a second printer on the pad' : 'Install another printer', st: { kind: 'pad' } };
+  if (!s.staff && s.machines.length >= 2 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
+  if (stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' }, urgent: true };
   const ready = s.orders.find(o => o.status === 'Ready');
   if (ready && !s.clerk) return { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
   const late = s.groups.find(g => g.due > now && g.due - now < 40000);
@@ -464,14 +469,14 @@ function nextStep() {
   if (hot && M.idleBay(s) >= 0) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'] };
   if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
   if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
-  if (!s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
-  if (!s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
+  if (s.completed >= 4 && !s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
+  if (s.completed >= 4 && !s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
-  if (!s.district.bossWon) return { icon: '🤖', text: 'Beat Chief Pontiac.EXE in the Signal Vault', st: { kind: 'boss' } };
+  if (!s.district.bossWon && D.canDuel(s) && s.completed >= 4) return { icon: '🤖', text: 'Beat Chief Pontiac.EXE in the Signal Vault', st: { kind: 'boss' } };
   if (!s.clerk && s.cash >= M.costOf(s, 'clerk')) return { icon: '🧾', text: 'Hire a shipping clerk', tab: ['build', 'upgrades'] };
   if (s.machines.length < M.capacity(s) && s.cash >= M.costOf(s, 'a1') * 1.2) return { icon: '🔧', text: 'Install another printer', st: { kind: 'pad' } };
   const up = s.machines.findIndex((_, i) => !M.upgradeBlocker(s, i));
-  if (up >= 0) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
+  if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
   if (s.district.bossWon && !s.district.boss2Won) return { icon: '🐍', text: 'Wake the Spool Serpent in the vault', st: { kind: 'serpent' } };
   if (D.harborOpen(s) && !s.district.patterns.includes('harbor')) return { icon: '⚓', text: 'Scan the blueprints at Harbour Row', st: { kind: 'scan', id: 'harbor' } };
@@ -482,7 +487,7 @@ function nextStep() {
   const perkId = Object.keys(M.PERKS).find(id => !M.perkBlocker(s, id));
   if (perkId && s.expanded) return { icon: '🏛️', text: `Buy the ${M.PERKS[perkId].name} legacy perk`, tab: ['career'] };
   if (s.district.boss2Won && !s.district.hardWins && level(s) >= 6) return { icon: '☠️', text: 'Try a boss on its hardest difficulty', st: { kind: 'boss' } };
-  if (s.district.relics.length < D.RELICS.length) return { icon: '⭐', text: 'Hunt for hidden Easter eggs', act: 'journal' };
+  if (level(s) >= 3 && s.district.relics.length < D.RELICS.length) return { icon: '⭐', text: 'Hunt for hidden Easter eggs', act: 'journal' };
   if ((s.runRevenue || 0) >= M.FRANCHISE_MIN) return { icon: '⭐', text: 'Franchise the shop for brand stars', tab: ['career'] };
   if (s.hot.length) return { icon: '🔥', text: `Hot order: ${contract(s.hot[0].key).name}`, tab: ['orders'] };
   return null;
@@ -628,7 +633,7 @@ function playScene(id, shots, then, { force = false, once = true } = {}) {
   const ok = fp && shots?.length && isFirst() && (force || state.cutscenes !== false) && !(once && id && state.seen.includes(id)) && !cine && !$('modal').classList.contains('open');
   if (!ok) { then?.(); return false; }
   if (once && id) state.seen.push(id);
-  cine = { id, then };
+  cine = { id, then, replay: () => playScene(id, shots, then, { force, once }) };
   document.body.classList.add('cinema'); $('cine').hidden = false; $('cineCap').className = 'cap';
   $('fpUse').hidden = true; $('hint').classList.remove('show');
   sfx.ensure(); sfx.whoosh();
@@ -648,6 +653,13 @@ function onShot(sh) {
   c.className = 'cap'; void c.offsetWidth; c.className = 'cap show';
 }
 const skipScene = () => { if (cine) fp.skipScene(); };
+// A window that pops up over a scene (help, events) cuts it short: it plays again afterwards.
+function interruptScene() {
+  const c = cine; if (!c) return;
+  if (c.id) state.seen = state.seen.filter(x => x !== c.id);
+  sceneQueue.unshift(c.replay); c.then = null;
+  fp.skipScene();
+}
 const queueScene = fn => { if (sceneQueue.length < 6) sceneQueue.push(fn); };
 const rageOn = (which, level = 1) => ({ start: () => fp.setBossMode(which), tick: () => { fp.rage = Math.max(fp.rage, level); }, end: () => { if (!ui.duelOpen) fp.setBossMode(null); } });
 const SCENES = {
@@ -1279,7 +1291,7 @@ function openTune(id) {
 
 // ---------- modals ----------
 function openModal(html, closable = true) {
-  if (cine) skipScene();
+  if (cine) interruptScene();
   if (ui.duelOpen) abandonFight();
   ui.keys = null; clearDuelTimers();
   $('sheet').classList.remove('overclock');
@@ -1753,7 +1765,11 @@ function renderUI() {
   const m = M.nextMission(state);
   $('missionBar').classList.toggle('done', !!m && m.read(state) >= m.goal);
   $('missionBar').title = m ? m.desc : 'Every objective complete';
-  ui.step = state.guideOn === false ? null : nextStep();
+  const nextG = state.guideOn === false ? null : nextStep();
+  // Don't yank the player back mid-walk to a far station for something that can wait.
+  const farKinds = ['scan', 'boss', 'serpent', 'kraken', 'race', 'stall'];
+  const keep = ui.step && nextG && !nextG.urgent && farKinds.includes(ui.step.st?.kind) && isFirst() && fp?.path.length && fp.pathStation?.kind === ui.step.st.kind;
+  if (!keep) ui.step = nextG;
   const ev = eventBarHTML(Date.now());
   if (ev !== ui.eventHTML) { $('eventBar').innerHTML = ev; $('eventBar').hidden = !ev; ui.eventHTML = ev; $('eventBar').className = 'eventbar ' + (state.power > Date.now() || state.machines.some(m => m.jam > Date.now()) ? 'alert' : 'fest'); }
   const isStalled = stalled();
@@ -2022,7 +2038,7 @@ window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; },
 let last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
-  if (!ui.introQueued && t > 1500) { ui.introQueued = true; queueScene(() => playScene('intro', SCENES.intro())); }
+  if (!ui.introQueued && ui.bootAt && t > ui.bootAt + 1500) { ui.introQueued = true; queueScene(() => playScene('intro', SCENES.intro())); }
   if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
@@ -2089,6 +2105,7 @@ applyStyle();
 syncSound();
 renderUI();
 requestAnimationFrame(frame);
+ui.bootAt = performance.now();
 if (firstVisit) setTimeout(openHelp, 400);
 else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
