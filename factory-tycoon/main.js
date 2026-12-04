@@ -2405,7 +2405,7 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12a';
+const NEWS_ID = 'news-2026-12b';
 const NEWS = [
   ['📷', 'Photo mode', 'Press <kbd>P</kbd> (or 📷) in first person. Pick a filter, scrub the time and weather, then snap a picture to keep.'],
   ['🎄', 'Holiday season', 'String lights over Pike Street, a tree in the park, wreaths on every door, and seasonal orders: ornaments, cookie cutters and silk menorahs.'],
