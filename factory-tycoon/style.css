@@ -620,3 +620,7 @@ body.calm .cine .cap { transition: none; }
 .fp-tag.say.crew b { color: #5a7a00; } .fp-tag.say.dog b { color: #8a5a2b; }
 @media (max-width: 700px) { .fp-tag.say { max-width: 160px; font-size: 10px; } }
 @media (hover: none) { .cine .skip kbd { display: none; } }
+
+.fp-tag.news { background: #ffd166; color: #2a1f12; border: 2px solid #fff3c4; border-radius: 999px; padding: 1px 7px 2px; font-size: 13px; font-weight: 900; animation: newsBob 1.2s ease-in-out infinite; }
+@keyframes newsBob { 50% { margin-top: -4px; } }
+body.calm .fp-tag.news { animation: none; }

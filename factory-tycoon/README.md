@@ -72,11 +72,15 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
 - **Living street**: neighbours turn their heads to watch you, wave hello, check their phones, stretch, stop to
   chat with each other, comment on what's happening (power cuts, hot orders, festivals, night shifts) and cheer
   your shipments, level-ups and boss wins. Each has their own personality and story; chat with someone five
-  times and they give you a thank-you gift. Dana's dog Biscuit follows her around Pike Street. Walk up and pet him.
+  times and they give you a thank-you gift. A ❗ floats over anyone who still has something new to tell you. Dana's dog Biscuit follows her around Pike Street. Walk up and pet him.
   Nell fishes at Harbour Row and young Ollie hangs around Pike Street's east end.
 - **Cutscenes**: a letterboxed intro, first visits to each district, a first-meeting scene for each boss, a
   victory scene after each first clear, the Harbour Row reveal and a scene for every franchise. Each plays
   once; skip with `Esc`/`Space` or the Skip button, turn them off or replay the intro in Settings.
+- **Smoother start**: after your first three hand deliveries the guide can ship boxes for you without the walk
+  (carrying one to the belt still pays +10%). You start with 2.5 kg of PLA, and tapping a bay that is out of
+  filament buys a spool and starts the print. Each franchise opens with an extra printer for every two brand stars
+  (up to four printers in all).
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
 

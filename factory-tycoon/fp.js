@@ -1375,7 +1375,7 @@ export class FirstPerson {
     add({ kind: 'desk' }, 4.3, -17.7, 4.3, -16.4, 'Dispatch desk');
     add({ kind: 'shelf' }, -6.5, -18.2, -6.5, -17.0, 'Filament rack');
     add({ kind: 'belt' }, 8.9, -18.4, 8.9, -17.2, 'Shipping belt');
-    s.machines.forEach((m, i) => { const [x, z] = FP_BAYS[i]; add({ kind: 'bay', bay: i }, x, z, x, z + 1.35, PRINTERS[m.type].name); });
+    s.machines.forEach((m, i) => { const [x, z] = FP_BAYS[i]; add({ kind: 'bay', bay: i }, x, z, x, z + 1.85, PRINTERS[m.type].name); });
     if (s.machines.length < capacity(s)) { const [x, z] = FP_BAYS[s.machines.length]; add({ kind: 'pad' }, x, z, x, z + 1.4, 'Build pad'); }
     if (!s.expanded) add({ kind: 'annex' }, 3.6, -7, 2.6, -7, 'Foundry annex');
     add({ kind: 'scan', id: 'market' }, -17, 14.1, -17, 12.6, 'Maker Row blueprints');
@@ -1821,6 +1821,7 @@ export class FirstPerson {
     for (const n of this.npcs) {
       if (n.sayT > 0 && n.say) push(n.x, n.kid ? 1.75 : 2.3, n.z, `<b>${escH(n.name)}</b>${escH(n.say)}`, 'say' + (n.talk > 0 ? ' talk' : ''));
       else if (n.talk > 0) push(n.x, 2.25, n.z, '💬 ' + n.name, 'npc');
+      else if (this.game.npcNews?.(n)) push(n.x, n.kid ? 1.7 : 2.25, n.z, '❗', 'news');
     }
     for (const w of this.workers) if (w.sayT > 0 && w.say) push(w.x, 2.3, w.z, `<b>${w.name}</b>${escH(w.say)}`, 'say crew');
     const d = this.dog; if (d && d.sayT > 0) push(d.x, 1.15, d.z, `<b>Biscuit</b>${escH(d.say)}`, 'say dog');

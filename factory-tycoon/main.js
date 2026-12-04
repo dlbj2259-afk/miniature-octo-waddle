@@ -259,6 +259,7 @@ function startQueued(id, bay) {
 function shipOrder(id, byHand = false) {
   const r = M.ship(state, id, Date.now(), byHand);
   if (!r) return;
+  if (byHand && state.handShips === 3) setTimeout(() => toast('💡 You know the drill! From now on the guide (G) can ship boxes without the walk. Carrying one to the belt still pays +10%.', 'gold', 6500), 900);
   if (r.part || r.groupDone) return assemblyShipped(r);
   sfx.cash();
   const from = originOf(byHand ? 'belt' : 'desk');
@@ -353,6 +354,7 @@ function franchiseWith(pick) {
   sfx.fanfare(); celebrate(2);
   const tw = M.twist(state);
   banner(`Franchise #${state.franchises + 1} open`, `+${gained} brand star${gained > 1 ? 's' : ''} · every payout +${state.stars * 15}%${tw.name ? ' · ' + tw.icon + ' ' + tw.name : ''}`, 'gold');
+  if (state.machines.length > 1) setTimeout(() => toast(`🖨️ Your brand stars opened this shop with ${state.machines.length} printers already installed.`, 'good', 5000), 1800);
   if (state.franchises === 1) setTimeout(() => toast('⚓ Harbour Row is now open to you, east along Pike Street: new blueprints and the Tidewater Kraken.', 'gold', 6000), 2500);
   if (isFirst()) { fp.teleport('foundry'); fp.celebrate('level'); }
   queueScene(() => playScene('franchise' + state.franchises, SCENES.franchise()));
@@ -374,6 +376,13 @@ function useStation(st) {
     if (m.job) { const o = state.orders.find(o => o.id === m.job.id); if (o && !o.tune) return openTune(o.id); return; }
     const queued = state.orders.find(o => o.status === 'Queued' && M.canAfford(state, product(o)));
     if (queued) return startQueued(queued.id, st.bay);
+    const want = contract(ui.featured);
+    if (want && !M.designLock(state, want) && !M.canAfford(state, want)) {
+      const f = M.filOf(want);
+      if (state.cash < M.costOf(state, M.spoolKey(f))) { sfx.error(); return toast(`Out of ${M.FILAMENTS[f].name} and short of cash for a spool.`, 'warn'); }
+      restock(f);
+      if (!M.canAfford(state, want)) return;
+    }
     return startPrint(ui.featured, st.bay, ui.express);
   }
   if (st.kind === 'belt') {
@@ -454,12 +463,22 @@ function nextStep() {
   if (!s.staff && s.machines.length >= 2 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
   if (stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' }, urgent: true };
   const ready = s.orders.find(o => o.status === 'Ready');
-  if (ready && !s.clerk) return { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
+  if (ready && !s.clerk) return (s.handShips || 0) >= 3 ? { icon: '📦', text: `Ship the box at ${bayName(ready.bay)} (or carry it: +10%)`, act: 'shipready', id: ready.id }
+    : { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
   const late = s.groups.find(g => g.due > now && g.due - now < 40000);
   if (late) { const o = s.orders.find(o => o.grp === late.gid && o.status === 'Queued'); if (o) return { icon: '⏱️', text: `${M.ASSEMBLIES[late.kind].name} due in ${Math.ceil((late.due - now) / 1000)} s — free a bay for its parts`, tab: ['orders'] }; }
   const idle = s.machines.findIndex((m, i) => !m.job && !s.orders.some(o => o.bay === i && o.status === 'Ready') && !(i < s.staff * 4 && m.last));
   if ((idle >= 0 && unlocked().every(c => !M.canAfford(s, c))) || stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' } };
   if (idle >= 0) return { icon: '▶', text: `Start a print at ${bayName(idle)}`, st: { kind: 'bay', bay: idle } };
+  // One-time trips (meet a neighbour, scan blueprints) come before optional tuning, or they never surface.
+  if (s.completed >= 6 && isFirst() && !Object.keys(s.friends).some(k => k !== 'Biscuit')) {
+    const P = fp.pose;
+    if (ui.hiNpc == null) ui.hiNpc = fp.npcs.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]?.id;
+    const n = fp.npcs[ui.hiNpc];
+    if (n) return { icon: '👋', text: `Say hi to ${n.name}, a neighbour`, st: { kind: 'npc', id: n.id } };
+  }
+  if (s.completed >= 8 && !s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
+  if (s.completed >= 8 && !s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
   const untuned = s.orders.find(o => o.status === 'Printing' && !o.tune && s.machines[o.bay]?.job && s.machines[o.bay].job.endAt - now > 3500);
   if (untuned) return { icon: '📈', text: `Tune ${bayName(untuned.bay)} for a bonus`, st: { kind: 'bay', bay: untuned.bay } };
   const m = M.nextMission(s);
@@ -469,8 +488,6 @@ function nextStep() {
   if (hot && M.idleBay(s) >= 0) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'] };
   if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
   if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
-  if (s.completed >= 4 && !s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
-  if (s.completed >= 4 && !s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
   if (!s.district.bossWon && D.canDuel(s) && s.completed >= 4) return { icon: '🤖', text: 'Beat Chief Pontiac.EXE in the Signal Vault', st: { kind: 'boss' } };
   if (!s.clerk && s.cash >= M.costOf(s, 'clerk')) return { icon: '🧾', text: 'Hire a shipping clerk', tab: ['build', 'upgrades'] };
@@ -501,6 +518,7 @@ function followStep() {
   if (g.act === 'breaker' && !isFirst()) return openBreaker();
   if (g.act === 'fixjam' && !isFirst()) return openJam(g.bay);
   if (g.act === 'restock') return restock();
+  if (g.act === 'shipready') return shipOrder(g.id);
   if (g.act === 'festprint') return fixEvent();
   if (g.act === 'daily') return openDaily();
   if (g.tab && !g.st) return setTab(...g.tab);
@@ -664,11 +682,10 @@ const queueScene = fn => { if (sceneQueue.length < 6) sceneQueue.push(fn); };
 const rageOn = (which, level = 1) => ({ start: () => fp.setBossMode(which), tick: () => { fp.rage = Math.max(fp.rage, level); }, end: () => { if (!ui.duelOpen) fp.setBossMode(null); } });
 const SCENES = {
   intro: () => [
-    { from: [0, 30, 34], to: [0, 19, 12], look: [0, 0, -6], lookTo: [0, 1, -10], dur: 5, sfx: 'sting', cap: ['Pontiac, Michigan', `${state.style.name} Print Works`, 'One street. Five districts. A whole lot of filament.'] },
-    { from: [-24, 2.4, 1.6], to: [-6, 2.4, 1.6], look: [-14, 1.6, 10], lookTo: [10, 1.6, 10], dur: 4.6, cap: ['Pike Street', 'Meet the neighbours', 'Chat with them. They have tips, stories… and gifts for friends.'] },
-    { from: [-1.2, 4.2, -1.5], to: [-1.2, 3.6, -14], look: [-7, 1, -3], lookTo: [-7, 1, -14], dur: 4.6, cap: ['The Foundry', 'Your printer bays', 'Start with one printer. Fill all twelve.'] },
-    { from: [0, 2, 13], to: [0, 3.2, 20], look: [0, 5, 32], lookTo: [0, 7.4, 32], dur: 4.2, shake: 0.03, sfx: 'roar', cap: ['Signal Vault', 'Chief Pontiac.EXE', 'Something in there is watching the relays…'], ...rageOn('chief', 0.8) },
-    { from: [4, 4.5, -9], to: 'eye', look: [0, 1.4, -18], lookTo: 'eye', dur: 2.8, ease: 'inout', noReturn: true, cap: ['', 'Let’s get printing', 'Walk up to a printer bay and press E (or tap it) to start your first job.'] },
+    { from: [0, 30, 34], to: [0, 19, 12], look: [0, 0, -6], lookTo: [0, 1, -10], dur: 4, sfx: 'sting', cap: ['Pontiac, Michigan', `${state.style.name} Print Works`, 'One street. Five districts. A whole lot of filament.'] },
+    { from: [-24, 2.4, 1.6], to: [-6, 2.4, 1.6], look: [-14, 1.6, 10], lookTo: [10, 1.6, 10], dur: 3.8, cap: ['Pike Street', 'Meet the neighbours', 'Chat with them. They have tips, stories… and gifts for friends.'] },
+    { from: [0, 2, 13], to: [0, 3.2, 20], look: [0, 5, 32], lookTo: [0, 7.4, 32], dur: 3.4, shake: 0.03, sfx: 'roar', cap: ['Signal Vault', 'Chief Pontiac.EXE', 'Something in there is watching the relays…'], ...rageOn('chief', 0.8) },
+    { from: [4, 4.5, -9], to: 'eye', look: [0, 1.4, -18], lookTo: 'eye', dur: 2.4, ease: 'inout', noReturn: true, cap: ['The Foundry', 'Let’s get printing', 'Walk up to a printer bay and press E (or tap it) to start your first job.'] },
   ],
   district: id => {
     const d = D.districtById(id);
@@ -2019,7 +2036,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
-    stalled, activityTag, calm, chatter, onShot,
+    stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
     onHint: (st, near) => {
       const b = $('fpUse');
       if (!st || state.district.view !== 'first') { b.hidden = true; return; }

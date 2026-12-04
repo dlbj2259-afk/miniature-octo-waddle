@@ -191,7 +191,7 @@ export const product = o => contract(o.key);
 
 export function fresh() {
   return {
-    v: 4, district: freshDistrict(), cash: 500, material: 1000, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
+    v: 4, district: freshDistrict(), cash: 500, material: 2500, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
     staff: 0, boost: 1, expanded: 0, clerk: 0, supply: 0, nextId: 1,
     stars: 0, franchises: 0, runRevenue: 0, hotShipped: 0, hot: [], hotNext: 0, lastSeen: 0, offline: null,
     machines: [{ type: 'a1', job: null, lvl: 1, last: null }],
@@ -204,7 +204,7 @@ export function fresh() {
     fil: { petg: 0, tpu: 0, silk: 0 }, supplyOff: {},
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
-    seen: [], cutscenes: true, friends: {}, gifts: [],
+    seen: [], cutscenes: true, friends: {}, gifts: [], handShips: 0,
   };
 }
 export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
@@ -239,6 +239,7 @@ export function load(storage, now = Date.now()) {
   s.twist = TWISTS[raw.twist] ? raw.twist : null;
   s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
   s.cutscenes = raw.cutscenes !== false;
+  s.handShips = Math.max(0, raw.handShips | 0);
   s.friends = Object.fromEntries(Object.entries(raw.friends && typeof raw.friends === 'object' ? raw.friends : {}).filter(([k, v]) => typeof k === 'string' && k.length < 20 && Number.isFinite(v)).slice(0, 20).map(([k, v]) => [k, Math.max(0, Math.min(999, v | 0))]));
   s.gifts = (Array.isArray(raw.gifts) ? raw.gifts : []).filter(x => typeof x === 'string').slice(0, 20);
   s.groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(g => ASSEMBLIES[g?.kind] && Number.isFinite(g.due)).slice(0, MAX_GROUPS);
@@ -521,6 +522,7 @@ export function ship(s, id, now = Date.now(), byHand = false) {
   const c = product(o);
   if (o.grp) return shipPart(s, i, now);
   const pay = payout(s, o, now, byHand && s.carrying === id);
+  if (byHand && s.carrying === id) s.handShips = (s.handShips || 0) + 1;
   if (s.carrying === id) s.carrying = null;
   const xp = Math.round((xpOf(c) + (pay.rushBonus ? 10 : 0)) * xpMult(s));
   const before = level(s);
@@ -602,7 +604,7 @@ export function franchise(s, pick = null) {
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
-    seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts,
+    seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
@@ -614,6 +616,10 @@ export function franchise(s, pick = null) {
   s.cash = Math.round((500 + 500 * s.stars + 5000 * perk(s, 'investor')) * (tw.cash || 1));
   s.rep = tw.rep || 0;
   s.runRevenue = 0;
+  // Momentum: every two brand stars (rounded up) opens the new shop with another printer installed (up to 4 in all).
+  const extra = Math.min(3, Math.ceil(s.stars / 2));
+  for (let i = 0; i < extra; i++) s.machines.push({ type: 'a1', job: null, lvl: 1, last: null, jam: 0 });
+  s.material += 1000 * extra;
   log(s, `Opened franchise #${s.franchises + 1} with ${s.stars} brand stars${tw.name ? ' · ' + tw.name : ''}.`);
   return gained;
 }
