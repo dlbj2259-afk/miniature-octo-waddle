@@ -8,6 +8,8 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
+import { buildChief, buildSerpent, buildKraken, updateBosses, bossAttack, bossHurt, ARENAS } from './bosses3d.js';
+import { buildBoulevard, updateBoulevard } from './south.js';
 import { buildSkyport, updateSkyport, SKY_SPOTS, launchRocket as fireRocket, rocketPos } from './skyport3d.js';
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
@@ -26,6 +28,7 @@ const GATES = {
   vault: { in: [0, 23.6], out: [0, 20.5] },
   harbor: { in: [37, 4.8], out: [37, 1.5] },
   town: { in: [27.5, 25.2], out: [27.5, 1.5] },
+  blvd: { in: [-22.6, -22], out: [-22.6, 1.5] },
 };
 // Inside Oakwood, walk along Elm Street (x 27.5) and Maple Avenue (z 41.5) so paths never cut through houses.
 function townLeg(a, b) {
@@ -648,7 +651,8 @@ export class FirstPerson {
     // Bounds walls + skyline
     const E = WORLD.x1;
     const N = WORLD.z1, W = WORLD.zWest, X = WORLD.xTown;
-    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, E, -20.2], [-27.5, W - 0.3, X, W], [X - 0.3, 43.2, X, N], [-27.5, N - 0.3, E, N], [-27.8, -20.5, -27.5, N], [E, -20.5, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    const S = WORLD.z0;
+    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, -24.2, -20.2], [-21, -20.5, E, -20.2], [-27.5, S, E, S + 0.3], [-27.5, W - 0.3, X, W], [X - 0.3, 43.2, X, N], [-27.5, N - 0.3, E, N], [-27.8, S, -27.5, N], [E, S, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
     // Oakwood's edges get a hedge on top of the wall.
     for (const [x0, z0, w, d] of [[X - 0.45, 43.2, 0.6, N - 43.2], [X, N - 0.45, E - X, 0.6], [E - 0.15, 22, 0.6, N - 22]]) this.box(x0, z0, w, d, 1.2, 0.7, '#3f7a3e', { mat: this.mat('#3f7a3e', null, { rough: 0.95 }) });
     this.buildSkyline();
@@ -659,6 +663,7 @@ export class FirstPerson {
     this.buildVault();
     this.buildHarbor();
     buildSkyport(this, signTexture);
+    buildBoulevard(this, signTexture);
     this.buildOutskirts();
     buildTown(this);
     buildDepot(this);
@@ -673,7 +678,7 @@ export class FirstPerson {
       const ang = (i / 46) * TAU, w = 6 + r() * 10, h = 8 + r() * 26;
       let rad = 58 + r() * 20, bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
       // Push buildings out until they clear Oakwood and its tree line (x 4..62, z 14..78).
-      while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
+      while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74) || (bx + w / 2 > -34 && bx - w / 2 < 54 && bz + w / 2 > -44 && bz - w / 2 < -18)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
       this.box(bx - w / 2, bz - w / 2, w, w, 0, h, '#fff', { mat: tints[i % 4], tex: T.facade, tile: 12.8 });
       this.box(bx - w / 2 - 0.2, bz - w / 2 - 0.2, w + 0.4, w + 0.4, h, 0.5, '#fff', { mat: roof });
       if (i % 3 === 0) { this.box(bx - 0.1, bz - 0.1, 0.2, 0.2, h + 0.5, 4, '#555c68'); this.box(bx - 0.2, bz - 0.2, 0.4, 0.4, h + 4.5, 0.4, '#fff', { mat: this.blink }); }
@@ -747,6 +752,12 @@ export class FirstPerson {
     // West: a small park with trees, path and benches.
     this.box(-26.5, -19, 13.5, 17.5, -0.04, 0.06, '#ffffff', { tex: T.grass, tile: 2, shadow: false });
     this.box(-20.6, -19, 1.6, 17.5, -0.02, 0.06, '#d9d2c2', { tex: T.concrete, tile: 2, shadow: false });
+    this.box(-23.4, -20.6, 1.6, 7.0, -0.02, 0.065, '#d9d2c2', { tex: T.concrete, tile: 2, shadow: false });
+    this.box(-23.4, -14.2, 4.4, 1.4, -0.02, 0.065, '#d9d2c2', { tex: T.concrete, tile: 2, shadow: false });
+    for (const gx of [-24.5, -21.0]) { this.box(gx, -20.6, 0.3, 0.5, 0, 3.4, '#6b7480', { solid: true }); }
+    this.box(-24.5, -20.6, 3.8, 0.5, 3.4, 0.5, '#ff9b54');
+    this.sign(-22.6, -20.04, 3.4, 0.42, 3.65, signTexture('WOODWARD AVE ↓', { bg: '#ff9b54', fg: '#1d2a36', h: 140 }), 'north');
+    this.sign(-22.6, -20.66, 3.4, 0.42, 3.65, signTexture('PIKE ST ↑', { bg: '#ff9b54', fg: '#1d2a36', h: 140 }), 'south');
     for (const [x, z, s] of [[-24.5, -16, 1.2], [-16, -15.5, 1], [-24, -9, 1.05], [-15.5, -8.5, 1.15], [-24.5, -3.5, 0.9], [-16.5, -3, 1]]) this.tree(x, z, s);
     this.box(-21.6, -11, 3.6, 3.6, 0, 0.5, '#9aa1a8', { solid: true, tex: T.concrete, tile: 1.5 });
     const waterMat = this.mat('#4a8fc4', '#123a5a', { rough: 0.1, metal: 0.3, glow: 0.3 }).clone(); waterMat.userData = { envBoost: 1.6, noWeather: true }; this.enhance(waterMat);
@@ -986,62 +997,9 @@ export class FirstPerson {
       this.box(x + 1.9, z + 0.75, 0.08, 0.08, 1.4, 2.4, '#3a3f4a');
     }
   }
-  krakenRig() {
-    const g = new THREE.Group(); g.position.set(41.6, 0, -14.8); this.scene.add(g); this.kraken = g;
-    const mat = this.krakenMat = new THREE.MeshStandardMaterial({ color: '#a8366a', emissive: new THREE.Color('#ff4f8f'), emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.1 });
-    const geo = new THREE.SphereGeometry(1, 12, 10);
-    this.tentacles = [];
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU, segs = [];
-      for (let i = 0; i < 8; i++) {
-        const m = new THREE.Mesh(geo, mat), r = 0.42 * (1 - i / 9.5);
-        m.scale.setScalar(r); m.castShadow = true; m.userData.station = { kind: 'kraken' }; this.pickables.push(m);
-        g.add(m); segs.push(m);
-      }
-      this.tentacles.push({ a, segs, phase: k * 1.37 });
-    }
-    const head = new THREE.Mesh(geo, mat); head.scale.set(1.5, 0.8, 1.5); head.position.y = -0.1; g.add(head); this.krakenHead = head;
-    const eye = this.krakenEye = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: new THREE.Color('#ffb020'), emissiveIntensity: 2 });
-    for (const x of [-0.5, 0.5]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), eye); e.position.set(x, 0.45, 1.15); g.add(e); }
-  }
-  serpentRig() {
-    const g = new THREE.Group(); this.scene.add(g); this.serpent = g;
-    g.position.set(-6.6, 0, -36.2);
-    const body = new THREE.MeshStandardMaterial({ color: '#2b5f45', emissive: new THREE.Color('#3dff9a'), emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.4 });
-    this.serpentMat = body;
-    const seg = new THREE.TorusGeometry(0.55, 0.22, 10, 22);
-    for (let i = 0; i < 9; i++) {
-      const m = new THREE.Mesh(seg, body), a = i * 0.9;
-      m.position.set(Math.cos(a) * 1.3, 0.5 + i * 0.42, Math.sin(a) * 1.3);
-      m.rotation.set(Math.PI / 2, 0, a);
-      m.castShadow = true; m.userData.station = { kind: 'serpent' }; this.pickables.push(m);
-      g.add(m);
-    }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, 1.2), body);
-    head.position.set(0, 4.6, 0.4); head.userData.station = { kind: 'serpent' }; this.pickables.push(head); g.add(head);
-    const eye = new THREE.MeshStandardMaterial({ color: '#ff6b7a', emissive: new THREE.Color('#ff3b5a'), emissiveIntensity: 3 });
-    this.serpentEye = eye;
-    for (const x of [-0.25, 0.25]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.05), eye); e.position.set(x, 4.72, 1.02); g.add(e); }
-    this.serpentHead = head;
-  }
-  bossRig() {
-    const g = new THREE.Group(); this.scene.add(g); this.boss = g;
-    const metal = c => this.mat(c, null, { rough: 0.4, metal: 0.6 });
-    const B = (x, y, z, w, h, d, col, glow) => this.box(x, z, w, d, y, h, col, { parent: g, mat: glow ? this.mat(col, glow, { glow: 2.4 }) : metal(col), station: { kind: 'boss' } });
-    B(-1.8, 0.5, 32, 1.4, 2.6, 1.6, '#4a4658'); B(0.4, 0.5, 32, 1.4, 2.6, 1.6, '#4a4658');
-    B(-2.6, 3.1, 31.8, 5.2, 3.4, 2.2, '#58536b');
-    B(-1.5, 4.3, 31.7, 3.0, 0.8, 0.1, '#ff6b7a', '#ff3b5a');
-    for (let i = 0; i < 3; i++) B(-1.4 + i * 1.0, 3.5, 31.7, 0.7, 0.3, 0.1, '#e8b070');
-    B(-4.4, 4.6, 32, 1.6, 1.4, 1.8, '#5d5470'); B(2.8, 4.6, 32, 1.6, 1.4, 1.8, '#5d5470');
-    B(-4.3, 2.7, 32.1, 1.4, 1.9, 1.5, '#4a4658'); B(2.9, 2.7, 32.1, 1.4, 1.9, 1.5, '#4a4658');
-    B(-2.0, 6.5, 32, 4.0, 2.4, 2.0, '#4f4a62');
-    const eye = new THREE.MeshStandardMaterial({ color: '#ff6b7a', emissive: new THREE.Color('#ff3b5a'), emissiveIntensity: 2.5 });
-    this.bossEyeMat = eye;
-    this.bossEyes = [B(-1.5, 7.4, 31.9, 1.2, 0.5, 0.1, '#ff6b7a'), B(0.3, 7.4, 31.9, 1.2, 0.5, 0.1, '#ff6b7a')];
-    for (const e of this.bossEyes) e.material = eye;
-    B(-0.9, 6.8, 31.9, 1.8, 0.25, 0.1, '#b9b9c9');
-    B(-1.6, 8.9, 32.4, 0.4, 0.4, 0.4, '#ff6b7a', '#ff3b5a'); B(1.2, 8.9, 32.4, 0.4, 0.4, 0.4, '#ff6b7a', '#ff3b5a');
-  }
+  krakenRig() { buildKraken(this); }
+  serpentRig() { buildSerpent(this); }
+  bossRig() { buildChief(this); }
   // Merge static scene meshes that share a material.
   // Merge static meshes into a few big ones. Plain-coloured materials share one vertex-coloured material per
   // roughness/metalness, and everything is split into 24 m chunks so the camera and the sun's shadow camera can
@@ -2025,7 +1983,15 @@ export class FirstPerson {
   }
   flash(ch, ms = 380) { this.flashCh = ch; this.flashUntil = performance.now() + ms; }
   // Boss fights: rage drives camera shake, eye flicker and light pulses.
-  setBossMode(which) { this.bossMode = which || null; this.rage = which ? 0.4 : 0; }
+  // arena: a real fight (not a cutscene) - also move the player into the arena.
+  setBossMode(which, arena = false) {
+    this.bossMode = which || null; this.rage = which ? 0.4 : 0; this.batk = null; this.bossNext = 2.2;
+    // Stand in the arena, facing the boss, so its attacks come straight at you.
+    const A = arena && ARENAS[which];
+    if (A) { const [lx, ly, lz] = A.look; this.path = []; Object.assign(this.pose, { x: A.x, z: A.z, yaw: Math.atan2(lx - A.x, lz - A.z), pitch: Math.atan2(ly - 1.62, Math.hypot(lx - A.x, lz - A.z)) - 0.26 }); if (this.vel) this.vel.x = this.vel.z = 0; }
+  }
+  bossAttack(kind) { bossAttack(this, kind); }
+  bossHurt(power) { bossHurt(this, power); }
   bossHit(power = 1) { this.rage = Math.min(1.6, (this.rage || 0) + 0.7 * power); }
 
   // ---------- input ----------
@@ -2103,7 +2069,7 @@ export class FirstPerson {
 
   // ---------- update ----------
   collide(x, z) {
-    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < -19.9 || z > WORLD.z1 - 0.6) return true;
+    if (x < -27.2 || x > WORLD.x1 - 0.3 || z < WORLD.z0 + 0.6 || z > WORLD.z1 - 0.6) return true;
     for (const b of this.solids) if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
     return false;
   }
@@ -2115,6 +2081,7 @@ export class FirstPerson {
     updateHoliday(this, dt);
     updateSnowballs(this, dt); updateSnowmen(this, dt);
     updateSkyport(this, dt, this.t);
+    updateBoulevard(this, dt);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);
@@ -2403,42 +2370,9 @@ export class FirstPerson {
       if (ready) { b.box.position.y = b.boxY + Math.abs(Math.sin(this.t * 3)) * 0.15; b.box.rotation.y = this.t; }
     });
     for (const m of this.relicMeshes || []) { m.rotation.y = this.t * 1.5; m.position.y = 0.2 + Math.sin(this.t * 2) * 0.05; }
-    const won = s.district.bossWon;
-    this.bossEyeMat.color.set(won ? '#5fd48f' : '#ff6b7a');
-    this.bossEyeMat.emissive.set(won ? '#2f9a5a' : '#ff3b5a');
-    const chief = this.bossMode === 'chief';
-    this.bossEyeMat.emissiveIntensity = chief ? 2.5 + Math.random() * 3 * this.rage + (Math.sin(this.t * 14) > 0 ? 1.5 : 0) : won ? 1.6 : 1.2 + (Math.sin(this.t * 3) > 0 ? 1.8 : 0);
-    if (chief) { this.bossEyeMat.color.set('#ff6b7a'); this.bossEyeMat.emissive.set('#ff1f3f'); }
-    this.boss.position.y = Math.sin(this.t * (chief ? 4 : 1.2)) * (chief ? 0.18 : 0.08);
-    this.boss.position.x = chief && !calm ? (Math.random() - 0.5) * this.rage * 0.25 : 0;
+    const won = s.district.bossWon, chief = this.bossMode === 'chief';
+    updateBosses(this, fdt, s, calm);
     if (this.bossLight) this.bossLight.intensity = 30 + (this.bossMode ? 25 + Math.sin(this.t * 9) * 15 + this.rage * 60 : 0);
-    if (this.kraken) {
-      const km = this.bossMode === 'kraken', tamed = s.district.boss3Won && !km;
-      const h = km ? 1.0 + this.rage * 0.35 : tamed ? 0.3 : 0.5, sp = km ? 3.4 + this.rage * 2 : 0.9;
-      for (const tn of this.tentacles) {
-        tn.segs.forEach((m, i) => {
-          const f = i / 7, wig = Math.sin(this.t * sp + tn.phase + f * 3.2) * (0.35 + f * (km ? 1.2 : 0.6));
-          const r = 1.0 + f * (km ? 1.6 : 1.1);
-          m.position.set(Math.cos(tn.a) * r + Math.cos(tn.a + 1.57) * wig, -0.2 + f * h * 6, Math.sin(tn.a) * r + Math.sin(tn.a + 1.57) * wig);
-        });
-      }
-      this.krakenHead.position.y = -0.1 + (km ? 0.6 + Math.sin(this.t * 4) * 0.3 : Math.sin(this.t) * 0.1);
-      this.kraken.position.x = 41.6 + (km && !calm ? (Math.random() - 0.5) * this.rage * 0.3 : 0);
-      this.krakenMat.emissiveIntensity = km ? 1 + Math.sin(this.t * 10) * 0.4 + this.rage * 1.6 : tamed ? 0.2 : 0.4;
-      this.krakenEye.emissiveIntensity = km ? 3 + this.rage * 3 : 1.5 + (Math.sin(this.t * 2) > 0.9 ? 2 : 0);
-      if (this.harborLight) this.harborLight.color.set(km ? (this.rage > 0.5 ? '#ff4f8f' : '#ff8fb8') : '#5fc8e8');
-      if (this.harborLight) this.harborLight.intensity = 18 + (km ? 30 + this.rage * 50 : 0);
-      if (this.waterMat) this.waterMat.emissiveIntensity = 0.8 + Math.sin(this.t * 1.3) * 0.2 + (km ? this.rage : 0);
-    }
-    if (this.serpent) {
-      const sm = this.bossMode === 'serpent', tamed = s.district.boss2Won && !sm;
-      this.serpent.rotation.y = this.t * (sm ? 1.8 : 0.35);
-      this.serpent.position.y = Math.sin(this.t * (sm ? 3 : 1)) * 0.25 + (sm && !calm ? (Math.random() - 0.5) * this.rage * 0.3 : 0);
-      this.serpentMat.emissive.set(tamed ? '#3dff9a' : sm ? '#a6ff3d' : '#3dff9a');
-      this.serpentMat.emissiveIntensity = (tamed ? 0.5 : 0.8) + (sm ? 1.2 + Math.sin(this.t * 12) * 0.6 + this.rage * 2 : 0);
-      this.serpentEye.emissiveIntensity = tamed ? 0.6 : 2.5 + (sm ? Math.random() * 3 : 0);
-      this.serpentHead.rotation.x = Math.sin(this.t * (sm ? 6 : 1.5)) * 0.25;
-    }
     const fl = performance.now() < this.flashUntil ? this.flashCh : -1;
     this.relays.forEach((r, i) => { r.material.emissiveIntensity = fl === i ? 3.5 : 0.2; r.scale.y = fl === i ? 0.8 : 0.5; });
     if (this.bossLight) this.bossLight.color.set(fl >= 0 ? CHANNELS[fl].color : this.bossMode === 'serpent' ? '#7dffb0' : chief ? (this.rage > 0.5 ? '#ff2f4f' : '#ff6b9a') : won ? '#7be0a6' : '#d38cff');

@@ -11,11 +11,13 @@ export const DISTRICTS = [
   { id: 'harbor', name: 'Harbour Row', short: 'Harbour', color: '#5fc8e8', x: 29, z: 4, w: 16, d: 18, spawn: { x: 37, z: 5.4, yaw: 0 }, detail: 'Buoy lights, ship kits and the Tidewater Kraken' },
   { id: 'sky', name: 'Skyport', short: 'Skyport', color: '#f7c948', x: -27, z: 41, w: 38.5, d: 17, spawn: { x: 9.2, z: 41.5, yaw: -Math.PI / 2 }, detail: 'R&D lab, carbon fibre and Launch Day' },
   { id: 'town', name: 'Oakwood', short: 'Oakwood', color: '#9fdc7c', x: 12, z: 24, w: 34.5, d: 34.5, spawn: { x: 27.5, z: 25.2, yaw: 0 }, detail: 'Homes, shops and your delivery route' },
+  { id: 'blvd', name: 'Woodward Avenue', short: 'Woodward Ave', color: '#ff9b54', x: -27.5, z: -38, w: 74, d: 17.5, spawn: { x: -22.6, z: -21.6, yaw: Math.PI }, detail: 'A four-lane boulevard with shops, a bus stop and busy traffic' },
 ];
 // The world runs from x = WORLD.x0 to WORLD.x1 (Pike Street continues east to Harbour Row).
 // Oakwood (north-east) and the Skyport (north-west, behind a wall at z = 40.5) push the north edge out to z = 58.5.
+// Woodward Avenue runs along the south edge (z -38..-20.5), reached through a gap in the park wall (x -24..-21).
 // The Skyport is reached along Maple Avenue, through a gate in Oakwood's west wall (x = 12, z 40..43).
-export const WORLD = { x0: -27.5, x1: 46.5, z0: -20.5, z1: 58.5, zWest: 40.5, xTown: 12 };
+export const WORLD = { x0: -27.5, x1: 46.5, z0: -38, z1: 58.5, zWest: 40.5, xTown: 12 };
 export const SKY_GATE = { z0: 39.9, z1: 43.1 };
 // Oakwood streets: Elm Street runs north from Pike Street (x 26..29), Maple Avenue crosses it (z 40..43).
 export const ELM = { x0: 26, x1: 29, z0: 3, z1: 58.5, cx: 27.5 };
@@ -160,7 +162,7 @@ export function restoreDistrict(raw) {
   d.hardWins = num(raw.hardWins); d.streak = num(raw.streak);
   for (const k of ['cool', 'best', 'runs']) for (const a of ['race', 'stall']) d[k][a] = num(raw[k]?.[a]);
   const p = raw.pose;
-  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -20 && p.z <= 58) {
+  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -37.5 && p.z <= 58) {
     d.pose = { x: p.x, z: p.z, yaw: p.yaw, pitch: Math.max(-0.56, Math.min(0.56, Number.isFinite(p.pitch) ? p.pitch : 0)) };
   }
   return d;

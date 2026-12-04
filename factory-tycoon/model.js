@@ -170,7 +170,7 @@ export const MISSIONS = [
   { id: 'crew',   name: 'Second shift',      desc: 'Hire a production assistant.',                    goal: 1,  read: s => s.staff, prize: 125 },
   { id: 'range',  name: 'Full catalog',      desc: 'Ship all seven original product designs.',        goal: 7,  read: s => ORIGINAL.filter(c => s.collection[c.key] > 0).length, prize: 750 },
   { id: 'empire', name: 'Factory tycoon',    desc: 'Deliver 50 customer orders.',                     goal: 50, read: s => s.completed, prize: 1000 },
-  { id: 'districts', name: 'Across Pike Street', desc: 'Visit the Foundry, Maker Row, Motor Works and the Signal Vault.', goal: 4, read: s => s.district.visited.length, prize: 250 },
+  { id: 'districts', name: 'Across Pike Street', desc: 'Visit the Foundry, Maker Row, Motor Works and the Signal Vault.', goal: 4, read: s => ['foundry', 'market', 'garage', 'vault'].filter(id => s.district.visited.includes(id)).length, prize: 250 },
   { id: 'suppliers', name: 'Open for business', desc: 'Scan the blueprint counters at both neighborhood shops.', goal: 2, read: s => s.district.patterns.length, prize: 200 },
   { id: 'vault', name: 'Break the broadcast', desc: 'Defeat Chief Pontiac.EXE inside the Signal Vault.', goal: 1, read: s => Number(s.district.bossWon), prize: 500 },
   { id: 'secrets', name: 'The 248 collection', desc: 'Find the four hidden Easter eggs.', goal: RELICS.length, read: s => s.district.relics.length, prize: 450 },

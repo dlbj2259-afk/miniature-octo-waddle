@@ -49,6 +49,13 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   Your first franchise also opens **Harbour Row** at the east end of Pike Street, with its own products and a
   third boss. Stars also buy **legacy perks**: brand reach, filament recycler, extra hands, express lane, trade school and
   investor capital.
+- **Woodward Avenue**: the city now extends south past the Foundry. Walk through the gate at the south end of the park
+  onto a four-lane boulevard with a planted median, crosswalks, street lamps, a bus stop, a billboard, a row of
+  storefronts and two-way traffic (cars stop for you at the crosswalks). The district map and minimap are bigger.
+- **Boss fights in 3D**: Chief Pontiac.EXE is a walking mech (legs, arms, missile pods, a reactor core and a laser visor),
+  the Spool Serpent is a 34-segment coiling snake that lunges, spits and tail-whips, and the Tidewater Kraken swings
+  eight segmented tentacles. Each boss moves around its arena and attacks you: projectiles, shockwaves and beams hit the
+  camera when you make a mistake, and your correct moves fire bolts that stagger the boss.
 - **The Skyport expansion** (level 6, or any franchise owner): a new district through the gate at the west end of
   Maple Avenue, with Hangar 248, an R&D lab, launch control, racing drones and a real rocket on the pad.
   - **Research**: every box you ship earns research points (1 per 90 s of base print time). The lab has a
@@ -181,6 +188,8 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `cinema.js` | Cutscene directors, camera spice, gags and the random “Meanwhile…” scenes |
 | `skyport.js` | Skyport rules: products, the research tree, Launch Day |
 | `skyport3d.js` | The Skyport in 3D: hangar, lab, launch control, drones and the rocket launch |
+| `south.js` | Woodward Avenue: the boulevard, storefronts and its traffic |
+| `bosses3d.js` | The three bosses in 3D: models, movement, attacks and hit effects |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

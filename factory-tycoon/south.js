@@ -1,0 +1,77 @@
+// Woodward Avenue: a wide four-lane boulevard south of the Foundry, with a tree-lined median, bus stop,
+// storefronts, billboards and two-way traffic. Reached through the west park (gap in the old south wall).
+import { sedan } from './town.js';
+
+export const BLVD = { x0: -27.5, x1: 46.5, z0: -38, z1: -20.5, road: [-32.6, -22.8], median: [-28.0, -27.4] };
+const LANES = [{ z: -24.1, dir: 1 }, { z: -26.4, dir: 1 }, { z: -29.0, dir: -1 }, { z: -31.3, dir: -1 }];
+
+export function buildBoulevard(f, signTexture) {
+  const T = f.tex, B = BLVD, W = B.x1 - B.x0;
+  // Sidewalks, the road, the median.
+  f.box(B.x0, B.z0, W, B.z1 - B.z0, -0.05, 0.07, '#ffffff', { tex: T.pavers || T.concrete, tile: 1.4, shadow: false });
+  f.box(B.x0, B.road[0], W, B.road[1] - B.road[0], -0.04, 0.1, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
+  const curb = '#b8bcc2';
+  f.box(B.x0, B.road[1], W, 0.18, 0, 0.14, curb); f.box(B.x0, B.road[0] - 0.18, W, 0.18, 0, 0.14, curb);
+  f.box(B.x0, B.median[0], W, B.median[1] - B.median[0], 0, 0.22, '#9aa1a8', { tex: T.concrete, tile: 1 });
+  f.box(B.x0, B.median[0] + 0.08, W, 0.44, 0.22, 0.04, '#ffffff', { tex: T.grass, tile: 2, shadow: false });
+  // Lane markings: dashed white between lanes, solid yellow by the median, crosswalks at both ends of the park gate.
+  for (let x = B.x0 + 1; x < B.x1; x += 3.2) for (const z of [-25.3, -30.2]) f.box(x, z - 0.06, 1.6, 0.12, 0.07, 0.02, '#f4f0e4', { shadow: false });
+  for (const z of [B.median[0] - 0.25, B.median[1] + 0.13]) f.box(B.x0, z, W, 0.12, 0.07, 0.02, '#eed198', { shadow: false });
+  for (const cx of [-22.6, 20]) for (let i = 0; i < 16; i++) { const z = B.road[0] + 0.3 + i * 0.62; if (z > B.median[0] - 0.4 && z < B.median[1] + 0.3) continue; f.box(cx - 1.6, z, 3.2, 0.36, 0.07, 0.02, '#f4f0e4', { shadow: false }); }
+  // Median trees and lamps along both sidewalks.
+  for (let x = B.x0 + 3; x < B.x1 - 2; x += 7.5) if (Math.abs(x + 22.6) > 2.5 && Math.abs(x - 20) > 2.5) f.tree(x, -27.7, 0.95);
+  const lamp = f.lampMat || f.mat('#fff1c6', '#ffdf9a', { glow: 2 });
+  for (let x = B.x0 + 9; x < B.x1; x += 10) for (const [z, dz] of [[-22.2, -1], [-33.3, 1]]) {
+    f.box(x - 0.09, z - 0.09, 0.18, 0.18, 0, 5.2, '#33404c', { solid: true });
+    f.box(x - 0.05, Math.min(z, z + dz * 1.4), 0.1, 1.4, 5.1, 0.08, '#33404c');
+    f.box(x - 0.22, z + dz * 1.4 - 0.15, 0.44, 0.3, 4.95, 0.16, '#fff', { mat: lamp });
+  }
+  // South side: a row of storefronts and towers you can't enter, with signs.
+  const fronts = [['PONTIAC PIZZA', '#e04f5f'], ['GEAR & GRIND', '#5fc8e8'], ['WOODWARD HOTEL', '#ffd166'], ['ARCADE 248', '#bc9cfc'], ['TACO GARAGE', '#ff9b54'], ['RECORDS', '#5fd48f'], ['LAUNDROMAT', '#79bdff'], ['DINER', '#ff6b7a']];
+  const walls = ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'];
+  const glass = f.shopGlass || f.mat('#8aa0ab', null, { rough: 0.05, metal: 0.4 });
+  let x = B.x0 + 0.3, i = 0;
+  while (x < B.x1 - 4) {
+    const w = 7.6 + (i % 3) * 1.4, h = 5 + ((i * 7) % 5) * 1.6, [name, col] = fronts[i % fronts.length];
+    f.box(x, B.z0 + 0.2, w - 0.3, 3.0, 0, h, walls[i % walls.length], { solid: true, tex: T.facade, tile: 6 });
+    f.box(x + 0.6, B.z0 + 3.18, w - 1.5, 0.06, 0.3, 2.4, '#fff', { mat: glass });
+    f.box(x + 0.3, B.z0 + 3.2, w - 0.9, 0.9, 2.9, 0.12, col);
+    f.sign(x + (w - 0.3) / 2, B.z0 + 3.26, Math.min(w - 1.2, 6), 0.75, 3.55, signTexture(name, { bg: '#1d2a36', fg: col, h: 160 }), 'north');
+    x += w; i++;
+  }
+  // Bus stop and a big billboard over the road.
+  f.box(4, -34.6, 3.6, 1.2, 2.4, 0.12, '#3a3f4a'); f.box(4, -34.9, 0.12, 1.5, 0, 2.4, '#3a3f4a'); f.box(7.48, -34.9, 0.12, 1.5, 0, 2.4, '#3a3f4a');
+  f.box(4.3, -34.4, 3.0, 0.4, 0.45, 0.1, '#ff9b54', { solid: true });
+  f.sign(5.8, -34.0, 1.6, 0.5, 2.0, signTexture('BUS 248', { bg: '#24456e', fg: '#fff', h: 160 }), 'north');
+  for (const px of [-6, 6]) f.box(px - 0.2, -22.0, 0.4, 0.4, 0, 9, '#3a3f4a', { solid: true });
+  f.box(-7, -22.2, 14, 0.4, 9, 3.2, '#1d2a36');
+  const bb = signTexture('WOODWARD AVE · PRINTED IN PONTIAC', { bg: '#ff9b54', fg: '#1d2a36', w: 2048, h: 384 });
+  f.sign(0, -22.42, 13.6, 2.8, 10.6, bb, 'south'); f.sign(0, -21.98, 13.6, 2.8, 10.6, bb, 'north');
+  // Street name signs.
+  for (const sx of [-22.6, 20]) { f.box(sx + 2, -21.4, 0.1, 0.1, 0, 3, '#33404c', { solid: true }); f.sign(sx + 2, -21.42, 1.8, 0.32, 3.05, signTexture('WOODWARD AVE', { bg: '#1f7a4a', fg: '#fff', h: 140 }), 'south'); }
+  // Two-way traffic.
+  const cols = ['#e04f5f', '#3f7fd6', '#f4f6f8', '#3fc4ad', '#f0a830', '#2b333a', '#bc9cfc', '#ff9b54'];
+  f.blvdCars = [];
+  LANES.forEach((L, li) => {
+    for (let k = 0; k < 2; k++) {
+      const g = sedan(f, cols[(li * 2 + k) % cols.length]); f.scene.add(g);
+      g.rotation.y = L.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      f.blvdCars.push({ g, L, x: B.x0 + ((k * 0.5 + li * 0.17) % 1) * W, v: 7 + li * 1.1 + k * 0.8 });
+    }
+  });
+}
+
+export function updateBoulevard(f, dt) {
+  const B = BLVD, W = B.x1 - B.x0 + 12, p = f.pose;
+  // The cars can't be seen from inside the Foundry or from north of Pike Street: skip drawing them there.
+  const show = !!f.cine || (p.z < 3 && !(p.x > -12 && p.x < 12 && p.z > -20));
+  for (const c of f.blvdCars || []) {
+    c.g.visible = show && Math.abs(c.x - p.x) < 48;
+    // Slow for the player at the crosswalks.
+    const near = Math.abs(p.z - c.L.z) < 3 && (c.L.dir > 0 ? p.x - c.x : c.x - p.x) > 0 && Math.abs(p.x - c.x) < 6;
+    c.cur = (c.cur ?? c.v) + ((near ? 0 : c.v) - (c.cur ?? c.v)) * Math.min(1, dt * 3);
+    c.x += c.L.dir * c.cur * dt;
+    if (c.x > B.x1 + 6) c.x -= W; if (c.x < B.x0 - 6) c.x += W;
+    c.g.position.set(c.x, 0, -c.L.z);
+  }
+}

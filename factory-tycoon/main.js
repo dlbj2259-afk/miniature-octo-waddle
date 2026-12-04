@@ -757,6 +757,8 @@ function openMap() {
     closeModal(); sfx.click();
     toast(best ? `🚶 Walking to ${best.kind === 'bay' ? bayName(best.bay) : best.label || 'there'}. Move to take over.` : '🚶 Walking there. Move to take over.');
   };
+  // The map is taller than the window: open it scrolled to where you stand.
+  requestAnimationFrame(() => { const w = cv.parentElement, P = mapper(MAP_W), pz = d.view === 'first' ? d.pose.z : D.DISTRICTS[0].spawn.z; if (w && cv.clientWidth) w.scrollTop = P.y(pz) * cv.clientWidth / MAP_W - w.clientHeight / 2; });
   const loop = t => { if (!cv.isConnected) return; drawMap(cv, state, fp, t); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 }
@@ -946,6 +948,10 @@ const SCENES = {
     const shot = { market: [[-10, 6, 4.5], [-12.5, 4, 7.5], [-18, 1.2, 14]], garage: [[10, 6, 4.5], [12.5, 4, 7.5], [18, 1.2, 14]],
       vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
     if (id === 'sky') return SCENES.sky();
+    if (id === 'blvd') return [
+      { from: [-22.6, 2.2, -18.5], to: [-22.6, 3.4, -21.5], look: [-22.6, 3.6, -22.5], lookTo: [-10, 2, -28], dur: 3.2, sfx: 'chime', cap: ['New district', d.name, d.detail] },
+      { from: [-24, 9, -23], to: [30, 8, -24], look: [0, 1, -30], lookTo: [24, 1, -30], dur: 4.4, cap: ['Woodward Avenue', 'Four lanes, both ways', 'Cars stop for you at the crosswalks. Shops line the south side.'] },
+    ];
     if (id === 'town') return [
       { from: [27.5, 2.2, 20.5], to: [27.5, 3.2, 24.8], look: [27.5, 3.9, 23.3], lookTo: [27.5, 3, 40], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, d.detail] },
       { from: [12, 12, 22], to: [44, 11, 30], look: [28, 0, 44], lookTo: [24, 0, 40], dur: 4.2, cap: ['Oakwood', 'Eleven homes, three shops', 'The post office takes delivery requests. Knock on any door to say hi.'] },
@@ -1017,7 +1023,7 @@ function shakeSheet(power = 1) {
 }
 function bossFight(on, which) {
   ui.duelOpen = !!on;
-  fp?.setBossMode(on ? which : null);
+  fp?.setBossMode(on ? which : null, !!on);
   sfx.setBoss(on ? 1 : 0);
   document.body.classList.toggle('bossfight', !!on);
 }
@@ -1084,7 +1090,7 @@ function startDuel(diff = 'normal') {
   if (diff === 'overclock' && !state.district.bossWon) return;
   duel = D.startDuel(diff);
   bossFight(true, 'chief');
-  sfx.roar(); fp?.bossHit(0.6);
+  sfx.roar(); fp?.bossHit(0.6); fp?.bossAttack('roar');
   playPattern();
 }
 function relay(ch) {
@@ -1093,18 +1099,18 @@ function relay(ch) {
   duelResult(D.pulse(duel, ch));
 }
 function duelResult(r, timeout = false) {
-  if (r === 'correct') { duel.deadline = performance.now() + duel.timer; return renderDuel('Matched!'); }
+  if (r === 'correct') { fp?.bossHurt(0.4); duel.deadline = performance.now() + duel.timer; return renderDuel('Matched!'); }
   if (r === 'hit') {
-    sfx.error(); sfx.roar(); shakeSheet(1.2); fp?.bossHit(1);
+    sfx.error(); sfx.roar(); shakeSheet(1.2); fp?.bossAttack('hit');
     renderDuel(timeout ? 'Too slow! Integrity −1' : 'Feedback! Integrity −1');
     clearDuelTimers(); duelTimers.push(setTimeout(playPattern, 1100)); return;
   }
   if (r === 'lost') {
-    clearDuelTimers(); sfx.miss(); shakeSheet(2); fp?.bossHit(1.5);
+    clearDuelTimers(); sfx.miss(); shakeSheet(2); fp?.bossAttack('finisher');
     D.bossLost(state, duel.diff); bossFight(false); commit(); return renderDuel();
   }
   if (r === 'phase') {
-    sfx.good(); sfx.roar(); shakeSheet(0.6); fp?.bossHit(0.8);
+    sfx.good(); sfx.roar(); shakeSheet(0.6); fp?.bossHurt(1.4);
     if (duel.phase === duel.phases) sfx.setBoss(2);
     renderDuel('Shield down!'); clearDuelTimers(); duelTimers.push(setTimeout(playPattern, 1200)); return;
   }
@@ -1143,7 +1149,7 @@ function startSerpent(diff = 'normal') {
   clearDuelTimers();
   song = D.makeSong(diff);
   song.t0 = performance.now() + 600; song.flashes = [];
-  bossFight(true, 'serpent'); sfx.roar();
+  bossFight(true, 'serpent'); sfx.roar(); fp?.bossAttack('roar');
   $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Signal Vault · ${D.SERPENT[song.diff].label}</div><h2>The Spool Serpent</h2>
     <canvas class="serpcv" id="serpcv" width="420" height="440"></canvas>
     <div class="lanes">${[0, 1, 2].map(i => `<button data-act="lane" data-lane="${i}" style="--r:${D.CHANNELS[i].color}">${['⚡', '〰️', '◆'][i]} <kbd>${i + 1}</kbd></button>`).join('')}</div>
@@ -1160,6 +1166,7 @@ function serpentLane(lane) {
   song.flashes.push({ lane, until: performance.now() + 160, kind: r });
   if (r === 'whiff') { sfx.click(); return; }
   sfx.tone(D.CHANNELS[lane].freq * (r === 'perfect' ? 2 : 1), 0.08, 'square', 0, 0.25);
+  if (r === 'perfect' || r === 'good' || r === 'won') fp?.bossHurt(r === 'perfect' ? 0.5 : 0.3);
   if (song.combo && song.combo % 10 === 0) { sfx.good(); $('serpMsg').textContent = `🔥 ${song.combo} combo — bonus damage!`; }
   if (r === 'won') endSerpent();
 }
@@ -1168,9 +1175,9 @@ function drawSerpent() {
   const c = cv.getContext('2d'), W = cv.width, H = cv.height, now = performance.now(), t = now - song.t0;
   const cfg = D.SERPENT[song.diff], hitY = H - 70, travel = 1700 / cfg.speed;
   const bites = D.serpentTick(song, t);
-  if (bites) { sfx.bite(); shakeSheet(0.9); fp?.bossHit(0.9); song.hurt = now; }
+  if (bites) { shakeSheet(0.9); fp?.bossAttack('hit'); song.hurt = now; }
   const wave = song.notes.find(n => !n.state)?.wave ?? 2;
-  if (wave !== song.wave) { song.wave = wave; if (wave > 0) { sfx.roar(); fp?.bossHit(0.7); $('serpMsg').textContent = wave === 2 ? '⚠ FINAL WAVE — chords incoming!' : '⚠ Wave 2 — it’s speeding up!'; } if (wave === 2) sfx.setBoss(2); }
+  if (wave !== song.wave) { song.wave = wave; if (wave > 0) { sfx.roar(); fp?.bossAttack('roar'); $('serpMsg').textContent = wave === 2 ? '⚠ FINAL WAVE — chords incoming!' : '⚠ Wave 2 — it’s speeding up!'; } if (wave === 2) sfx.setBoss(2); }
   c.fillStyle = '#0b1612'; c.fillRect(0, 0, W, H);
   if (song.hurt && now - song.hurt < 260) { c.fillStyle = `rgba(255,40,60,${0.35 * (1 - (now - song.hurt) / 260)})`; c.fillRect(0, 0, W, H); }
   const lw = W / 3;
@@ -1241,7 +1248,7 @@ function startKraken(diff = 'normal') {
   clearDuelTimers();
   kraken = D.makeKraken(diff);
   kraken.t0 = performance.now() + 500; kraken.fx = [];
-  bossFight(true, 'kraken'); sfx.roar();
+  bossFight(true, 'kraken'); sfx.roar(); fp?.bossAttack('roar');
   $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Harbour Row · ${D.KRAKEN[kraken.diff].label}</div><h2>The Tidewater Kraken</h2>
     <canvas class="serpcv krakcv" id="krakcv" width="420" height="380"></canvas>
     <div class="hatches">${HATCH_KEYS.map(([n, l], i) => `<button data-act="hatch" data-h="${i}"><kbd>${n}</kbd><small>${l.toUpperCase()}</small></button>`).join('')}</div>
@@ -1258,7 +1265,7 @@ function startKraken(diff = 'normal') {
     if (!kraken) return;
     const t = performance.now() - kraken.t0;
     for (const ev of D.krakenTick(kraken, t)) {
-      if (ev.type === 'slam') { sfx.bite(); shakeSheet(1.4); fp?.bossHit(1.2); kraken.fx.push({ hole: ev.hole, kind: 'slam', at: t }); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
+      if (ev.type === 'slam') { shakeSheet(1.4); fp?.bossAttack('hit'); kraken.fx.push({ hole: ev.hole, kind: 'slam', at: t }); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
       if (ev.type === 'rise') { sfx.tone(ev.decoy ? 660 : 180, 0.12, ev.decoy ? 'sine' : 'sawtooth', 0, 0.12); }
       if (ev.type === 'wave') { sfx.roar(); kraken.banner = { text: ['', 'WAVE 2 — THE TIDE RISES', 'WAVE 3 — THE ABYSS OPENS'][ev.wave], at: t }; shakeSheet(1); }
     }
@@ -1273,8 +1280,8 @@ function krakenHatch(i) {
   if (!r) return;
   kraken.fx.push({ hole: i, kind: r, at: t });
   if (r === 'whiff') { sfx.click(); return; }
-  if (r === 'ink' || r === 'lost') { sfx.error(); shakeSheet(1.6); fp?.bossHit(1); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
-  else { r === 'crit' ? sfx.perfect() : sfx.good(); fp?.bossHit(0.35); }
+  if (r === 'ink' || r === 'lost') { sfx.error(); shakeSheet(1.6); fp?.bossAttack(r === 'lost' ? 'finisher' : 'hit'); $('modal').classList.add('hurt'); setTimeout(() => $('modal').classList.remove('hurt'), 260); }
+  else { r === 'crit' ? sfx.perfect() : sfx.good(); fp?.bossHurt(r === 'crit' ? 1 : 0.6); }
   if (kraken.mode !== 'play') endKraken();
 }
 function drawKraken(t) {
@@ -2581,6 +2588,12 @@ try {
     blocked: () => $('modal').classList.contains('open'),
     onUse: st => { sfx.ensure(); useStation(st); dirty = true; },
     onEnter,
+    onPlayerHit: p => {
+      sfx.bite(); if (p > 1.5) sfx.boom?.();
+      $('modal').classList.remove('hurt'); void $('modal').offsetWidth; $('modal').classList.add('hurt');
+      if (!calm()) { document.body.classList.remove('ouch'); void document.body.offsetWidth; document.body.classList.add('ouch'); }
+    },
+    onBossSfx: k => ({ laser: () => sfx.tone(1400, 0.35, 'sawtooth', 0, 0.22, -900), slam: () => sfx.impact?.(), missile: () => sfx.whoosh(), spit: () => sfx.tone(240, 0.12, 'square', 0, 0.2, 300), bite: () => sfx.bite() })[k]?.(),
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
@@ -2716,8 +2729,11 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12d';
+const NEWS_ID = 'news-2026-12e';
 const NEWS = [
+  ['👹', 'Bosses, rebuilt', 'Chief Pontiac.EXE is now a walking mech with missile pods and a laser visor. The Spool Serpent coils, lunges and spits. The Kraken swings eight tentacles. They move, they attack you, and your hits blast them back.'],
+  ['🛣️', 'Woodward Avenue', 'The city got bigger: a four-lane boulevard south of the Foundry with shops, a bus stop, a giant billboard and two-way traffic. Walk through the park gate to get there.'],
+  ['🗺️', 'Bigger map', 'The district map and corner minimap are larger and show more of the city.'],
   ['🚀', 'Expansion: the Skyport', `A whole new district at the west end of Maple Avenue (opens at level ${SP.SKY_LEVEL}): Hangar 248, an R&amp;D lab, launch control, drones and a real rocket. Six new products.`],
   ['🔬', 'Research tree', 'Every box you ship earns research points. Spend them in the lab on 12 permanent upgrades: Smart queue, Auto-tuner, Jam guard, Drone couriers, Satellite uplink and more.'],
   ['🧬', 'Carbon fibre + the Woogz Forge', 'A fifth filament for drone frames, rocket fins and payload capsules, and a 3.2× industrial printer from the lab.'],

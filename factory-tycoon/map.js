@@ -3,7 +3,7 @@
 import { DISTRICTS, HOUSES, SHOPS, WORLD, houseById } from './district.js';
 
 const X0 = WORLD.x0 - 0.5, X1 = WORLD.x1 + 0.5, Z0 = WORLD.z0 - 0.5, Z1 = WORLD.z1 + 0.5;
-export const MAP_W = 620, MAP_H = Math.round(MAP_W * (Z1 - Z0) / (X1 - X0));
+export const MAP_W = 760, MAP_H = Math.round(MAP_W * (Z1 - Z0) / (X1 - X0));
 
 export function mapper(W = MAP_W) {
   const K = W / (X1 - X0);
@@ -53,9 +53,18 @@ function drawBase(W, H, dpr) {
   c.moveTo(P.x(27.5), P.y(3)); c.lineTo(P.x(27.5), P.y(58.5));
   c.moveTo(P.x(12), P.y(41.5)); c.lineTo(P.x(46.5), P.y(41.5));
   c.stroke(); c.setLineDash([]);
+  // Woodward Avenue: sidewalks, four lanes, a planted median and storefronts on the south side.
+  fillRect(c, P, -27.5, -38, 74, 17.5, '#b9b3a6');
+  fillRect(c, P, -27.5, -32.6, 74, 9.8, road);
+  fillRect(c, P, -27.5, -28.0, 74, 0.6, '#6f9a52');
+  for (let x = -27.2, i = 0; x < 46; i++) { const w = 7.6 + (i % 3) * 1.4; fillRect(c, P, x, -37.8, w - 0.3, 3, ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'][i % 8]); x += w; }
+  c.strokeStyle = '#f4f0e4'; c.lineWidth = 1; c.setLineDash([4, 5]); c.beginPath();
+  for (const z of [-25.3, -30.2]) { c.moveTo(P.x(-27.5), P.y(z)); c.lineTo(P.x(46.5), P.y(z)); }
+  c.stroke(); c.setLineDash([]);
+  fillRect(c, P, -23.4, -20.6, 1.6, 7, '#d9d2c2');
   // Districts: floor colour, walls and a name
   for (const a of DISTRICTS) {
-    if (a.id === 'town') continue;
+    if (a.id === 'town' || a.id === 'blvd') continue;
     c.fillStyle = a.color + '55'; c.beginPath(); rect(c, P, a.x, a.z, a.w, a.d); c.fill();
     c.strokeStyle = shade(a.color, 0.55); c.lineWidth = 3; c.beginPath(); rect(c, P, a.x + 0.15, a.z + 0.15, a.w - 0.3, a.d - 0.3); c.stroke();
   }
@@ -91,6 +100,7 @@ function drawBase(W, H, dpr) {
   // Labels
   for (const a of DISTRICTS) {
     if (a.id === 'town') { label(c, 'OAKWOOD', P.x(37.5), P.y(55.6), { size: 13, color: '#e9ffd8' }); continue; }
+    if (a.id === 'blvd') { label(c, 'WOODWARD AVE', P.x(9.5), P.y(-27.7), { size: 13, color: '#ffe7b0' }); continue; }
     label(c, a.short.toUpperCase(), P.x(a.x + a.w / 2), P.y(a.z + a.d / 2), { size: 13 });
   }
   label(c, 'PIKE ST', P.x(-21), P.y(1.5), { size: 9, color: '#ffe7b0' });
@@ -148,6 +158,7 @@ export function drawMap(cv, s, fp, t) {
     vehicle(c, P, x, z, head, '#f4f6f8', '#24456e', 1.9, 4.2);
     if (v.where?.going) { c.strokeStyle = 'rgba(95,200,232,.7)'; c.lineWidth = 1.5; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(P.x(x), P.y(z)); c.lineTo(P.x(v.where.h.door[0]), P.y(v.where.h.door[1])); c.stroke(); c.setLineDash([]); }
   }
+  for (const car of fp?.blvdCars || []) { const p = car.g.position; vehicle(c, P, p.x, -p.z, car.L.dir > 0 ? Math.PI / 2 : -Math.PI / 2, '#' + car.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
   for (const car of fp?.traffic || []) { const p = car.g.position; vehicle(c, P, p.x, -p.z, car.head || 0, '#' + car.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
   // Neighbours and Biscuit
   for (const n of fp?.npcs || []) {
@@ -172,7 +183,7 @@ export function drawMini(cv, s, fp, t) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (cv.width !== Math.round(S * dpr)) cv.width = cv.height = Math.round(S * dpr);
   drawMap(full ||= document.createElement('canvas'), s, fp, t);
-  const c = cv.getContext('2d'), P = mapper(MAP_W), p = s.district.pose, zoom = S / (36 * P.K);
+  const c = cv.getContext('2d'), P = mapper(MAP_W), p = s.district.pose, zoom = S / (44 * P.K);
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
   c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); c.clip();
   c.fillStyle = '#1b2a33'; c.fillRect(0, 0, S, S);
