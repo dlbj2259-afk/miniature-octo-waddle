@@ -1216,7 +1216,7 @@ export class FirstPerson {
         const cuff = new THREE.Mesh(this.scarfGeo, this.mat(a, null, { rough: 0.95 })); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.24, 1.24, 0.9); cuff.position.y = 0.1; n.p.hg.add(cuff); w.push(cuff);
         const pom = new THREE.Mesh(this.pomGeo, this.mat(a, null, { rough: 1 })); pom.position.y = 0.3; n.p.hg.add(pom); w.push(pom);
       }
-      for (const m of w) { m.visible = false; m.castShadow = true; }
+      for (const m of w) m.visible = false;
       n.p.winter = w;
     });
     this.workers = [];

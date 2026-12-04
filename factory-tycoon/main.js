@@ -298,7 +298,7 @@ function startPrint(key, bay = ui.bay, rush = ui.express) {
   afterAccept(o, c, rush);
 }
 // From level 3, about one manual order in eight is critical: tune it for +60%, or lose 40%.
-const rollCrit = () => level(state) >= 3 && Math.random() < 0.12;
+const rollCrit = () => level(state) >= 3 && !state.orders.some(o => o.crit && o.status === 'Printing' && !o.tune) && Math.random() < 0.12;
 function afterAccept(o, c, rush) {
   if (o.crit) { sfx.alarm(); toast('⚠️ Critical job! Tune it for +60% pay — untuned it pays 40% less.', 'warn', 4200); }
   if (o.status === 'Printing') {
@@ -588,6 +588,8 @@ function nextStep() {
   if (townReady && !s.clerk) return M.vansFree(s) > 0 ? { icon: '🚐', text: `Send a van to ${D.houseById(townReady.town).addr}`, act: 'van', id: townReady.id }
     : { icon: '🚪', text: `Carry the box at ${bayName(townReady.bay)} to ${D.houseById(townReady.town).addr}`, st: { kind: 'bay', bay: townReady.bay } };
   const ready = s.orders.find(o => o.status === 'Ready' && !o.town);
+  const readyAll = s.orders.filter(o => o.status === 'Ready' && !o.town);
+  if (readyAll.length >= 2 && !s.clerk && (s.handShips || 0) >= 3) return { icon: '📦', text: `Ship all ${readyAll.length} finished boxes`, act: 'shipall' };
   if (ready && !s.clerk) return (s.handShips || 0) >= 3 ? { icon: '📦', text: `Ship the box at ${bayName(ready.bay)} (or carry it: +10%)`, act: 'shipready', id: ready.id }
     : { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
   const late = s.groups.find(g => g.due > now && g.due - now < 40000);
@@ -649,6 +651,7 @@ function followStep() {
   if (g.act === 'fixjam' && !isFirst()) return openJam(g.bay);
   if (g.act === 'restock') return restock();
   if (g.act === 'shipready') return shipOrder(g.id);
+  if (g.act === 'shipall') return shipAll();
   if (g.act === 'van') return sendVan(g.id);
   if (g.act === 'townorder') { const i = state.townOffers.findIndex(t => t.until > Date.now()); if (i >= 0) acceptTownOrder(i); return; }
   if (g.act === 'festprint') return fixEvent();
@@ -2114,6 +2117,7 @@ document.addEventListener('click', e => {
     case 'startq': startQueued(+d.id, +d.bay); break;
     case 'cancel': M.cancel(state, +d.id); sfx.click(); commit(); break;
     case 'ship': shipOrder(+d.id); break;
+    case 'shipall': shipAll(); break;
     case 'pickup': pickUp(+d.id); break;
     case 'tune': openTune(+d.id); break;
     case 'lock': ui.lock?.(); break;
@@ -2444,3 +2448,9 @@ function openAdventCal() {
 syncAdvent(); setInterval(syncAdvent, 60000);
 
 sfx.festive = M.holidayOn();
+
+// Ship every finished (non-town) box at once, a beat apart so each payout still pops.
+function shipAll() {
+  const ids = state.orders.filter(o => o.status === 'Ready' && !o.town).map(o => o.id);
+  ids.forEach((id, i) => setTimeout(() => { if (state.orders.some(o => o.id === id && o.status === 'Ready')) shipOrder(id); }, i * 220));
+}
