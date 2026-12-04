@@ -343,7 +343,7 @@ export function createEggs(ctx) {
 
   // Typed codes (anywhere outside text inputs). Returns true while a code is being typed, so the
   // game can skip its one-letter shortcuts (otherwise "brrr" would restock three times).
-  const WORDS = ['woogz', 'brrr', 'spaghetti', 'pasta', '248', 'benchy', 'barrelroll', 'night', 'noon', 'daytime', 'sunrise'];
+  const WORDS = ['snow', 'rain', 'sunny', 'fog', 'woogz', 'brrr', 'spaghetti', 'pasta', '248', 'benchy', 'barrelroll', 'night', 'noon', 'daytime', 'sunrise'];
   function key(e) {
     if (e.target?.closest?.('input, textarea') || e.repeat) return false;
     const k = e.key.toLowerCase();
@@ -359,6 +359,11 @@ export function createEggs(ctx) {
     else if (hit('benchy')) { buf = ''; const bb = fp()?.eggFx?.bigBenchy; if (bb) bb.until = Date.now() + 90000; sfx.sting(); say('🛳️ A Benchy the size of a house just sailed onto the waterfront!', 'gold'); found('bigboat'); }
     else if (hit('barrelroll')) { buf = ''; const f = fp(); if (f) f.rollT = 1.2; sfx.whoosh(); say('🌀 Do a barrel roll!'); found('roll'); }
     else if (hit('night')) { buf = ''; fp()?.setHour(23.5); sfx.whoosh(); say('🌙 Night falls on Pontiac.'); found('time'); }
+    else if (['snow', 'rain', 'sunny', 'fog'].some(hit)) {
+      const w = hit('snow') ? 'snow' : hit('rain') ? 'rain' : hit('fog') ? 'fog' : 'clear'; buf = '';
+      const f = fp(); if (!f) return true;
+      f.setWeather(w); sfx.whoosh(); say({ snow: '❄️ Let it snow!', rain: '🌧️ Here comes the rain.', fog: '🌫️ The fog rolls in.', clear: '☀️ The clouds part. Sunny skies!' }[w]); found('weather');
+    }
     else if (hit('sunrise') || hit('noon') || hit('daytime')) { const h = hit('noon') ? 12 : 6.6; buf = ''; fp()?.setHour(h); sfx.whoosh(); say('☀️ Good morning, Pontiac!'); found('time'); }
     else { for (let n = Math.min(buf.length, 12); n >= 2; n--) { const tail = buf.slice(-n); if (WORDS.some(w => w.startsWith(tail))) return true; } return false; }
     return true;

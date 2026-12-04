@@ -29,6 +29,23 @@ export class Sfx {
     if (this.musicWanted && !this.timer) this.startMusic();
     return this.ctx;
   }
+  // Weather ambience: looping filtered noise for rain (hiss) and wind (low rumble). Levels are 0..1.
+  ambience(rain, wind) {
+    const want = this.enabled && (rain > 0.02 || wind > 0.02);
+    if (!want && !this.amb) return;
+    const ac = this.ensure(); if (!ac) return;
+    if (!this.amb) {
+      const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const chain = (lo, hi) => { const src = ac.createBufferSource(); src.buffer = buf; src.loop = true; src.loopStart = Math.random();
+        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = lo; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = hi;
+        const g = ac.createGain(); g.gain.value = 0; src.connect(hp).connect(lp).connect(g).connect(this.master); src.start(); return g; };
+      this.amb = { rain: chain(700, 5200), wind: chain(60, 420), lastR: -1, lastW: -1 };
+    }
+    const r = this.enabled ? rain * 0.22 : 0, w = this.enabled ? wind * 0.3 : 0, t = ac.currentTime;
+    if (Math.abs(r - this.amb.lastR) > 0.005) { this.amb.rain.gain.setTargetAtTime(r, t, 0.6); this.amb.lastR = r; }
+    if (Math.abs(w - this.amb.lastW) > 0.005) { this.amb.wind.gain.setTargetAtTime(w, t, 0.8); this.amb.lastW = w; }
+  }
   tone(freq, dur = 0.12, type = 'square', when = 0, gain = 0.5, slide = 0) {
     if (!this.enabled) return;
     const ac = this.ensure(); if (!ac) return;

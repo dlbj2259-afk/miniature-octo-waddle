@@ -658,3 +658,16 @@ body.goldlogo .brandmark { background: linear-gradient(135deg, #fff3c4, #ffd166 
 @keyframes goldspin { 50% { transform: rotate(4deg) scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { body.disco .fp > canvas { animation: none; filter: hue-rotate(90deg); } body.goldlogo .brandmark { animation: none; } }
 .vital.cash, #clock { cursor: default; user-select: none; }
+
+/* Phones: keep the tab bar on screen and give the 3D view the whole screen between header and tabs */
+@media (max-width: 820px) {
+  .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding-bottom: max(8px, env(safe-area-inset-bottom)); box-shadow: 0 -6px 18px rgba(0,0,0,.35); }
+  body { padding-bottom: 76px; }
+  .viewport { height: calc(100dvh - var(--mastH, 131px) - 76px); min-height: 360px; }
+}
+@media (max-width: 520px) {
+  .floorbar .meter { display: none; }
+  #viewBtn .lbl { display: none; }
+  .map-heading h1 { font-size: 21px; }
+  .fp-use { bottom: 108px; }
+}

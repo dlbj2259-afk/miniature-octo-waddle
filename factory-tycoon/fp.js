@@ -8,6 +8,7 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
+import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
@@ -201,15 +202,18 @@ float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
   return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
              mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
 function enhanceShader(sh) {
+  // Called with the material as `this`. Things held in the hand opt out of snow and wet streets.
+  const wx = !this?.userData?.noWeather;
+  if (wx) { sh.uniforms.uSnow = WX.snow; sh.uniforms.uWet = WX.wet; }
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + (wx ? WEATHER_UNIFORMS : ''))
     .replace('#include <color_fragment>', `#include <color_fragment>
       float gN = vnoise(vWP * 1.3) * 0.6 + vnoise(vWP * 5.1) * 0.4;
       float side = 1.0 - abs(normalize(vWN).y);
       float cAO = mix(1.0, 0.6 + 0.4 * smoothstep(0.0, 0.7, vWP.y), side);
-      diffuseColor.rgb *= (0.9 + 0.18 * gN) * cAO;`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.78 + 0.44 * gN), 0.04, 1.0);');
+      diffuseColor.rgb *= (0.9 + 0.18 * gN) * cAO;` + (wx ? WEATHER_COLOR : ''))
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.78 + 0.44 * gN), 0.04, 1.0);' + (wx ? WEATHER_ROUGH : ''));
 }
 // Rounded (bevelled) box geometry at real size: edges catch the light instead of looking like flat cardboard.
 const RGEO = new Map();
@@ -273,6 +277,7 @@ export class FirstPerson {
     this.buildPeople();
     buildTraffic(this);
     buildEggs(this);
+    buildWeather(this);
     this.finishLook();
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
@@ -336,10 +341,11 @@ export class FirstPerson {
     if (!m?.isMeshStandardMaterial || this.stdMats.has(m)) return;
     this.stdMats.add(m);
     m.envMapIntensity = (this.envK ?? 0.6) * (m.userData.envBoost || 1);
-    if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) { m.onBeforeCompile = enhanceShader; m.customProgramCacheKey = () => 'enh'; }
+    if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) { m.onBeforeCompile = enhanceShader; m.customProgramCacheKey = () => (m.userData.noWeather ? 'enh0' : 'enh'); }
   }
   finishLook() {
     const visit = o => { if (o.material) for (const m of [].concat(o.material)) this.enhance(m); };
+    this.camera.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.userData.noWeather = true; });
     this.scene.traverse(visit); this.camera.traverse(visit);
   }
   // A soft studio-and-sky environment so metal, glass, car paint and polished floors have something to reflect.
@@ -571,6 +577,7 @@ export class FirstPerson {
     const hours = p < 0.7 ? 6 + (p / 0.7) * 12 : (18 + ((p - 0.7) / 0.3) * 12) % 24;
     return { hours, night: this.night };
   }
+  setWeather(kind, instant) { setWeather(this, kind, instant); }
   // Jump the day/night clock to a given hour (0–24).
   setHour(h) {
     h = ((h % 24) + 24) % 24;
@@ -605,6 +612,7 @@ export class FirstPerson {
     for (const n of this.nightMats) n.m.emissiveIntensity = n.lo + (n.hi - n.lo) * this.night;
     if (this.poolMat) this.poolMat.opacity = 0.6 * this.night;
     for (const l of this.nightLights || []) l.intensity = l.userData.base * (0.15 + 0.85 * this.night);
+    weatherSky(this);
   }
 
   // ---------- static world ----------
@@ -1882,6 +1890,7 @@ export class FirstPerson {
     this.t += dt;
     this.refresh();
     updateEggs(this, dt);
+    updateWeather(this, dt);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);

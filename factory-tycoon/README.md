@@ -96,10 +96,13 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   (carrying one to the belt still pays +10%). You start with 2.5 kg of PLA, and tapping a bay that is out of
   filament buys a spool and starts the print. Each franchise opens with an extra printer for every two brand stars
   (up to four printers in all).
-- **44 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
+- **Weather**: clear days, clouds, rain, drizzle, fog, and in winter, snow and flurries drift over Pontiac.
+  Snow settles on streets, roofs and cars and melts again; rain leaves the streets dark and shiny. Rain and wind
+  have their own ambient sound, and the clock shows the current weather.
+- **45 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words
   you can type anywhere, odd things to do, and hidden clicks in the interface. Every find pays cash and XP, with
-  bonuses at 10, 25 and all 44. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
+  bonuses at 10, 25 and all 45. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
   are only shown once you've found each one; the rest have a hint.
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
@@ -120,6 +123,7 @@ Touch devices get an on-screen joystick.
 | `town.js` | Oakwood, the delivery depot and vans, town traffic, traffic lights and street details |
 | `map.js` | The live district map |
 | `district.js` | District data, blueprints, relics, the Easter egg list, boss duel rules |
+| `weather.js` | Weather: rain and snow particles, settled snow, wet streets, overcast skies, fog |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

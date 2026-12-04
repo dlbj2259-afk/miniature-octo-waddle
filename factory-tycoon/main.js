@@ -5,6 +5,7 @@ import { art } from './art.js';
 import * as D from './district.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
+import { weatherIcon, weatherName } from './weather.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
@@ -614,7 +615,7 @@ function setView(v) {
   $('fp').hidden = !first;
   $('world').style.visibility = first ? 'hidden' : '';
   $('hint').classList.remove('show');
-  $('viewBtn').innerHTML = first ? '🏭 Overview' : '🚶 First person';
+  $('viewBtn').innerHTML = first ? '🏭<span class="lbl"> Overview</span>' : '🚶<span class="lbl"> First person</span>';
   $('keysHint').innerHTML = first ? '<kbd>WASD</kbd> Move <kbd>Drag</kbd> Look <kbd>E</kbd> Use' : '<kbd>WASD</kbd> Move <kbd>E</kbd> Use station';
   $('placeName').textContent = first ? D.districtAt(state.district.pose.x, state.district.pose.z).name : 'The Foundry';
   if (first) { fp.resize(); fp.focusKey = null; } else $('fpUse').hidden = true;
@@ -2022,7 +2023,7 @@ function liveUpdate(now, dt) {
   }
   if (isFirst()) {
     const { hours, night } = fp.clock(), h = Math.floor(hours), mm = Math.floor((hours - h) * 6) * 10;
-    const txt = `${night > 0.5 ? '🌙' : '☀️'} ${((h + 11) % 12) + 1}:${pad2(mm)} ${h < 12 ? 'AM' : 'PM'}`;
+    const txt = `${weatherIcon(fp) || (night > 0.5 ? '🌙' : '☀️')} ${((h + 11) % 12) + 1}:${pad2(mm)} ${h < 12 ? 'AM' : 'PM'}`;
     if (txt !== clockText) { $('clock').textContent = txt; clockText = txt; sfx.night = night > 0.5; }
   }
 }
@@ -2034,7 +2035,13 @@ document.addEventListener('click', e => {
   const d = b.dataset, act = d.act;
   sfx.ensure();
   switch (act) {
-    case 'tab': setTab(d.tab, d.sub); sfx.click(); break;
+    case 'tab': {
+      // On phones the panel sits below the 3D view: a tab tap scrolls to it; Floor (or tapping the open tab again) goes back to the game.
+      const phone = matchMedia('(max-width: 820px)').matches, again = ui.tab === d.tab && scrollY > 80;
+      setTab(d.tab, d.sub); sfx.click();
+      if (phone) scrollTo({ top: again || d.tab === 'floor' ? 0 : $('panel').getBoundingClientRect().top + scrollY - 8, behavior: state.reduceMotion ? 'auto' : 'smooth' });
+      break;
+    }
     case 'sub': ui.sub = d.sub; sfx.click(); break;
     case 'bay': ui.bay = +d.bay; sfx.click(); break;
     case 'print': startPrint(d.key, d.anybay ? -1 : ui.bay, ui.express); break;
@@ -2202,6 +2209,7 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onWeather: k => { if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] || weatherName(k), '', 3200); },
     stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
     onHint: (st, near) => {
       const b = $('fpUse');
@@ -2218,6 +2226,8 @@ try {
 const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, fp: () => (isFirst() ? fp : null),
   blocked: () => cine || $('modal').classList.contains('open'),
   confetti: (colors, n) => { const W = innerWidth; for (let i = 0; i < 5; i++) { const at = bits.length; confetti(W * (0.1 + i * 0.2), -10, n / 5, 0.7); for (let j = at; j < bits.length; j++) { bits[j].c = colors[j % colors.length]; bits[j].vy = Math.abs(bits[j].vy) * 0.3; } } } });
+// Phones: the 3D view fills the space between the header and the fixed tab bar.
+{ const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
 window.__ft = { state, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
 
@@ -2278,6 +2288,7 @@ function frame(t) {
   }
   // Behind an open dialog the scene is blurred anyway: redraw it at a fraction of the rate.
   bgTick = $('modal').classList.contains('open') ? (bgTick + 1) % 5 : 0;
+  sfx.ambience?.(isFirst() && fp.wx ? fp.wx.rain : 0, isFirst() && fp.wx ? Math.max(fp.wx.snow * 0.7, fp.wx.fog * 0.3, fp.wx.rain * 0.4) : 0);
   if (isFirst()) { fp.update(dt); if (!cine) eggs?.tick(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
   else { world.update(dt); if (bgTick === 0) world.render(now); }
   if (dirty) { renderUI(); dirty = false; }
