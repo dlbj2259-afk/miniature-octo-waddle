@@ -642,3 +642,19 @@ body.calm .fp-tag.news { animation: none; }
 .fp::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 58%, rgba(6, 10, 22, .42) 100%); }
 .fp > :not(canvas) { z-index: 2; }
+
+/* Easter eggs */
+.eggbar { height: 8px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); overflow: hidden; margin: 8px 0 4px; }
+.eggbar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd166, #ff9b54, #ff5af0); border-radius: inherit; }
+.eggs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.egg { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); opacity: .78; }
+.egg > span { font-size: 20px; line-height: 1.2; filter: grayscale(1); }
+.egg b { display: block; font-size: 13px; } .egg p { margin: 2px 0 0; font-size: 12px; color: #c3cfdb; }
+.egg.got { opacity: 1; border-color: rgba(255, 209, 102, .45); background: linear-gradient(135deg, rgba(255, 209, 102, .12), var(--card)); }
+.egg.got > span { filter: none; }
+body.disco .fp > canvas, body.disco .viewport > canvas { animation: disco 1.6s linear infinite; }
+@keyframes disco { from { filter: saturate(1.8) contrast(1.1) hue-rotate(0deg); } to { filter: saturate(1.8) contrast(1.1) hue-rotate(360deg); } }
+body.goldlogo .brandmark { background: linear-gradient(135deg, #fff3c4, #ffd166 40%, #c98a1a 70%, #ffe7a0); box-shadow: 0 4px 0 #8a5a10, 0 0 18px rgba(255, 209, 102, .7); animation: goldspin 3s ease-in-out infinite; }
+@keyframes goldspin { 50% { transform: rotate(4deg) scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { body.disco .fp > canvas { animation: none; filter: hue-rotate(90deg); } body.goldlogo .brandmark { animation: none; } }
+.vital.cash, #clock { cursor: default; user-select: none; }

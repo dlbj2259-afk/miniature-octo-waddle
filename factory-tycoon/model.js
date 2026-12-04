@@ -1,7 +1,7 @@
 // Game rules and state. Pure functions over a plain save object so the whole
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
-import { EXPANSION, HARBOR, RELICS, HOUSES, houseById, vanTrip, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
+import { EXPANSION, HARBOR, RELICS, EGGS, HOUSES, houseById, vanTrip, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
 
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
 
@@ -211,6 +211,7 @@ export function fresh() {
     twist: null, daily: freshDaily(),
     seen: [], cutscenes: true, friends: {}, gifts: [], handShips: 0,
     delivery: 0, vans: 0, townOffers: [], townNext: 0, deliveries: [], delivered: 0, doorDrops: 0, onTime: 0,
+    eggs: [], eggData: {},
   };
 }
 export const freshDaily = () => ({ key: '', best: 0, top: 0, streak: 0, lastKey: '', runs: 0, run: null });
@@ -221,6 +222,8 @@ export function load(storage, now = Date.now()) {
   if (!raw || !Array.isArray(raw.machines) || !Array.isArray(raw.orders)) return fresh();
   const s = Object.assign(fresh(), raw);
   s.district = restoreDistrict(raw.district);
+  s.eggs = Array.isArray(raw.eggs) ? [...new Set(raw.eggs.filter(id => EGGS.some(e => e.id === id)))] : [];
+  s.eggData = raw.eggData && typeof raw.eggData === 'object' && !Array.isArray(raw.eggData) ? raw.eggData : {};
   // Older saves used flatter XP curves: keep the player's level and progress through it.
   if (!(raw.v >= 4)) {
     const xp = Math.max(0, raw.xp || 0);
@@ -695,7 +698,7 @@ export function franchise(s, pick = null) {
     perks: s.perks, ach: s.ach, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
     seen: s.seen, cutscenes: s.cutscenes, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
-    delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime,
+    delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,
   };
@@ -940,6 +943,9 @@ export const ACHIEVEMENTS = [
   { id: 'doorstep', icon: '🚪', name: 'Doorstep service', desc: 'Hand-deliver 5 boxes to Oakwood front doors', test: s => (s.doorDrops || 0) >= 5 },
   { id: 'fleet', icon: '🚚', name: 'Fleet manager', desc: 'Run three delivery vans', test: s => (s.vans || 0) >= 3 },
   { id: 'twist', icon: '🎲', name: 'Twist of fate', desc: 'Open a franchise with a shop twist', test: s => !!s.twist },
+  { id: 'eggs10', icon: '🥚', name: 'Egg hunter', desc: 'Find 10 hidden Easter eggs', test: s => (s.eggs?.length || 0) >= 10 },
+  { id: 'eggs25', icon: '🐣', name: 'Egg detective', desc: 'Find 25 hidden Easter eggs', test: s => (s.eggs?.length || 0) >= 25 },
+  { id: 'eggsall', icon: '🐉', name: 'Egg legend', desc: `Find all ${EGGS.length} hidden Easter eggs`, test: s => (s.eggs?.length || 0) >= EGGS.length },
 ];
 export function checkAchievements(s, now = Date.now()) {
   const fresh = [];

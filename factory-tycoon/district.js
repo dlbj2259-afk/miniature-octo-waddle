@@ -74,6 +74,57 @@ export const HARBOR = [
   { key: 'kraken', name: 'Kraken trophies', client: 'Tidewater collectors', qty: 3, pay: 7400, g: 4800, t: 150, lvl: 1, hue: '#ff8fb8', plan: 'boss3', fil: 'silk' },
 ];
 
+// Easter eggs: hidden objects to inspect, secret codes to type, odd things to do and hidden UI clicks.
+// cat: obj (find it in the world), code (type it anywhere), deed (do something), ui (poke the interface)
+export const EGGS = [
+  { id: 'duck', cat: 'obj', icon: '🦆', name: 'Fountain duck', hint: 'Someone is bathing in the park fountain.', done: 'A rubber duck, living its best life.' },
+  { id: 'fairy', cat: 'obj', icon: '🚪', name: 'Fairy door', hint: 'Knock on the smallest door in Pontiac. Try the park trees.', done: 'Tiny residents. Strictly no visitors.' },
+  { id: 'crop', cat: 'obj', icon: '👽', name: 'Close encounter', hint: 'The park grass has strange circles. They only mean something after dark.', done: 'Take me to your printer.' },
+  { id: 'bust', cat: 'obj', icon: '🗿', name: 'The founder', hint: 'A statue watches over the Foundry floor from the west wall.', done: 'Every great shop starts with one printer and a bad first layer.' },
+  { id: 'spaghetti', cat: 'obj', icon: '🍝', name: 'Spaghetti bin', hint: 'Where do failed prints go to rest? Near the Foundry’s west wall.', done: '0 days without spaghetti.' },
+  { id: 'redbutton', cat: 'obj', icon: '🔴', name: 'Do not press', hint: 'There’s a button in the Foundry you are absolutely not allowed to press.', done: 'You pressed it. Of course you did.' },
+  { id: 'arcade', cat: 'obj', icon: '🕹️', name: 'Retro cabinet', hint: 'An old arcade machine hides at the far west end of Maker Row.', done: 'HIGH SCORE · WOOGZ · 999,999' },
+  { id: 'cat', cat: 'obj', icon: '🐈', name: 'Roof cat', hint: 'Someone is napping on a warm car roof in the parking lot.', done: 'The cat allowed exactly one pet.' },
+  { id: 'payphone', cat: 'obj', icon: '☎️', name: 'The payphone', hint: 'A payphone on the avenue rings now and then. Answer it.', done: 'A voice said something about filament. Then it hung up.' },
+  { id: 'vending', cat: 'obj', icon: '🥤', name: 'Snack machine', hint: 'Thirsty? There’s a vending machine on the avenue between Maker Row and Motor Works.', done: 'It only ate one of your coins. Probably.' },
+  { id: 'benchy', cat: 'obj', icon: '🚤', name: 'The Benchy', hint: 'Every printer’s first boat is floating in the harbour basin.', done: 'The legendary Benchy. It floats!' },
+  { id: 'bottle', cat: 'obj', icon: '🍾', name: 'Message in a bottle', hint: 'Something bobs at the edge of the waterfront, south of Pike Street.', done: '“If found, return to Woogz. Also, level your bed.”' },
+  { id: 'frog', cat: 'obj', icon: '🐸', name: 'Pond frog', hint: 'Ribbit. Check the lily pads in Oakwood’s pond.', done: 'Ribbit.' },
+  { id: 'gnome', cat: 'obj', icon: '🧙', name: 'The wandering gnome', hint: 'A garden gnome is hiding somewhere on Oakwood’s lawns. It moves.', done: 'Found him. He won’t stay put though.' },
+  { id: 'capsule', cat: 'obj', icon: '⏳', name: 'Time capsule', hint: 'A little mound of dirt on Oakwood Green looks freshly dug.', done: '“Pontiac, 1999. Are hoverboards real yet?”' },
+  { id: 'dino', cat: 'obj', icon: '🦖', name: 'Sandbox rex', hint: 'Benny lost his favourite toy in the sandbox.', done: 'RAWR. A 1:20 T. rex.' },
+  { id: 'cactus', cat: 'obj', icon: '🌵', name: 'Cool cactus', hint: 'Someone too cool to water sits outside the post office.', done: 'A cactus in sunglasses.' },
+  { id: 'disco', cat: 'obj', icon: '🪩', name: 'Vault disco ball', hint: 'The Signal Vault has a party secret in its south-west corner.', done: 'The vault really knows how to party.' },
+  { id: 'graffiti', cat: 'obj', icon: '🎨', name: 'Fresh tag', hint: 'Someone tagged the back of the Signal Vault. It glows at night.', done: 'A big W. Someone’s a fan.' },
+  { id: 'nozzle', cat: 'obj', icon: '✨', name: 'Golden nozzle', hint: 'A legendary nozzle was dropped in a corner of the parking lot.', done: 'A golden 0.4 mm nozzle. It never clogs.' },
+  { id: 'glove', cat: 'obj', icon: '🧤', name: 'Giant glove', hint: 'Somebody with enormous hands lost a glove in Harbour Row.', done: 'Size XXXL. Or tentacles.' },
+  { id: 'cone', cat: 'obj', icon: '🥳', name: 'Party cone', hint: 'A traffic cone is having a party at the far west end of Pike Street.', done: 'It’s having a better time than you.' },
+  { id: 'letter', cat: 'obj', icon: '✉️', name: 'Dead letter box', hint: 'An old letterbox at the east end of Maple Avenue has mail for you.', done: '“Thanks for playing. — W”' },
+  { id: 'skate', cat: 'obj', icon: '🛹', name: 'Kickflip', hint: 'Someone left a skateboard by the basketball court.', done: 'You did not land the kickflip.' },
+  { id: 'hoops', cat: 'obj', icon: '🏀', name: 'Nothing but net', hint: 'Take a shot on Oakwood’s court. Keep trying.', done: 'SWISH!' },
+  { id: 'konami', cat: 'code', icon: '🕺', name: 'Disco Foundry', hint: 'A very old cheat code. Up, up…', done: '↑↑↓↓←→←→BA' },
+  { id: 'woogz', cat: 'code', icon: '👑', name: 'Say my name', hint: 'Type the boss’s name.', done: 'Hi, Woogz!' },
+  { id: 'brrr', cat: 'code', icon: '💸', name: 'Money printer', hint: 'What sound does a money printer make?', done: 'Money printer go brrr.' },
+  { id: 'pasta', cat: 'code', icon: '🍝', name: 'Pasta party', hint: 'Type what every failed print turns into.', done: 'Spaghetti rain!' },
+  { id: 'area', cat: 'code', icon: '🎆', name: 'Pontiac pride', hint: 'Type Pontiac’s area code.', done: '248 forever.' },
+  { id: 'bigboat', cat: 'code', icon: '🛳️', name: 'Mega Benchy', hint: 'Type the name of the most printed boat in the world.', done: 'Behold: a Benchy the size of a house.' },
+  { id: 'roll', cat: 'code', icon: '🌀', name: 'Barrel roll', hint: 'Type what a famous fox would tell you to do.', done: 'Do a barrel roll!' },
+  { id: 'time', cat: 'code', icon: '🕰️', name: 'Time lord', hint: 'Type a time of day. Night? Noon? Sunrise?', done: 'Day and night bow to you.' },
+  { id: 'pets', cat: 'deed', icon: '🐶', name: 'Good boy', hint: 'Biscuit deserves a lot of pets. Like, a lot.', done: 'Ten pets. Biscuit is in heaven.' },
+  { id: 'dizzy', cat: 'deed', icon: '😵', name: 'Dizzy', hint: 'Spin around. Fast. Three times.', done: 'The world won’t stop spinning.' },
+  { id: 'owl', cat: 'deed', icon: '🦉', name: 'Night owl', hint: 'Be out on the streets at 3 AM.', done: 'Nothing good happens after 3 AM. Except this.' },
+  { id: 'marathon', cat: 'deed', icon: '🏃', name: 'Marathon', hint: 'Walk two kilometres around Pontiac.', done: '2 km on foot. Your step counter is proud.' },
+  { id: 'afk', cat: 'deed', icon: '💤', name: 'AFK', hint: 'Stand completely still for a minute and a half.', done: 'Biscuit fell asleep on your feet.' },
+  { id: 'neighbour', cat: 'deed', icon: '🏡', name: 'Good neighbour', hint: 'Knock on every door in Oakwood.', done: 'All eleven doors. Everyone knows you now.' },
+  { id: 'stubborn', cat: 'deed', icon: '🙄', name: 'Stubborn', hint: 'Press the button that says not to. Again. And again.', done: 'Fine. Here’s $500. Stop pressing it.' },
+  { id: 'gnomes', cat: 'deed', icon: '🗺️', name: 'Gnome tracker', hint: 'Find the wandering gnome in all five of his hiding spots.', done: 'He’s run out of places to hide.' },
+  { id: 'logo', cat: 'ui', icon: '🏅', name: 'Golden logo', hint: 'Tap the shop’s logo. Keep tapping.', done: 'Shiny.' },
+  { id: 'poke', cat: 'ui', icon: '🪙', name: 'Stop poking it', hint: 'Your cash display is very ticklish.', done: 'Stop poking your money.' },
+  { id: 'lapse', cat: 'ui', icon: '⏩', name: 'Time-lapse', hint: 'Tap the clock a few times quickly.', done: 'Whoosh.' },
+];
+export const EGG_PAY = { obj: 150, code: 248, deed: 300, ui: 100 };
+export const eggById = id => EGGS.find(e => e.id === id);
+
 export function freshDistrict() {
   const s = DISTRICTS[0].spawn;
   return {

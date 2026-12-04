@@ -7,6 +7,7 @@ import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
+import { buildEggs, updateEggs } from './eggs.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
@@ -271,6 +272,7 @@ export class FirstPerson {
     this.buildBeacon();
     this.buildPeople();
     buildTraffic(this);
+    buildEggs(this);
     this.finishLook();
     this.coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.frameMs = 16; this.slowFor = 0;
@@ -568,6 +570,12 @@ export class FirstPerson {
     const p = (((performance.now() - this.clock0) / 1000) / DAY_LEN + 0.12) % 1;
     const hours = p < 0.7 ? 6 + (p / 0.7) * 12 : (18 + ((p - 0.7) / 0.3) * 12) % 24;
     return { hours, night: this.night };
+  }
+  // Jump the day/night clock to a given hour (0–24).
+  setHour(h) {
+    h = ((h % 24) + 24) % 24;
+    const p = h >= 6 && h < 18 ? ((h - 6) / 12) * 0.7 : 0.7 + (((h - 18) + 24) % 24) / 12 * 0.3;
+    this.clock0 = performance.now() - (((p - 0.12) % 1 + 1) % 1) * DAY_LEN * 1000;
   }
   updateSky() {
     const { hours } = this.clock();
@@ -1725,6 +1733,7 @@ export class FirstPerson {
     for (const sh of SHOPS) add({ kind: 'shop', id: sh.id }, sh.x, sh.z + sh.d / 2, sh.x - 0.95, sh.z + sh.d / 2, sh.name, 2.0);
     add({ kind: 'depot' }, 18.75, -14.0, 18.75, -12.9, 'Delivery depot', 2.0);
     if (this.dog) add({ kind: 'dog' }, this.dog.x, this.dog.z, this.dog.x, this.dog.z, 'Biscuit the dog', 1.7);
+    for (const e of this.eggSpots || []) add({ kind: 'egg', id: e.id }, e.x, e.z, e.ax, e.az, 'Something odd…', e.reach);
     return out;
   }
   same(a, b) { return a && b && a.kind === b.kind && a.bay === b.bay && a.id === b.id; }
@@ -1872,6 +1881,7 @@ export class FirstPerson {
   update(dt) {
     this.t += dt;
     this.refresh();
+    updateEggs(this, dt);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);
@@ -2046,6 +2056,7 @@ export class FirstPerson {
     const s = this.s, p = this.pose, cam = this.camera;
     const fdt = Math.min(0.1, (t0 - (this.prevT || t0)) / 1000); this.prevT = t0;
     const calm = !!this.game.calm?.();
+    if (this.warpUntil > t0) this.clock0 -= fdt * 1000 * 40;
     this.updateSky();
     const bob = this.moving && !calm ? Math.sin(this.t * 9) * 0.035 : 0;
     this.rage = Math.max(this.bossMode ? 0.15 : 0, (this.rage || 0) - fdt * 1.2);
@@ -2053,7 +2064,8 @@ export class FirstPerson {
     cam.position.set(p.x + (Math.random() - 0.5) * shake, EYE + bob + (Math.random() - 0.5) * shake, -p.z);
     const powerOut = s.power > Date.now();
     this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.12;
-    cam.rotation.set(p.pitch, -p.yaw, 0);
+    this.rollT = Math.max(0, (this.rollT || 0) - fdt);
+    cam.rotation.set(p.pitch, -p.yaw, this.rollT > 0 ? (1 - this.rollT / 1.2) * Math.PI * 2 : 0);
     const inScene = this.sceneCamera(cam, calm);
     this.sky.position.copy(cam.position);
     this.hand.position.y = -0.27 + bob * 0.4;

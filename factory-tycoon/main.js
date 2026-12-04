@@ -4,6 +4,7 @@ import { Sfx } from './audio.js';
 import { art } from './art.js';
 import * as D from './district.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
+import { createEggs, eggJournal } from './eggs.js';
 
 const { CONTRACTS, PRINTERS, SUPPLIES, UPGRADES, MISSIONS, money, grams, level, contract, product } = M;
 const $ = id => document.getElementById(id);
@@ -464,9 +465,10 @@ function useStation(st) {
       commit(); return toast(`🥐 Pastries for everyone nearby! Neighbours like you more, and your rating is now ${stars(state.rep)}.`, 'good', 4200);
     }
   }
+  if (st.kind === 'egg') { sfx.ensure(); eggs?.use(st.id); dirty = true; return; }
   if (st.kind === 'dog') {
     fp?.petDog(); sfx.chat(); state.friends.Biscuit = Math.min(999, (state.friends.Biscuit || 0) + 1);
-    const n = state.friends.Biscuit; commit();
+    const n = state.friends.Biscuit; commit(); eggs?.pet();
     return toast(n === 1 ? '🐕 Biscuit sniffs your hand… then wags like crazy. You made a friend!' : ['🐕 Good boy, Biscuit!', '🐕 Biscuit rolls over for belly rubs.', '🐕 Biscuit wags so hard his whole body wiggles.', `🐕 Pets given: ${n}. Biscuit approves.`][n % 4], 'good', 3200);
   }
 }
@@ -483,6 +485,7 @@ function hintText(st) {
   if (st.kind === 'shop') return { post: state.delivery ? 'Town delivery board' : 'Post office · deliveries', cafe: 'Buy a coffee ☕ $5', bakery: 'Pastries for the street 🥐 $60' }[st.id];
   if (st.kind === 'depot') return 'Delivery depot';
   if (st.kind === 'dog') return 'Pet Biscuit';
+  if (st.kind === 'egg') return state.eggs.includes(st.id) ? 'Look again' : 'Take a closer look';
   return {
     belt: state.carrying !== null ? 'Ship box · +10%' : 'Shipping belt', desk: 'Dispatch desk', pad: 'Build a printer', shelf: 'Buy filament',
     annex: 'Foundry annex', scan: state.district.patterns.includes(st.id) ? 'Blueprints scanned' : 'Scan blueprints', relic: 'Inspect odd object',
@@ -501,7 +504,7 @@ function knock(id) {
   if (co?.town === id) { const r = M.doorDrop(state, id, now); if (r) { banner('🚪 Doorstep delivery', `${h.who} · ${h.addr}`, 'gold'); return delivered(r); } }
   if (co?.town) { sfx.error(); return toast(`Wrong door! That box is for ${D.houseById(co.town).addr}.`, 'warn'); }
   if (co) { sfx.error(); return toast('That box goes on the shipping belt at the Foundry.', 'warn'); }
-  sfx.chat();
+  sfx.chat(); eggs?.knock(id);
   const mine = state.orders.find(o => o.town === id), out = state.deliveries.find(d => d.town === id);
   const line = out ? 'The van’s on its way? Brilliant!' : mine ? `Any news on our ${lc1(product(mine).name)}?` : state.townOffers.some(t => t.house === id) ? 'We posted a request at the post office. Hope you can take it!' : DOOR_LINES[(id.length + Math.floor(now / 7000)) % DOOR_LINES.length];
   toast(`🚪 ${h.who} (${h.addr}): “${line}”`, '', 3600);
@@ -662,7 +665,7 @@ function openMap() {
     <div class="row2"><button class="cta alt" data-act="race" style="font-size:14px">${activityTag('race')}</button><button class="cta alt" data-act="stall" style="font-size:14px">${activityTag('stall')}</button></div>
     <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
     <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
-    <button class="cta alt" data-act="journal">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length} secrets</button>`);
+    <div class="row2"><button class="cta alt" data-act="journal" style="font-size:14px">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length}</button><button class="cta alt" data-act="secrets" style="font-size:14px">🥚 Easter eggs · ${state.eggs.length} / ${D.EGGS.length}</button></div>`);
   const cv = $('mapcv');
   // Tap the map to walk there: snaps to a station (bay, door, desk, shop) when you tap close to one.
   if (isFirst()) cv.onclick = e => {
@@ -686,7 +689,10 @@ function openJournal() {
       const found = state.district.relics.includes(r.id), a = D.districtById(r.zone);
       return `<div style="--c:${a.color}"><small>${a.name}</small><b>${found ? '⭐ ' + r.name : '❔ Unidentified object'}</b><p>${found ? `Recovered · $${r.cash} + 20 XP` : r.hint}</p></div>`;
     }).join('')}</div>
-    <button class="cta alt" data-act="map">🗺️ District map</button>`);
+    <div class="row2"><button class="cta alt" data-act="map">🗺️ District map</button><button class="cta alt" data-act="secrets">🥚 Easter eggs ${state.eggs.length}/${D.EGGS.length}</button></div>`);
+}
+function openSecrets() {
+  openModal(eggJournal(state) + '<button class="cta alt" data-act="journal">⭐ Field journal</button>');
 }
 // Explain where the away time went: bays that printed, ran dry, had nothing to do, or were paused.
 function idleReport(o) {
@@ -1831,7 +1837,7 @@ function careerPanel() {
     <div class="rankcard"><small>FACTORY RANK${state.stars ? ' · ' + '⭐'.repeat(Math.min(5, state.stars)) + (state.stars > 5 ? '×' + state.stars : '') : ''}</small><h3>${M.rank(state)}</h3>
       <div class="lbl"><span>Level ${lvl}</span><b>${M.xpInLevel(state)} / ${M.xpNeed(state)} XP</b></div><div class="track"><i style="width:${M.xpPct(state).toFixed(1)}%"></i></div></div>
     <div class="tiles"><div><small>Revenue</small><b>${money(state.revenue)}</b></div><div><small>Shipped</small><b>${state.completed}</b></div><div><small>Hot orders</small><b>${state.hotShipped || 0}</b></div></div>
-    <div class="row2" style="margin-top:10px"><button class="cta alt" style="margin:0;font-size:14px" data-act="map">🗺️ District map</button><button class="cta alt" style="margin:0;font-size:14px" data-act="journal">⭐ Journal ${state.district.relics.length}/${D.RELICS.length}</button></div>
+    <div class="row2" style="margin-top:10px"><button class="cta alt" style="margin:0;font-size:14px" data-act="map">🗺️ District map</button><button class="cta alt" style="margin:0;font-size:14px" data-act="journal">⭐ Journal ${state.district.relics.length}/${D.RELICS.length}</button><button class="cta alt" style="margin:0;font-size:14px" data-act="secrets">🥚 ${state.eggs.length}/${D.EGGS.length}</button></div>
     ${dailyCard()}
     <div class="sec">Franchise <span class="meta">⭐ ${state.stars || 0} star${state.stars === 1 ? '' : 's'} · +${(state.stars || 0) * 15}% payouts</span></div>
     ${state.twist ? `<div class="twistnow"><span>${M.TWISTS[state.twist].icon}</span><div><b>This shop: ${M.TWISTS[state.twist].name}</b><small>${M.TWISTS[state.twist].desc}</small></div></div>` : ''}
@@ -2072,6 +2078,7 @@ document.addEventListener('click', e => {
     case 'view': setView(state.district.view === 'first' ? 'overview' : 'first'); sfx.click(); break;
     case 'map': openMap(); sfx.click(); break;
     case 'journal': openJournal(); sfx.click(); break;
+    case 'secrets': openSecrets(); sfx.click(); break;
     case 'scan': scan(); break;
     case 'travel': travel(d.id); break;
     case 'fpuse': if (fp?.focus) fp.activate(fp.focus); break;
@@ -2130,9 +2137,11 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.target.closest('input')) return;
+  const coding = eggs?.key(e);
+  const k = e.key.toLowerCase();
+  if (coding && k.length === 1 && !'wasd'.includes(k)) { dirty = true; return; }
   const tabs = { 1: 'floor', 2: 'orders', 3: 'build', 4: 'career' };
   if (tabs[e.key]) { setTab(tabs[e.key]); sfx.click(); }
-  const k = e.key.toLowerCase();
   if (k === 'z' && state.district.view !== 'first') world.zoomed = !world.zoomed;
   if (k === 'm' && !e.repeat) { openMap(); sfx.click(); }
   if (k === 'q' && !e.repeat) scan();
@@ -2199,15 +2208,18 @@ try {
       if (!st || state.district.view !== 'first') { b.hidden = true; return; }
       b.hidden = false;
       b.classList.toggle('near', near);
-      b.innerHTML = `${near ? '' : '🎯 Walk to '}${esc(near ? hintText(st) : st.kind === 'bay' ? bayName(st.bay) : st.kind === 'relic' ? 'odd object' : st.label)} <kbd>E</kbd>`;
+      b.innerHTML = `${near ? '' : '🎯 Walk to '}${esc(near ? hintText(st) : st.kind === 'bay' ? bayName(st.bay) : st.kind === 'relic' ? 'odd object' : st.kind === 'egg' ? 'something odd' : st.label)} <kbd>E</kbd>`;
     },
   });
 } catch (err) {
   console.warn('First-person view unavailable:', err);
   state.district.view = 'overview';
 }
+const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, fp: () => (isFirst() ? fp : null),
+  blocked: () => cine || $('modal').classList.contains('open'),
+  confetti: (colors, n) => { const W = innerWidth; for (let i = 0; i < 5; i++) { const at = bits.length; confetti(W * (0.1 + i * 0.2), -10, n / 5, 0.7); for (let j = at; j < bits.length; j++) { bits[j].c = colors[j % colors.length]; bits[j].vy = Math.abs(bits[j].vy) * 0.3; } } } });
 setView(state.district.view);
-window.__ft = { state, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
+window.__ft = { state, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2266,7 +2278,7 @@ function frame(t) {
   }
   // Behind an open dialog the scene is blurred anyway: redraw it at a fraction of the rate.
   bgTick = $('modal').classList.contains('open') ? (bgTick + 1) % 5 : 0;
-  if (isFirst()) { fp.update(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
+  if (isFirst()) { fp.update(dt); if (!cine) eggs?.tick(dt); if (bgTick === 0) fp.render(now); else fp.lastFrame = 0; }
   else { world.update(dt); if (bgTick === 0) world.render(now); }
   if (dirty) { renderUI(); dirty = false; }
   liveUpdate(now, dt);
