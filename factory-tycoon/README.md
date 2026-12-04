@@ -109,13 +109,15 @@ Then open http://localhost:8000. A plain file:// open won't work because the gam
   Street and the avenue, a decorated tree with presents in the park, and wreaths on every Oakwood door.
   Seasonal jobs join the order book: holiday ornaments, cookie cutter sets and silk menorahs. Neighbours
   bundle up in knitted scarves and bobble beanies (also on any snowy day), and the Foundry crew wear Santa hats.
+- **Fireworks**: shows light up the night sky on New Year’s Eve and New Year’s Day, after a boss win (at night), when you
+  open a franchise, and for anyone who knows the secret word.
 - **Advent calendar** (December 1 to 24): the 🎁 button opens one door a day for cash, filament or XP;
   door 24 is worth five ordinary days. The soundtrack picks up sleigh bells and a glockenspiel shimmer.
   Pedestrians open umbrellas when it rains.
-- **48 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
+- **49 hidden Easter eggs** all over Pontiac: 25 odd objects to inspect (a duck in the fountain, a fairy door,
   crop circles that bring a UFO at night, a wandering gnome with five hiding spots, a golden nozzle…), secret words
   you can type anywhere, odd things to do, and hidden clicks in the interface. Every find pays cash and XP, with
-  bonuses at 10, 25 and all 48. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
+  bonuses at 10, 25 and all 49. Track them in the **Easter eggs** journal (map, field journal or Career). Spoilers
   are only shown once you've found each one; the rest have a hint.
 - Progress auto-saves to localStorage. Settings → **Save code** copies your shop as text, so you can back it up
   or paste it into another browser or device.
@@ -138,7 +140,8 @@ Touch devices get an on-screen joystick.
 | `district.js` | District data, blueprints, relics, the Easter egg list, boss duel rules |
 | `weather.js` | Weather: rain and snow particles, settled snow, wet streets, overcast skies, fog |
 | `holiday.js` | Seasonal decorations: street lights, the park tree, wreaths |
-| `snowball.js` | Snowball throwing, hits and throw-backs |
+| `snowball.js` | Snowball throwing, hits and throw-backs, snowmen |
+| `fireworks.js` | Fireworks shows: shells, trails and burst patterns |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `main.js` | UI panels, actions, tune mini-game, map, boss duel, game loop |
 | `art.js` | Procedural product/item icons |

@@ -433,7 +433,7 @@ function franchiseWith(pick) {
   banner(`Franchise #${state.franchises + 1} open`, `+${gained} brand star${gained > 1 ? 's' : ''} · every payout +${state.stars * 15}%${tw.name ? ' · ' + tw.icon + ' ' + tw.name : ''}`, 'gold');
   if (state.machines.length > 1) setTimeout(() => toast(`🖨️ Your brand stars opened this shop with ${state.machines.length} printers already installed.`, 'good', 5000), 1800);
   if (state.franchises === 1) setTimeout(() => toast('⚓ Harbour Row is now open to you, east along Pike Street: new blueprints and the Tidewater Kraken.', 'gold', 6000), 2500);
-  if (isFirst()) { fp.teleport('foundry'); fp.celebrate('level'); }
+  if (isFirst()) { fp.teleport('foundry'); fp.celebrate('level'); fp.fireworks(30, 1.4); }
   queueScene(() => playScene('franchise' + state.franchises, SCENES.franchise()));
   if (state.franchises === 1) queueScene(() => playScene('harbor', SCENES.harbor()));
   commit();
@@ -2296,6 +2296,14 @@ try {
     guide: () => ui.step,
     quality: () => state.quality,
     onTier: t => { state.autoTier = t; commit(); },
+    onFirework: (dist, crackle, pop) => {
+      if (!state.sound) return;
+      const delay = Math.min(1.2, dist / 340) * 1000, vol = Math.max(0.05, 0.4 - dist / 140);
+      setTimeout(() => {
+        if (pop) { for (let i = 0; i < 6; i++) sfx.burst?.(0.04, 2500, 7000, vol * 0.5, i * 0.05 + Math.random() * 0.04); return; }
+        sfx.burst?.(0.5, 60, 420, vol); if (crackle) sfx.burst?.(0.3, 1800, 6000, vol * 0.3, 0.05);
+      }, delay);
+    },
     onFetch: n => { sfx.chat?.(); eggs?.fetch(n); },
     onSnowman: () => { sfx.burst?.(0.35, 200, 1400, 0.25); eggs?.snowman(); },
     onSnowHit: () => { sfx.burst?.(0.12, 400, 2600, 0.2); eggs?.snowHit(); },
@@ -2417,7 +2425,7 @@ const NEWS = [
   ['🗓️', 'Advent calendar', 'Every day from December 1 to 24, open a door (the 🎁 button) for cash, filament or XP. Door 24 is the big one.'],
   ['⛄', 'Snow days', 'When snow settles, press <kbd>F</kbd> to throw snowballs (the neighbours throw back, Biscuit plays fetch) and <kbd>N</kbd> to build a snowman.'],
   ['🌧️', 'Weather', 'Rain, fog and snow roll through Pontiac. Hand-delivered town boxes earn a +20% tip in bad weather.'],
-  ['🥚', '48 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
+  ['🥚', '49 Easter eggs', 'Odd objects, secret codes and hidden deeds. Track them in the Easter eggs journal.'],
 ];
 function openNews() {
   openModal(`<div class="kicker">What’s new</div><h2>Fresh from the print shop</h2><div class="news">${NEWS.filter(n => (n[1] !== "Holiday season" || M.holidayOn()) && (n[1] !== "Advent calendar" || M.adventDay())).map(([i, t, d]) => `<div><span>${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div><button class="cta" data-act="close">Let’s go</button>`);

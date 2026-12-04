@@ -9,6 +9,7 @@ import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseByI
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
+import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
@@ -1060,6 +1061,9 @@ export class FirstPerson {
     this.sparks = new Particles(500, { size: 0.07, additive: true, map: this.tex.dot, gravity: 5 });
     this.confetti = new Particles(700, { size: 0.09, gravity: 2.6, drag: 1.3 });
     this.scene.add(this.sparks.points, this.confetti.points);
+    // Fireworks: a big glowing pool, points sized for viewing from far away.
+    this.fw = { p: new Particles(3000, { size: 0.55, additive: true, map: this.tex.dot, gravity: 2.2, drag: 1.1 }), shells: [], later: [], until: 0, next: 0, rate: 1, newYear: newYearOn() };
+    this.fw.p.points.material.toneMapped = false; this.scene.add(this.fw.p.points);
     for (let i = 0; i < 18; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.puff, transparent: true, depthWrite: false, opacity: 0 }));
       sp.visible = false; this.scene.add(sp);
@@ -1877,8 +1881,10 @@ export class FirstPerson {
     this.movers.push({ g, t: 0 });
     if (byClerk) this.clerk.wave = 1.2;
   }
+  fireworks(seconds = 20, rate = 1) { startFireworks(this, seconds, rate); }
   celebrate(kind, x, z) {
     const P = this.pose;
+    if ((kind === 'boss' || kind === 'franchise') && (this.night || 0) > 0.4) startFireworks(this, 25, 1.4);
     if (kind === 'level' || kind === 'boss') this.cheer(kind === 'boss' ? null : P.x, kind === 'boss' ? null : P.z, 16);
     else if (kind === 'ship' && Math.random() < 0.35) this.cheer(x ?? 11, z ?? -18.4, 12);
     else if (kind === 'relic') this.cheer(P.x, P.z, 10);
@@ -2038,7 +2044,7 @@ export class FirstPerson {
     });
     // Fountain spray
     if (this.fountain && Math.random() < dt * 30) this.sparks.emit(this.fountain.x, 1.6, this.fountain.z, '#9fd6ff', (Math.random() - 0.5) * 1.4, 2 + Math.random(), (Math.random() - 0.5) * 1.4, 0.9);
-    this.sparks.update(dt); this.confetti.update(dt);
+    this.sparks.update(dt); this.confetti.update(dt); updateFireworks(this, dt);
     // Smokestack puffs while anything is printing
     const busy = s.machines.some(m => m.job);
     this.smokeT -= dt;
