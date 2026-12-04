@@ -1222,7 +1222,7 @@ export class FirstPerson {
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
     this.cullList.at(-1).own = true;
-    this.pose3(this.clerk.p, 4.3, -18.85, 0);
+    this.pose3(this.clerk.p, 4.3, -18.85, 0); this.santaHat(this.clerk.p);
     this.buildDog();
     this.chatterT = 6;
   }
@@ -1298,6 +1298,15 @@ export class FirstPerson {
     for (const n of this.npcs || []) if (x == null || Math.hypot(n.x - x, n.z - z) < r) { n.cheer = 1.4 + Math.random() * 0.6; if (Math.random() < 0.6) { n.say = CHEERS[Math.floor(Math.random() * CHEERS.length)]; n.sayT = 1.8; } }
     for (const w of this.workers || []) if (x == null || Math.hypot(w.x - x, w.z - z) < r) w.cheer = 1.4;
     if (this.dog && (x == null || Math.hypot(this.dog.x - x, this.dog.z - z) < r)) { this.dog.pet = Math.max(this.dog.pet, 1.2); this.dog.say = 'Woof! Woof!'; this.dog.sayT = 1.5; }
+  }
+  // Holidays: a floppy Santa hat over whatever the crew normally wears.
+  santaHat(p) {
+    if (!holidayOn()) return;
+    const red = this.santaRed ||= this.mat('#d8263a', null, { rough: 0.8 }), white = this.santaWhite ||= this.mat('#f6f4ef', null, { rough: 1 });
+    const g = new THREE.Group(); g.position.y = 0.13; p.hg.add(g);
+    const cone = new THREE.Mesh(this.santaCone ||= new THREE.ConeGeometry(0.2, 0.42, 14), red); cone.position.set(0, 0.2, 0.03); cone.rotation.x = 0.55; g.add(cone);
+    const brim = new THREE.Mesh(this.santaBrim ||= new THREE.TorusGeometry(0.19, 0.055, 8, 18), white); brim.rotation.x = Math.PI / 2; g.add(brim);
+    const pom = new THREE.Mesh(this.pomGeo ||= new THREE.SphereGeometry(0.06, 8, 6), white); pom.position.set(0, 0.33, 0.21); g.add(pom);
   }
   say(n, text, t = 4) { n.say = text; n.sayT = t; }
   updatePeople(dt) {
@@ -1393,6 +1402,7 @@ export class FirstPerson {
     while (this.workers.length < s.staff) {
       const k = this.workers.length;
       this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33' }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
+      this.santaHat(this.workers.at(-1).p);
     }
     while (this.workers.length > s.staff) this.scene.remove(this.workers.pop().p.g);
     this.workers.forEach((w, k) => {
