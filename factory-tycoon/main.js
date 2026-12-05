@@ -4,6 +4,7 @@ import { Sfx } from './audio.js';
 import { art } from './art.js';
 import * as D from './district.js';
 import * as SP from './skyport.js';
+import * as DM from './dome.js';
 import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
 import { weatherIcon, weatherName, WEATHER_KINDS } from './weather.js';
@@ -352,7 +353,7 @@ function shipOrder(id, byHand = false) {
   const extras = [r.fest && '🎪 festival', r.hot && `🔥 ×${r.order.mult}`, r.tuneBonus && `tune +${money(r.tuneBonus)}`, r.comboBonus && `combo +${money(r.comboBonus)}`,
     r.critBonus && `critical ${r.critBonus > 0 ? '+' : '−'}${money(Math.abs(r.critBonus))}`, r.rushBonus && `express +${money(r.rushBonus)}`, r.handBonus && `hand +${money(r.handBonus)}`, r.starBonus && `⭐ +${money(r.starBonus)}`].filter(Boolean).join(' · ');
   world.burst(p.x, p.y, '#7cf0a6', '+' + money(r.total));
-  toast(`${product(r.order).name} shipped · ${money(r.total)}${extras ? ' (' + extras + ')' : ''} · +${r.xp} XP`, 'good');
+  toast(`${M.product(r.order).name} shipped · ${money(r.total)}${extras ? ' (' + extras + ')' : ''} · +${r.xp} XP`, 'good');
   if (r.levelUp) levelUp(r.levelUp);
   commit();
 }
@@ -360,7 +361,7 @@ function assemblyShipped(r, auto = false) {
   const A = M.ASSEMBLIES[r.group?.kind];
   if (r.part) {
     sfx.pickup();
-    if (!auto) toast(`📦 ${product(r.order).name} packed${A ? ` · ${r.group.done}/${r.group.parts} parts for the ${A.name.toLowerCase()}` : ''} · +${r.xp} XP`, 'gold');
+    if (!auto) toast(`📦 ${M.product(r.order).name} packed${A ? ` · ${r.group.done}/${r.group.parts} parts for the ${A.name.toLowerCase()}` : ''} · +${r.xp} XP`, 'gold');
   } else {
     sfx.fanfare(); coins(14); celebrate(r.onTime ? 1 : 0.4);
     banner(`${A.icon} ${A.name} delivered`, `${r.onTime ? 'On time' : 'Late — half pay'} · ${money(r.total)} · rating ${stars(r.rep)}`, r.onTime ? 'gold' : 'red');
@@ -498,8 +499,9 @@ function useStation(st) {
   if (st.kind === 'scan') {
     const r = D.scanBlueprint(state, st.id, level(state));
     if (!r) { sfx.click(); return toast('Blueprints already scanned here.'); }
-    if (r.locked) { sfx.error(); return toast(`${st.id === 'sky' ? '🚀' : '⚓'} ${r.title}. ${r.detail}`, 'warn', 4800); }
+    if (r.locked) { sfx.error(); return toast(`${st.id === 'sky' ? '🚀' : st.id === 'dome' ? '🏟️' : '⚓'} ${r.title}. ${r.detail}`, 'warn', 4800); }
     if (st.id === 'sky') setTimeout(() => toast('🔬 The R&D lab is open: ship anything to earn research points.', 'gold', 4200), 900);
+    if (st.id === 'dome') setTimeout(() => toast('🛍️ The Woogz Store is yours! Stock finished boxes on its shelves: shoppers pay +50%, one piece at a time.', 'gold', 6000), 900);
     sfx.perfect(); toast(`📐 ${r.title} unlocked: ${r.detail}`, 'good', 4200);
     banner('Blueprints scanned', r.detail);
     if (D.canDuel(state)) setTimeout(() => toast('Both relays are online — the Signal Vault is open.', 'gold', 4000), 900);
@@ -519,6 +521,8 @@ function useStation(st) {
   if (st.kind === 'race') return openRace();
   if (st.kind === 'lab') return openLab();
   if (st.kind === 'launch') return openLaunch();
+  if (st.kind === 'store') return openStore();
+  if (st.kind === 'halftime') return openHalftime();
   if (st.kind === 'stall') return openStall();
   if (st.kind === 'npc') return chatWith(st.id, st.label);
   if (st.kind === 'house') return knock(st.id);
@@ -568,6 +572,8 @@ function hintText(st) {
     race: activityTag('race'), stall: activityTag('stall'),
     kraken: D.canKraken(state) ? (state.district.boss3Won ? 'Rematch the Kraken' : 'Sound the Kraken horn') : 'Harbour horn (franchise once)',
     lab: SP.labOpen(state) ? `R&D lab · ${Math.floor(state.lab.rp)} RP` : 'R&D lab (scan the hangar first)',
+    store: DM.storeOpen(state) ? `Woogz Store · ${DM.storeCount(state.dome)} on the shelves` : 'Woogz Store (scan the box office)',
+    halftime: !DM.storeOpen(state) ? 'T-shirt cannon (scan the box office)' : DM.halfReady(state) ? 'Halftime Show 🎽' : DM.gameDay().on ? 'Shirts fired this game' : 'Next game · ' + mmss(Math.ceil(DM.gameDay().next / 1000)),
     launch: !SP.sci(state, 'rocketry') ? 'Launch control (research Rocketry)' : SP.launchWait(state) ? 'Refuelling · ' + mmss(Math.ceil(SP.launchWait(state) / 1000)) : 'Launch Day 🚀',
   }[st.kind] || st.label;
 }
@@ -597,6 +603,7 @@ function nextStep() {
   if (s.carrying !== null) return { icon: '🚚', text: 'Carry the box to the shipping belt', st: { kind: 'belt' } };
   const crit = s.orders.find(o => o.status === 'Printing' && o.crit && !o.tune);
   if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay }, urgent: true };
+  if (DM.storeOpen(s) && DM.halfReady(s, now)) return { icon: '🎽', text: 'Game Day! Fire the T-shirt cannon at the Dome', st: { kind: 'halftime' } };
   // Growing the shop beats another lap of the print-and-ship loop once the money is clearly there.
   if (s.completed >= 2 && s.machines.length < M.capacity(s) && s.cash >= M.costOf(s, 'a1') * (s.machines.length < 2 ? 1 : 1.5))
     return { icon: '🔧', text: s.machines.length < 2 ? 'Build a second printer on the pad' : 'Install another printer', st: { kind: 'pad' } };
@@ -645,6 +652,8 @@ function nextStep() {
   if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (s.delivery && s.vans < M.MAX_VANS && (s.delivered || 0) >= 4 * s.vans && s.cash >= M.costOf(s, 'van') * 1.3) return { icon: '🚐', text: 'Add another delivery van', tab: ['build', 'upgrades'] };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
+  if (DM.domeOpen(s, level(s)) && !s.district.patterns.includes('dome')) return { icon: '🏟️', text: 'The Pontiac Dome is open! Scan the box office blueprints', st: { kind: 'scan', id: 'dome' } };
+  if (DM.storeOpen(s) && DM.storeCount(s.dome) < 10 && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
   if (D.skyOpen(s, level(s)) && !s.district.patterns.includes('sky')) return { icon: '🚀', text: 'The Skyport is open! Scan the hangar blueprints', st: { kind: 'scan', id: 'sky' } };
   if (SP.labOpen(s)) {
     const r = SP.RESEARCH.find(r => !SP.researchBlocker(s, r.id));
@@ -676,6 +685,7 @@ function followStep() {
   if (g.act === 'restock') return restock();
   if (g.act === 'shipready') return shipOrder(g.id);
   if (g.act === 'shipall') return shipAll();
+  if (g.act === 'stockone') { const o = state.orders.find(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id); if (o) stockOrder(o.id); return; }
   if (g.act === 'van') return sendVan(g.id);
   if (g.act === 'townorder') { const i = state.townOffers.findIndex(t => t.until > Date.now()); if (i >= 0) acceptTownOrder(i); return; }
   if (g.act === 'festprint') return fixEvent();
@@ -750,6 +760,7 @@ function openMap() {
     <div class="dest">${D.DISTRICTS.map(a => {
       const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
         : a.id === 'town' ? (state.delivery ? `${state.delivered || 0} delivered · ${state.townOffers.length} request${state.townOffers.length === 1 ? '' : 's'}` : `Delivery route · level ${M.DELIVERY_LEVEL}`)
+        : a.id === 'dome' ? (!DM.domeOpen(state, level(state)) ? `🔒 Level ${DM.DOME_LEVEL}` : DM.storeOpen(state) ? `${DM.storeCount(state.dome)} on the shelves · ${DM.gameDay().on ? 'GAME DAY' : 'next game ' + mmss(Math.ceil(DM.gameDay().next / 1000))}` : 'Scan the box office blueprints')
         : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : a.id === 'sky' && !D.skyOpen(state, level(state)) ? `🔒 Level ${SP.SKY_LEVEL}` : a.id === 'sky' && SP.labOpen(state) ? `${state.lab.done.length} / ${SP.RESEARCH.length} researched · ${Math.floor(state.lab.rp)} RP` : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
       return `<button data-act="travel" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' · new'}</b><small>${status}</small></button>`;
     }).join('')}</div>
@@ -757,6 +768,7 @@ function openMap() {
     <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
     <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
     <div class="row2"><button class="cta alt" data-act="labmenu" style="font-size:14px">🔬 R&D lab${SP.labOpen(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="launchmenu" style="font-size:14px">🚀 Launch Day${SP.sci(state, 'rocketry') ? '' : ' 🔒'}</button></div>
+    <div class="row2"><button class="cta alt" data-act="storemenu" style="font-size:14px">🛍️ Woogz Store${DM.storeOpen(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="halfmenu" style="font-size:14px">🎽 Halftime Show${DM.storeOpen(state) ? '' : ' 🔒'}</button></div>
     <div class="row2"><button class="cta alt" data-act="journal" style="font-size:14px">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length}</button><button class="cta alt" data-act="secrets" style="font-size:14px">🥚 Easter eggs · ${state.eggs.length} / ${D.EGGS.length}</button></div>`);
   const cv = $('mapcv');
   // Tap the map to walk there: snaps to a station (bay, door, desk, shop) when you tap close to one.
@@ -808,6 +820,7 @@ function openOffline(o) {
     <p class="note">The Foundry kept running for ${h ? h + ' h ' : ''}${m} min${o.away >= 8 * 3600e3 - 60e3 ? ' (the most it can run alone)' : ''}.</p>
     <div class="tiles away"><div><small>Cash</small><b class="${o.earned >= 0 ? 'up' : ''}">${o.earned >= 0 ? '+' : '−'}${money(Math.abs(o.earned))}</b></div><div><small>Shipped</small><b>${o.shipped}</b></div><div><small>XP</small><b>+${o.xp}</b></div></div>
     ${rep}
+    ${o.store ? `<p class="note">🛍️ The Woogz Store sold <b>${o.store.pieces} piece${o.store.pieces > 1 ? 's' : ''}</b> for ${money(o.store.cash)}${state.dome.stock.length ? '' : ', and the shelves are now empty'}.</p>` : ''}
     ${o.waiting ? `<p class="note">📦 ${o.waiting} finished box${o.waiting > 1 ? 'es are' : ' is'} waiting to ship.</p>` : ''}
     ${state.clerk || rep.includes('shipping clerk') ? '' : '<p class="note">Tip: hire a <b>shipping clerk</b> and your boxes ship themselves while you’re away.</p>'}
     <button class="cta green" data-act="collect">💵 Back to work</button>`);
@@ -962,6 +975,11 @@ const SCENES = {
     const shot = { market: [[-10, 6, 4.5], [-12.5, 4, 7.5], [-18, 1.2, 14]], garage: [[10, 6, 4.5], [12.5, 4, 7.5], [18, 1.2, 14]],
       vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
     if (id === 'sky') return SCENES.sky();
+    if (id === 'dome') return [
+      { from: [20, 2.2, -35.5], to: [20, 3.4, -39.6], look: [20, 5, -40], lookTo: [18, 7, -58], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, 'Through the gate opposite the Woodward Avenue crosswalk.'] },
+      { from: [44, 14, -36], to: [-8, 13, -38], look: [18, 4, -58], lookTo: [16, 4, -58], dur: 4.4, ease: 'inout', cap: ['The Dome', 'Game Day every 6 minutes', 'Crowds pack the plaza. Fire the T-shirt cannon during a game for cash and store hype.'] },
+      { from: [-4, 2.2, -40], to: [-8.6, 2.3, -43.6], look: [-10, 1.8, -50], dur: 3.2, cap: ['Woogz Store', 'Your own shop', 'Put finished boxes on the shelves: shoppers pay +50%, one piece at a time, even while you are away.'] },
+    ];
     if (id === 'blvd') return [
       { from: [-22.6, 2.2, -18.5], to: [-22.6, 3.4, -21.5], look: [-22.6, 3.6, -22.5], lookTo: [-10, 2, -28], dur: 3.2, sfx: 'chime', cap: ['New district', d.name, d.detail] },
       { from: [-24, 9, -23], to: [30, 8, -24], look: [0, 1, -30], lookTo: [24, 1, -30], dur: 4.4, cap: ['Woodward Avenue', 'Four lanes, both ways', 'Cars stop for you at the crosswalks. Shops line the south side.'] },
@@ -1736,8 +1754,164 @@ function openTune(id) {
 }
 
 // ---------- modals ----------
+
+// ---------- Pontiac Dome: the Woogz Store, Game Days and the Halftime Show ----------
+function stockOrder(id, quiet = false) {
+  if (!DM.storeOpen(state)) { sfx.error(); return toast('🛍️ Scan the box office blueprints at the Pontiac Dome to open the Woogz Store.', 'warn', 3600); }
+  const r = M.stockStore(state, id);
+  if (!r) return false;
+  if (r.full) { if (!quiet) { sfx.error(); toast(`🛍️ The shelves are full (${DM.storeCount(state.dome)} / ${DM.storeCap(state.dome)}). Ship this one, or buy more shelving.`, 'warn', 4200); } return false; }
+  if (!quiet) {
+    sfx.buy(); coins(4, originOf('desk'));
+    toast(`🛍️ ${r.pieces} ${M.product(r.order).name.toLowerCase()} on the Woogz Store shelves · ${money(DM.piecePrice(state.dome, r.price))} each · +${r.xp} XP`, 'good', 3600);
+    if (r.levelUp) levelUp(r.levelUp);
+    commit();
+  }
+  return r;
+}
+function stockAll() {
+  let n = 0, xp = 0, lv = 0;
+  for (const o of state.orders.filter(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id)) { const r = stockOrder(o.id, true); if (!r || r.full) break; n++; xp += r.xp; lv = Math.max(lv, r.levelUp || 0); }
+  if (!n) { sfx.error(); toast('🛍️ No finished boxes to stock (or the shelves are full).', 'warn'); return; }
+  sfx.buy(); coins(6); toast(`🛍️ Stocked ${n} box${n > 1 ? 'es' : ''} in the Woogz Store · +${xp} XP`, 'good');
+  if (lv) levelUp(lv);
+  commit(); if ($('modal').classList.contains('open') && ui.storeOpen) drawStore();
+}
+function buyStoreUp(id) {
+  if (!DM.buyStoreUp(state, id)) { sfx.error(); return; }
+  sfx.upgrade(); coins(6); const u = DM.STORE_UP[id];
+  toast(`${u.icon} ${u.name} · level ${state.dome.up[id]}`, 'good'); commit(); drawStore();
+  if (id === 'mascot') banner('🦊 Woogz the fox', 'Your mascot now works the door on Game Day', 'gold');
+}
+function openStore() {
+  sfx.ensure();
+  if (!DM.storeOpen(state)) { sfx.error(); return toast(DM.domeOpen(state, level(state)) ? '🛍️ Scan the blueprints at the Dome box office first.' : `🏟️ The Pontiac Dome opens at level ${DM.DOME_LEVEL}.`, 'warn', 3600); }
+  openModal(''); ui.storeOpen = true; drawStore();
+}
+function drawStore() {
+  const d = state.dome, g = DM.gameDay(), now = Date.now(), cnt = DM.storeCount(d), cap = DM.storeCap(d);
+  const ready = state.orders.filter(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id).length;
+  const fpm = DM.footfall(state, now);
+  const lines = d.stock.map(l => `<div class="sline"><i style="background:${l.hue}"></i><b>${esc(l.name)}</b><span>${l.n} pcs</span><em>${money(DM.piecePrice(d, l.price))} ea</em></div>`).join('') || '<p class="note">The shelves are empty. Stock a finished box from the Floor tab, or below.</p>';
+  const ups = Object.entries(DM.STORE_UP).map(([id, u]) => {
+    const lv = d.up[id] || 0, max = lv >= u.max, cost = DM.storeUpCost(d, id);
+    return `<div class="supg"><span class="ic">${u.icon}</span><div><b>${u.name}</b><small>${u.desc}${u.max > 1 ? ` · level ${lv} / ${u.max}` : ''}</small></div>${max ? '<em>✓ Max</em>' : `<button class="mini" data-act="storeup" data-id="${id}" ${state.cash >= cost ? '' : 'disabled'}>${money(cost)}</button>`}</div>`;
+  }).join('');
+  $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Pontiac Dome</div><h2>Woogz Store</h2>
+    <div class="gdbar ${g.on ? 'live' : ''}">${g.on ? `<b>🏟️ GAME DAY · ${DM.matchup(g.id).join(' vs ')}</b><span>Crowds buy 3× faster for ${mmss(Math.ceil(g.left / 1000))}</span>` : `<b>🏟️ Next game in ${mmss(Math.ceil(g.next / 1000))}</b><span>${DM.matchup(g.id + 1).join(' vs ')}</span>`}${d.hype > now ? `<em>🔥 Hype ×1.5 · ${mmss(Math.ceil((d.hype - now) / 1000))}</em>` : ''}</div>
+    <div class="tiles t4"><div><small>On the shelves</small><b>${cnt} / ${cap}</b></div><div><small>Shoppers</small><b>${fpm.toFixed(1)} / min</b></div><div><small>Sold</small><b>${d.sold.toLocaleString('en-US')}</b></div><div><small>Earned</small><b class="up">${money(d.earned)}</b></div></div>
+    <div class="capbar"><i style="width:${Math.min(100, 100 * cnt / cap)}%"></i></div>
+    <div class="row2"><button class="cta green" data-act="stockall" ${ready ? '' : 'disabled'}>🛍️ Stock ${ready || 'no'} ready box${ready === 1 ? '' : 'es'}</button>
+      <button class="cta alt" data-act="autostock" ${state.clerk ? '' : 'disabled'}>${state.clerk ? (d.auto ? '✅ Clerk stocks the store' : '🧾 Clerk ships to customers') : '🧾 Hire a clerk to auto-stock'}</button></div>
+    <h3 class="sec">On the shelves</h3><div class="slines">${lines}</div>
+    <h3 class="sec">Store upgrades</h3><div class="supgs">${ups}</div>
+    <p class="note">Shoppers buy one piece at a time at +50% over the wholesale payout, even while you're away (up to 8 hours). Game Days and halftime hype bring bigger crowds.</p>`;
+}
+
+let half = null, halfRAF = 0;
+function openHalftime() {
+  sfx.ensure();
+  if (!DM.storeOpen(state)) { sfx.error(); return toast(DM.domeOpen(state, level(state)) ? '🎽 Scan the blueprints at the Dome box office first.' : `🏟️ The Pontiac Dome opens at level ${DM.DOME_LEVEL}.`, 'warn', 3600); }
+  const g = DM.gameDay(), d = state.dome, first = !state.district.boss5Won;
+  if (!DM.halfReady(state)) {
+    openModal(`<div class="kicker">Pontiac Dome</div><h2>Halftime Show</h2>
+      <p class="lede">${g.on ? 'You already fired the cannon this game. The crowd wants more next time!' : `No game on right now. Next kickoff in <b>${mmss(Math.ceil(g.next / 1000))}</b>: ${DM.matchup(g.id + 1).join(' vs ')}.`}</p>
+      <div class="tiles"><div><small>Best score</small><b>${d.halfBest}</b></div><div><small>MVPs</small><b>${d.mvp}</b></div><div><small>Shows</small><b>${d.games}</b></div></div>
+      <p class="note">During every Game Day you get one Halftime Show. Fans in six stands jump up and wave: fire a T-shirt before they sit down (tap them, or press 1–6). Gold fans are worth 3. Win to hype the store for 4 minutes; earn MVP to unlock championship rings.</p>`);
+    return;
+  }
+  openModal(`<div class="kicker">Pontiac Dome · ${DM.matchup(g.id).join(' vs ')}</div><h2>Halftime Show</h2>
+    <p class="lede">Fans jump up in six stands. Fire a T-shirt before they sit down! Tap a stand or press <kbd>1</kbd>–<kbd>6</kbd>. ⭐ Gold fans score 3, streaks of 5+ score a bonus, wasted shirts cost a point.</p>
+    <div class="diffs">
+      <button class="diff" data-act="halfstart" data-diff="rookie"><b>🎽 Rookie</b><span>${DM.HALF.rookie.time} s · win ${DM.HALF.rookie.need} · MVP ${DM.HALF.rookie.mvp}</span><em>${first ? 'First MVP: $9,000 + championship rings' : 'Win: store hype ×1.5 for 4 min'}</em></button>
+      <button class="diff hard" data-act="halfstart" data-diff="pro" ${first ? 'disabled' : ''}><b>🌟 All-Star</b><span>${DM.HALF.pro.time} s · faster fans · MVP ${DM.HALF.pro.mvp}</span><em>${first ? 'Earn MVP on Rookie first' : '2.2× cash'}</em></button>
+    </div>
+    <div class="streak">🏆 MVPs ${d.mvp} · best ${d.halfBest}</div>`);
+}
+function startHalf(diff) {
+  if (!DM.halfReady(state) || (diff === 'pro' && !state.district.boss5Won)) return;
+  half = { H: DM.makeHalf(diff), t0: 0, count: 3, flash: '', shirts: [] };
+  ui.keys = e => { const n = '123456'.indexOf(e.key); if (n >= 0) { halfFire(n); return true; } return false; };
+  const fans = Array.from({ length: DM.STANDS }, (_, i) => `<button class="stand" data-act="hfire" data-n="${i}" id="stand${i}"><div class="seats"></div><div class="fan"><i class="hd"></i><i class="bd" style="--j:${['#e04f5f', '#2f6fd6', '#ffd166', '#5fd48f', '#bc9cfc', '#ff9b54'][i]}"><span>${[7, 23, 11, 4, 32, 9][i]}</span></i><i class="arm l"></i><i class="arm r"></i></div><kbd>${i + 1}</kbd></button>`).join('');
+  $('sheet').innerHTML = `<div class="kicker">Halftime Show · ${DM.HALF[diff].name}</div>
+    <div class="hhud"><div><small>Score</small><b id="hscore">0</b></div><div><small>Streak</small><b id="hstreak">0</b></div><div><small>Time</small><b id="htime">${DM.HALF[diff].time}</b></div><div><small>MVP at</small><b>${DM.HALF[diff].mvp}</b></div></div>
+    <div class="arena-wrap"><div class="stands" id="stands">${fans}</div><div class="cannon" id="hcannon">🎽</div><div class="hcount" id="hcount">3</div><div class="hflash" id="hflash"></div></div>`;
+  const tick = n => { if (!half) return; half.count = n; const el = $('hcount'); if (el) el.textContent = n || 'GO!'; sfx.tone(n ? 520 : 880, n ? 0.12 : 0.3, 'square', 0, 0.3); if (n) duelTimers.push(setTimeout(() => tick(n - 1), 650)); else { duelTimers.push(setTimeout(() => { const el = $('hcount'); if (el) el.hidden = true; }, 400)); half.t0 = performance.now(); loopHalf(); } };
+  tick(3);
+}
+function loopHalf() {
+  cancelAnimationFrame(halfRAF);
+  const step = () => {
+    if (!half) return;
+    const ms = performance.now() - half.t0, H = half.H;
+    DM.halfStep(H, ms);
+    for (let i = 0; i < DM.STANDS; i++) { const f = H.fans[i], el = $('stand' + i); if (!el) continue; el.classList.toggle('up', !!f.up && !f.hit); el.classList.toggle('gold', !!f.up && f.gold); el.classList.toggle('hit', !!f.hit); }
+    const T = $('htime'); if (T) T.textContent = Math.max(0, Math.ceil(DM.HALF[H.diff].time - ms / 1000));
+    if (H.done) return endHalf();
+    halfRAF = requestAnimationFrame(step);
+  };
+  halfRAF = requestAnimationFrame(step);
+}
+function halfFire(i) {
+  if (!half || half.count || half.H.done) return;
+  const r = DM.fire(half.H, i); if (!r) return;
+  fp?.cannonKick();
+  const st = $('stand' + i), wrap = st?.parentElement?.parentElement;
+  if (st && wrap) {   // a shirt flies from the cannon to the stand
+    const a = wrap.getBoundingClientRect(), b = st.getBoundingClientRect(), sh = document.createElement('i');
+    sh.className = 'shirt'; sh.textContent = '👕'; sh.style.setProperty('--x', (b.left + b.width / 2 - a.left - a.width / 2) + 'px'); sh.style.setProperty('--y', (b.top + b.height * 0.35 - a.bottom + 30) + 'px');
+    wrap.appendChild(sh); setTimeout(() => sh.remove(), 600);
+  }
+  if (r.ok) { r.gold ? sfx.perfect() : sfx.good(); } else { sfx.error(); shakeSheet(0.3); }
+  const S = $('hscore'), K = $('hstreak'), F = $('hflash');
+  if (S) S.textContent = half.H.score; if (K) K.textContent = half.H.streak;
+  if (F) { F.textContent = r.ok ? (r.gold ? '+3 ⭐ GOLD FAN' : half.H.streak >= 5 ? `+${r.pts} 🔥 STREAK` : '+1') : '−1 missed'; F.className = 'hflash ' + (r.ok ? 'ok' : 'bad'); void F.offsetWidth; F.classList.add('pop'); }
+}
+function endHalf() {
+  cancelAnimationFrame(halfRAF);
+  const H = half.H; half = null; ui.keys = null;
+  const lv0 = level(state), res = DM.awardHalf(state, H, level(state));
+  if (level(state) > lv0) setTimeout(() => levelUp(level(state)), 1600);
+  const title = res.grade === 'mvp' ? '🏆 MVP!' : res.grade === 'win' ? '🎉 Crowd goes wild' : '😅 Tough crowd';
+  if (res.grade === 'lose') sfx.error(); else { sfx.fanfare(); coins(12); celebrate(res.grade === 'mvp' ? 1.2 : 0.6); }
+  if (res.first) { banner('🏆 Halftime MVP', 'Championship rings unlocked', 'gold'); setTimeout(() => toast('💍 Championship rings unlocked: the best-paying design at the Dome.', 'gold', 5000), 1200); }
+  $('sheet').innerHTML = `<button class="x" data-act="close" aria-label="Close">✕</button><div class="kicker">Halftime Show · ${DM.HALF[H.diff].name}</div><h2>${title}</h2>
+    <div class="tiles t4"><div><small>Score</small><b>${H.score}</b></div><div><small>Hits</small><b>${H.hits}</b></div><div><small>Best streak</small><b>${H.best}</b></div><div><small>Reward</small><b class="up">+${money(res.cash)}</b></div></div>
+    <p class="lede">${res.grade === 'lose' ? `You needed ${DM.HALF[H.diff].need} to win. The crowd still tipped you ${money(res.cash)}.` : `+${res.xp} XP · the Woogz Store is hyped: shoppers ×1.5 for 4 minutes.${res.grade === 'mvp' ? ' MVP!' : ` MVP needs ${DM.HALF[H.diff].mvp}.`}`}</p>
+    <button class="cta" data-act="storemenu">🛍️ Open the Woogz Store</button>`;
+  commit(); checkAch();
+}
+// Game Day chip, kickoff/final whistle toasts, store sales summaries.
+let gdPrev = null, storeAcc = { pieces: 0, cash: 0, at: 0 }, gdSales = 0;
+function domeTick(now) {
+  const open = DM.storeOpen(state), g = DM.gameDay(now), chip = $('gameChip');
+  const sold = DM.storeTick(state, now);
+  if (sold.pieces) {
+    state.cash += sold.cash; state.revenue += sold.cash; state.runRevenue = (state.runRevenue || 0) + sold.cash;
+    storeAcc.pieces += sold.pieces; storeAcc.cash += sold.cash; gdSales += sold.cash; dirty = true;
+    if (!state.dome.stock.length) { toast('🛍️ The Woogz Store shelves are empty! Stock more boxes to keep selling.', 'warn', 4200); }
+    if (ui.storeOpen && $('modal').classList.contains('open')) drawStore();
+  }
+  if (storeAcc.cash && now - storeAcc.at > 45000) { toast(`🛍️ Woogz Store sold ${storeAcc.pieces} piece${storeAcc.pieces > 1 ? 's' : ''} · +${money(storeAcc.cash)}`, 'good', 3000); sfx.ui('coin', 0.3); storeAcc = { pieces: 0, cash: 0, at: now }; }
+  if (!storeAcc.at) storeAcc.at = now;
+  if (chip) {
+    chip.hidden = !open;
+    if (open) {
+      const txt = g.on ? `🏟️ LIVE ${mmss(Math.ceil(g.left / 1000))}${DM.halfReady(state, now) ? ' · 🎽 Halftime!' : ''}` : `🏟️ Next game ${mmss(Math.ceil(g.next / 1000))}`;
+      if (chip.dataset.t !== txt) { chip.textContent = txt; chip.dataset.t = txt; }
+      chip.classList.toggle('live', g.on);
+      chip.classList.toggle('hot', g.on && DM.halfReady(state, now));
+    }
+  }
+  if (gdPrev && open && gdPrev.on !== g.on) {
+    if (g.on) { gdSales = 0; sfx.ui('notify', 0.5); toast(`🏟️ Game Day! ${DM.matchup(g.id).join(' vs ')} · the Woogz Store is packed (3× shoppers) and the T-shirt cannon is ready.`, 'gold', 5200); }
+    else toast(`🏁 Final whistle! Game Day sales at the Woogz Store: +${money(gdSales)}`, gdSales ? 'good' : '', 4200);
+    dirty = true;
+  }
+  gdPrev = g;
+}
 function openModal(html, closable = true) {
-  ui.townModal = null;
+  ui.townModal = null; ui.storeOpen = false;
   if (cine) interruptScene();
   if (ui.duelOpen) abandonFight();
   ui.keys = null; clearDuelTimers();
@@ -1754,7 +1928,8 @@ function closeModal() {
   if (ui.duelOpen) abandonFight();
   duel = null; song = null; race = null; stall = null; kraken = null;
   if (launch && !launch.L.done) toast('🚀 Launch scrubbed. The crew will reset the pad.', '', 2400);
-  launch = null; cancelAnimationFrame(launchRAF);
+  launch = null; cancelAnimationFrame(launchRAF); ui.storeOpen = false;
+  half = null; cancelAnimationFrame(halfRAF);
 }
 // Walking away from a fight in progress counts as a loss (and breaks a hard-mode streak).
 function abandonFight() {
@@ -1963,7 +2138,8 @@ function floorPanel() {
       <div class="sub">For ${esc(D.houseById(o.town).who)} at ${esc(D.houseById(o.town).addr)}, Oakwood. ${M.vansFree(state) > 0 ? 'Arrive on time for +30%.' : 'All vans are out — carry it, or wait for one.'}</div>`
       : g ? `<button class="cta green" data-act="ship" data-id="${o.id}">📦 Pack this part</button><div class="sub">The customer pays when every part is packed.</div>`
       : `<div class="row2"><button class="cta green" data-act="ship" data-id="${o.id}">💵 Ship now</button><button class="cta" data-act="pickup" data-id="${o.id}">📦 Carry +10%</button></div>
-      <div class="sub">Carry the box to the shipping belt for a hand-delivery bonus.</div>`;
+      ${DM.storeOpen(state) ? `<button class="cta alt stockbtn" data-act="stock" data-id="${o.id}">🛍️ Stock the Woogz Store · ${money(pay.total * DM.MARKUP * (1 + 0.1 * (state.dome.up.window || 0)))} over time</button>` : ''}
+      <div class="sub">Carry the box to the shipping belt for a hand-delivery bonus${DM.storeOpen(state) ? ', or put it on the store shelves to sell piece by piece at +50%' : ''}.</div>`;
   } else if (o && o.status === 'Printing') {
     const c = product(o), jammed = m.jam > now, dark = state.power > now;
     html += jobCard(c, {
@@ -2496,6 +2672,15 @@ document.addEventListener('click', e => {
     case 'stall': openStall(); break;
     case 'racego': raceAction(); break;
     case 'labmenu': openLab(); break;
+    case 'storemenu': openStore(); break;
+    case 'halfmenu': openHalftime(); break;
+    case 'stock': stockOrder(+d.id); break;
+    case 'stockall': stockAll(); break;
+    case 'storeup': buyStoreUp(d.id); break;
+    case 'autostock': state.dome.auto = !state.dome.auto; sfx.click(); commit(); drawStore(); break;
+    case 'halfstart': startHalf(d.diff); break;
+    case 'hfire': halfFire(+d.n); break;
+    case 'gamechip': if (DM.halfReady(state)) { if (isFirst()) fp.goTo({ kind: 'halftime' }); else openHalftime(); } else openStore(); break;
     case 'research': doResearch(d.id); break;
     case 'launchmenu': openLaunch(); break;
     case 'launchstart': startLaunch(d.diff); break;
@@ -2665,7 +2850,7 @@ const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, f
 // Phones: the 3D view fills the space between the header and the fixed tab bar.
 { const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
-window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; }, get launch() { return launch; }, SP };
+window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; }, get launch() { return launch; }, SP, DM, get half() { return half; } };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2699,6 +2884,8 @@ function frame(t) {
       if (lv) levelUp(lv);
       commit();
     }
+    if (r.stocked?.length) { sfx.buy(); toast(`🧾 Clerk stocked the Woogz Store · ${r.stocked.map(x => M.product(x.order).name.toLowerCase()).join(', ')}`, 'good'); const lv = Math.max(0, ...r.stocked.map(x => x.levelUp || 0)); if (lv) levelUp(lv); commit(); }
+    if (now - (ui.domeAt || 0) >= 500) { ui.domeAt = now; domeTick(now); }
     for (const x of r.delivered || []) delivered(x);
     for (const d of r.dispatched || []) { toast(`🧾 The clerk sent van ${d.van + 1} to ${D.houseById(d.town).addr}.`); commit(); }
     if (clerkAcc && now - clerkAcc.at > 2500) { toast(`🧾 Clerk shipped ${clerkAcc.n > 1 ? clerkAcc.n + ' orders' : clerkAcc.name} · +${money(clerkAcc.total)}`, 'good'); clerkAcc = null; }
@@ -2754,14 +2941,27 @@ setTimeout(() => {
   toast('📱↻ Turn your phone sideways for full-screen play.', '', 4200);
 }, 20000);
 if (firstVisit) setTimeout(() => { if (!cine) toast(matchMedia('(max-width: 820px)').matches ? '❔ Stuck? How to play is in ⚙️ Settings.' : '❔ Stuck? Tap “How to play” (or press ?) any time.', '', 4200); }, 45000);
+// Offline Woogz Store sales are settled now, so the away report can show them.
+if (!firstVisit && DM.storeOpen(state)) {
+  const sold = DM.storeTick(state);
+  if (sold.pieces) {
+    state.cash += sold.cash; state.revenue += sold.cash; state.runRevenue = (state.runRevenue || 0) + sold.cash;
+    if (state.offline) { state.offline.store = sold; state.offline.earned += sold.cash; }
+    else setTimeout(() => toast(`🛍️ While you were away the Woogz Store sold ${sold.pieces} piece${sold.pieces > 1 ? 's' : ''} · +${money(sold.cash)}`, 'good', 4200), 1500);
+  }
+}
 else if (state.offline) setTimeout(() => openOffline(state.offline), 300);
 else if (state.orders.some(o => o.status === 'Ready')) toast('Welcome back — finished prints are waiting.', 'gold');
 persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12g';
+const NEWS_ID = 'news-2026-12h';
 const NEWS = [
+  ['🏟️', 'Expansion: the Pontiac Dome', `A stadium district south of Woodward Avenue (opens at level ${DM.DOME_LEVEL}), through the gate opposite the crosswalk. Scan the box office for six new sports designs.`],
+  ['🛍️', 'The Woogz Store', 'Your own shop. Stock finished boxes on its shelves and shoppers buy them one piece at a time at +50%, even while you are away. Upgrade shelving, a neon sign, display windows and a mascot. Your clerk can stock it for you.'],
+  ['📣', 'Game Days', 'Every 6 minutes a game kicks off at the Dome. Fans pack the plaza and the store sells 3× faster. Watch the 🏟️ chip at the top of the screen.'],
+  ['🎽', 'Halftime Show', 'Fire the T-shirt cannon at fans who jump up in the stands (tap, or keys 1–6). Win to hype the store, and earn MVP to unlock championship rings and the All-Star show.'],
   ['🔊', 'Real sound', 'Every click, cash register, level-up, boss roar and explosion is now a real recorded sound, with reverb and proper mixing. Bosses have a full orchestral battle theme.'],
   ['🖨️', 'Better-looking factory', 'Printers sit on white steel benches with wooden tops, the enclosed printers have glass sides and a lit chamber, and the whole view is colour graded with less haze.'],
   ['🎨', 'Sharper interface', 'Crisp line icons replace emoji across the HUD and panels, new bundled fonts, and less clutter on screen.'],

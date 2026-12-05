@@ -11,6 +11,7 @@ import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } 
 import { buildEggs, updateEggs } from './eggs.js';
 import { buildChief, buildSerpent, buildKraken, updateBosses, bossAttack, bossHurt, ARENAS } from './bosses3d.js';
 import { buildBoulevard, updateBoulevard } from './south.js';
+import { buildDome, updateDome, DOME_SPOTS, inStore, cannonKick } from './dome3d.js';
 import { buildSkyport, updateSkyport, SKY_SPOTS, launchRocket as fireRocket, rocketPos } from './skyport3d.js';
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
@@ -29,7 +30,7 @@ const GATES = {
   vault: { in: [0, 23.6], out: [0, 20.5] },
   harbor: { in: [37, 4.8], out: [37, 1.5] },
   town: { in: [27.5, 25.2], out: [27.5, 1.5] },
-  blvd: { in: [-22.6, -22], out: [-22.6, 1.5] },
+  blvd: { in: [-22.6, -20.95], out: [-22.6, 1.5] },
 };
 // Inside Oakwood, walk along Elm Street (x 27.5) and Maple Avenue (z 41.5) so paths never cut through houses.
 function townLeg(a, b) {
@@ -694,6 +695,7 @@ export class FirstPerson {
     this.buildHarbor();
     buildSkyport(this, signTexture);
     buildBoulevard(this, signTexture);
+    buildDome(this, signTexture);
     this.buildOutskirts();
     buildTown(this);
     buildDepot(this);
@@ -708,7 +710,7 @@ export class FirstPerson {
       const ang = (i / 46) * TAU, w = 6 + r() * 10, h = 8 + r() * 26;
       let rad = 58 + r() * 20, bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
       // Push buildings out until they clear Oakwood and its tree line (x 4..62, z 14..78).
-      while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74) || (bx + w / 2 > -34 && bx - w / 2 < 54 && bz + w / 2 > -44 && bz - w / 2 < -18)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
+      while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74) || (bx + w / 2 > -34 && bx - w / 2 < 54 && bz + w / 2 > -80 && bz - w / 2 < -18)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
       this.box(bx - w / 2, bz - w / 2, w, w, 0, h, '#fff', { mat: tints[i % 4], tex: T.facade, tile: 12.8 });
       this.box(bx - w / 2 - 0.2, bz - w / 2 - 0.2, w + 0.4, w + 0.4, h, 0.5, '#fff', { mat: roof });
       if (i % 3 === 0) { this.box(bx - 0.1, bz - 0.1, 0.2, 0.2, h + 0.5, 4, '#555c68'); this.box(bx - 0.2, bz - 0.2, 0.4, 0.4, h + 4.5, 0.4, '#fff', { mat: this.blink }); }
@@ -1816,7 +1818,7 @@ export class FirstPerson {
   // Product shapes for the print (sized for a ~0.4 m build volume), keyed by what's being printed.
   printShape(b, key) {
     const kind = ['keys', 'nfc', 'city', 'jersey', 'pitpass'].includes(key) ? 'tags' : ['sign', 'office', 'stadium'].includes(key) ? 'sign'
-      : ['mold', 'wholesale'].includes(key) ? 'block' : ['roadster', 'shipkit'].includes(key) ? 'car' : ['automaton', 'kraken'].includes(key) ? 'figure' : 'lamp';
+      : ['mold', 'wholesale'].includes(key) ? 'block' : ['roadster', 'shipkit'].includes(key) ? 'car' : ['automaton', 'kraken', 'bobble', 'mascot'].includes(key) ? 'figure' : ['scoreboard', 'foamfinger'].includes(key) ? 'sign' : 'lamp';
     if (b.shapes[kind]) return b.shapes[kind];
     const g = new THREE.Group(), mat = b.printMat;
     const R = (x, y, z, w, h, d, r = 0.01) => { const q = new THREE.Mesh(roundedBox(w, h, d, r, 1), mat); q.position.set(x, y + h / 2, -z); q.castShadow = true; g.add(q); return q; };
@@ -1931,6 +1933,7 @@ export class FirstPerson {
     add({ kind: 'kraken' }, 36.9, 15.6, 35.5, 15.6, 'Kraken horn', 2.4);
     add({ kind: 'stall' }, -22.9, 11.2, -22.9, 12.6, 'Pop-up stall');
     { const S = SKY_SPOTS; add({ kind: 'scan', id: 'sky' }, S.scan.x, S.scan.z, S.scan.ax, S.scan.az, 'Skyport blueprints'); add({ kind: 'lab' }, S.lab.x, S.lab.z, S.lab.ax, S.lab.az, 'R&D lab', 2.3); add({ kind: 'launch' }, S.launch.x, S.launch.z, S.launch.ax, S.launch.az, 'Launch control', 2.4); }
+    { const S = DOME_SPOTS; add({ kind: 'scan', id: 'dome' }, S.scan.x, S.scan.z, S.scan.ax, S.scan.az, 'Dome box office'); add({ kind: 'store' }, S.store.x, S.store.z, S.store.ax, S.store.az, 'Woogz Store', 2.3); add({ kind: 'halftime' }, S.half.x, S.half.z, S.half.ax, S.half.az, 'T-shirt cannon', 2.4); }
     for (const r of RELICS) if (!s.district.relics.includes(r.id)) add({ kind: 'relic', id: r.id }, r.x, r.z, r.x, r.z, 'Odd object', 1.6);
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
     for (const h of HOUSES) add({ kind: 'house', id: h.id }, h.door[0], h.door[1], h.ax, h.az, h.addr, 2.0);
@@ -1947,6 +1950,13 @@ export class FirstPerson {
   route(tx, tz, p = this.pose) {
     const from = districtAt(p.x, p.z).id, to = districtAt(tx, tz).id;
     // The Skyport hangs off the west end of Maple Avenue: route through Oakwood and the gate.
+    // The Dome hangs off Woodward Avenue: along the north sidewalk, over the east crosswalk, through the gate.
+    if (from === 'dome' && to === 'dome') {
+      const a = inStore(p.x, p.z), b = inStore(tx, tz);
+      return a === b ? [[tx, tz]] : [[-10, -43.8], [tx, tz]];
+    }
+    if (to === 'dome') return [...this.route(20, -20.95, p), [20, -36.5], [20, -40.4], ...(inStore(tx, tz) ? [[-10, -43.8]] : []), [tx, tz]];
+    if (from === 'dome') return [...(inStore(p.x, p.z) ? [[-10, -43.8]] : []), [20, -40.4], [20, -36.5], [20, -20.95], ...this.route(tx, tz, { x: 20, z: -20.95 })];
     if (from === 'sky' && to === 'sky') return [[tx, tz]];
     if (to === 'sky') return [...this.route(12.9, 41.5, p), [10.4, 41.6], [tx, tz]];
     if (from === 'sky') return [[10.4, 41.6], [12.9, 41.5], ...this.route(tx, tz, { x: 12.9, z: 41.5 })];
@@ -1986,6 +1996,7 @@ export class FirstPerson {
     return { angle: Math.atan2(Math.sin(ang), Math.cos(ang)), dist: Math.hypot(full.x - p.x, full.z - p.z), full };
   }
   launchRocket() { return fireRocket(this); }
+  cannonKick() { cannonKick(this); }
   rocketPos() { return rocketPos(this); }
   teleport(id) {
     const d = DISTRICTS.find(a => a.id === id);
@@ -2122,6 +2133,7 @@ export class FirstPerson {
     updateSnowballs(this, dt); updateSnowmen(this, dt);
     updateSkyport(this, dt, this.t);
     updateBoulevard(this, dt);
+    updateDome(this, dt, this.t);
     const p = this.pose, k = this.keys;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);

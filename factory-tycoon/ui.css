@@ -322,3 +322,52 @@ kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 /* Declutter: with the side panel on screen the Floor tab already shows the dispatch desk, so the floating
    "next batch" ticket would only repeat it. */
 @media (min-width: 821px) and (min-height: 561px) { body.tab-floor .ticket { display: none; } }
+
+/* ---------- Pontiac Dome: Game Day chip, Woogz Store, Halftime Show ---------- */
+.gamechip { height: 26px; margin-left: 6px; padding: 0 11px; border-radius: 999px; vertical-align: middle; font: 700 12px/1 inherit; font-variant-numeric: tabular-nums; color: #e9eef7;
+  background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--sh-1); cursor: pointer; }
+.gamechip.live { background: linear-gradient(180deg, rgba(224,79,95,.92), rgba(170,40,58,.92)); border-color: rgba(255,170,180,.5); }
+.gamechip.hot { animation: chipPulse 1.1s ease-in-out infinite; }
+@keyframes chipPulse { 50% { box-shadow: 0 0 0 5px rgba(255,107,122,.28), var(--sh-1); } }
+@media (max-width: 720px) { .gamechip { height: 22px; font-size: 10px; padding: 0 8px; margin-left: 4px; } }
+.stockbtn { margin-top: 8px; width: 100%; }
+.gdbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 10px 0 12px; padding: 10px 14px; border-radius: var(--r-m); background: #1c2a40; border: 1px solid rgba(255,255,255,.07); font-size: 13px; }
+.gdbar span { color: var(--muted); } .gdbar em { font-style: normal; color: #ffd166; font-weight: 700; margin-left: auto; }
+.gdbar.live { background: linear-gradient(90deg, #4a1a26, #2a1b30); border-color: rgba(255,107,122,.45); }
+.capbar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; margin: 8px 0 14px; }
+.capbar i { display: block; height: 100%; background: linear-gradient(90deg, #ff9b54, #ff6b7a); border-radius: inherit; transition: width .4s; }
+.slines { display: grid; gap: 6px; }
+.sline { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.04); font-size: 13px; }
+.sline i { width: 12px; height: 12px; border-radius: 4px; } .sline span { color: var(--muted); font-variant-numeric: tabular-nums; } .sline em { font-style: normal; color: #9ff0b8; font-weight: 700; font-variant-numeric: tabular-nums; }
+.supgs { display: grid; gap: 8px; }
+.supg { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #1c2a40; border: 1px solid rgba(255,255,255,.06); }
+.supg .ic { font-size: 22px; text-align: center; } .supg b { display: block; font-size: 14px; } .supg small { color: var(--muted); font-size: 12px; } .supg em { font-style: normal; color: #9ff0b8; font-weight: 700; font-size: 12px; }
+.hhud { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 12px; }
+.hhud div { padding: 8px 10px; border-radius: 10px; background: #1c2a40; text-align: center; } .hhud small { display: block; color: var(--muted); font-size: 11px; } .hhud b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.arena-wrap { position: relative; padding: 14px 10px 70px; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 50% 110%, #2c5a33 0 38%, transparent 39%), linear-gradient(180deg, #0f1a2e, #1d2c48); border: 1px solid rgba(255,255,255,.08); }
+.stands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.stand { position: relative; height: 96px; border-radius: 12px; overflow: hidden; background: repeating-linear-gradient(180deg, #33415a 0 14px, #2a364c 14px 28px); border: 2px solid #46597a; cursor: pointer; touch-action: manipulation; }
+.stand kbd { position: absolute; left: 6px; top: 6px; font-size: 10px; opacity: .7; }
+.stand .fan { position: absolute; left: 50%; bottom: -70px; width: 46px; height: 70px; transform: translateX(-50%); transition: bottom .12s ease-out; }
+.stand .fan .hd { position: absolute; left: 13px; top: 0; width: 20px; height: 20px; border-radius: 50%; background: #f0c8a0; }
+.stand .fan .bd { position: absolute; left: 6px; top: 20px; width: 34px; height: 44px; border-radius: 10px 10px 4px 4px; background: var(--j); display: grid; place-items: center; }
+.stand .fan .bd span { font: 800 13px/1 inherit; color: rgba(255,255,255,.9); }
+.stand .fan .arm { position: absolute; top: 2px; width: 8px; height: 30px; border-radius: 4px; background: var(--j, #888); background: #f0c8a0; transform-origin: 50% 100%; }
+.stand .fan .arm.l { left: 0; transform: rotate(-24deg); } .stand .fan .arm.r { right: 0; transform: rotate(24deg); }
+.stand.up .fan { bottom: 4px; animation: wave .35s ease-in-out infinite alternate; }
+.stand.up { border-color: #ff9b54; }
+.stand.gold { border-color: #ffd166; box-shadow: 0 0 18px rgba(255,209,102,.55) inset; }
+.stand.gold .fan .hd::after { content: '⭐'; position: absolute; left: 1px; top: -18px; font-size: 16px; }
+.stand.hit { border-color: #5fd48f; } .stand.hit .fan { bottom: -10px; }
+@keyframes wave { to { transform: translateX(-50%) rotate(6deg); } }
+.cannon { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; background: radial-gradient(circle at 35% 30%, #ff8a96, #b8283b); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.shirt { position: absolute; left: 50%; bottom: 30px; font-style: normal; font-size: 22px; pointer-events: none; animation: shirtFly .5s cubic-bezier(.2,.7,.4,1) forwards; }
+@keyframes shirtFly { from { transform: translate(-50%, 0) rotate(0); } to { transform: translate(calc(-50% + var(--x)), var(--y)) rotate(540deg); opacity: .2; } }
+.hcount { position: absolute; inset: 0; display: grid; place-items: center; font: 900 64px/1 inherit; color: #fff; text-shadow: 0 4px 20px rgba(0,0,0,.6); background: rgba(10,16,28,.45); }
+.hflash { position: absolute; right: 12px; bottom: 18px; font-weight: 800; font-size: 15px; opacity: 0; }
+.hflash.ok { color: #9ff0b8; } .hflash.bad { color: #ff8a96; }
+.hflash.pop { animation: hpop .7s ease-out; }
+@keyframes hpop { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 20% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .stand.up .fan, .gamechip.hot { animation: none; } }
+.tiles.t4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 520px) { .tiles.t4 { grid-template-columns: repeat(2, 1fr); } .hhud b { font-size: 16px; } .stand { height: 84px; } }

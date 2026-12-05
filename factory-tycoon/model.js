@@ -2,6 +2,7 @@
 // shop can be persisted to localStorage and restored with wall-clock timers.
 
 import { SKY, RESEARCH, sci, freshLab, restoreLab, rpFor, labOpen } from './skyport.js';
+import { DOME, MARKUP, freshDome, restoreDome, storeCap, storeCount, storeOpen } from './dome.js';
 import { EXPANSION, HARBOR, RELICS, EGGS, HOUSES, houseById, vanTrip, blueprintLock, freshDistrict, restoreDistrict } from './district.js';
 
 export const SAVE_KEY = 'woogz-factory-tycoon-rebuild-v1';
@@ -27,7 +28,7 @@ const SEASONAL = [
   { key: 'cutter',   name: 'Cookie cutter sets',  client: 'Oakwood bakery',        qty: 12, pay: 230, g: 260, t: 20, lvl: 2, hue: '#7ecf8a', season: true },
   { key: 'menorah',  name: 'Silk menorahs',       client: 'Temple gift shop',      qty: 6,  pay: 620, g: 520, t: 34, lvl: 4, hue: '#ffd166', season: true, fil: 'silk' },
 ];
-export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR, ...SKY, ...SEASONAL];
+export const CONTRACTS = [...ORIGINAL, ...EXPANSION, ...HARBOR, ...SKY, ...DOME, ...SEASONAL];
 export const designLock = (s, c) => (c.part ? '' : c.season && !holidayOn() ? 'Holiday season only' : blueprintLock(s, c) || (c.fil === 'cf' && !sci(s, 'carbon') ? 'Research carbon fibre' : '') || (level(s) < c.lvl ? 'Level ' + c.lvl : ''));
 
 // ---------- filament types ----------
@@ -185,6 +186,9 @@ export const MISSIONS = [
   { id: 'street', name: 'Street life', desc: 'Run the Motor Works race and the Maker Row pop-up stall.', goal: 2, read: s => (s.district.runs.race > 0) + (s.district.runs.stall > 0), prize: 600 },
   { id: 'aftermarket', name: 'District manufacturer', desc: 'Ship every new district product at least once.', goal: EXPANSION.length, read: s => EXPANSION.filter(c => s.collection[c.key] > 0).length, prize: 1800 },
   { id: 'assembly', name: 'Some assembly required', desc: 'Deliver 3 assembly contracts on time.', goal: 3, read: s => s.asmOnTime || 0, prize: 2500 },
+  { id: 'dome', name: 'Game on', desc: 'Scan the Pontiac Dome blueprints at the box office (level 5).', goal: 1, read: s => Number(s.district.patterns.includes('dome')), prize: 2500 },
+  { id: 'store', name: 'Open for retail', desc: 'Sell 100 pieces in the Woogz Store.', goal: 100, read: s => s.dome?.sold || 0, prize: 4000 },
+  { id: 'mvp', name: 'Halftime hero', desc: 'Earn MVP in the Halftime Show at the Dome.', goal: 1, read: s => Number(!!s.district.boss5Won), prize: 6000 },
   { id: 'skyport', name: 'Cleared for takeoff', desc: 'Scan the Skyport blueprints in the hangar (level 6).', goal: 1, read: s => Number(s.district.patterns.includes('sky')), prize: 3000 },
   { id: 'lab', name: 'Mad scientist', desc: 'Finish 5 research projects in the Skyport lab.', goal: 5, read: s => s.lab?.done.length || 0, prize: 6000 },
   { id: 'liftoff', name: 'Liftoff!', desc: 'Reach orbit on Launch Day at the Skyport.', goal: 1, read: s => Number(!!s.district.boss4Won), prize: 10000 },
@@ -227,7 +231,7 @@ export function fresh() {
     perks: {}, ach: {}, combo: 0, bestCombo: 0, critShipped: 0, jamsFixed: 0, festShipped: 0, fastBreaker: 0,
     festival: null, power: 0, lastTick: 0, eventNext: 0,
     style: { accent: '#ffad5a', name: 'WoogzMadeit' }, guideOn: true, reduceMotion: false, cbMode: false,
-    fil: { petg: 0, tpu: 0, silk: 0, cf: 0 }, supplyOff: {}, lab: freshLab(),
+    fil: { petg: 0, tpu: 0, silk: 0, cf: 0 }, supplyOff: {}, lab: freshLab(), dome: freshDome(),
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
     seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0,
@@ -267,6 +271,7 @@ export function load(storage, now = Date.now()) {
   s.supplyOff = Object.fromEntries(FIL_KEYS.filter(f => raw.supplyOff?.[f] === true).map(f => [f, true]));
   s.rep = Math.min(5, Math.max(0, Number(raw.rep) || 0));
   s.lab = restoreLab(raw.lab);
+  s.dome = restoreDome(raw.dome);
   s.twist = TWISTS[raw.twist] ? raw.twist : null;
   s.seen = (Array.isArray(raw.seen) ? raw.seen : []).filter(x => typeof x === 'string').slice(0, 60);
   s.cutscenes = raw.cutscenes !== false;
@@ -503,11 +508,12 @@ export function tick(s, now = Date.now()) {
     if (d.back <= now) s.deliveries.splice(s.deliveries.indexOf(d), 1);
   }
   // Shipping clerk: ships ordinary boxes; town boxes go out in the next free van.
-  const shipped = [];
+  const shipped = [], stocked = [];
   if (s.clerk) {
     for (const o of s.orders.slice()) {
       if (o.status === 'Ready' && s.carrying !== o.id && now - (o.readyAt || now) >= clerkDelay(s)) {
         if (o.town) { const d = vansFree(s) > 0 && dispatch(s, o.id, now); if (d) dispatched.push(d); continue; }
+        if (s.dome?.auto && !o.grp && storeOpen(s)) { const st = stockStore(s, o.id, now); if (st && !st.full) { stocked.push(st); continue; } }
         const r = ship(s, o.id, now, false);
         if (r) { r.auto = true; shipped.push(r); }
       }
@@ -557,7 +563,7 @@ export function tick(s, now = Date.now()) {
       }
     }
   }
-  return { ready, started, shipped, bought, rescued, expired, delivered, dispatched };
+  return { ready, started, shipped, stocked, bought, rescued, expired, delivered, dispatched };
 }
 
 export const progress = (job, now = Date.now()) =>
@@ -638,6 +644,28 @@ export function ship(s, id, now = Date.now(), byHand = false, door = false) {
   if (s.carrying === id) s.carrying = null;
   s.orders.splice(i, 1);
   return settle(s, o, now, hand);
+}
+// Put a finished box on the Woogz Store shelves instead of shipping it: the pieces sell one by one at a markup.
+// XP, research and collection credit are earned now; the cash arrives as shoppers buy.
+export function stockStore(s, id, now = Date.now()) {
+  const i = s.orders.findIndex(o => o.id === id && o.status === 'Ready');
+  if (i < 0 || !storeOpen(s)) return null;
+  const o = s.orders[i], c = product(o), d = s.dome;
+  if (o.town || o.grp || !c) return null;
+  if (storeCount(d) + c.qty > storeCap(d)) return { full: true };
+  const pay = payout(s, o, now, false);
+  const price = Math.max(1, (pay.total / c.qty) * MARKUP);
+  if (s.carrying === id) s.carrying = null;
+  s.orders.splice(i, 1);
+  const line = d.stock.find(l => l.key === o.key && Math.abs(l.price - price) < 0.5);
+  if (line) line.n += c.qty; else d.stock.push({ key: o.key, name: c.name, hue: c.hue, n: c.qty, price });
+  if (!d.last) d.last = now;
+  const xp = Math.round(xpOf(c) * xpMult(s)), before = level(s);
+  s.xp += xp; s.completed++;
+  s.collection[o.key] = (s.collection[o.key] || 0) + 1;
+  if (labOpen(s)) { const rp = rpFor(c); s.lab.rp += rp; s.lab.total += rp; }
+  log(s, `${c.name} stocked in the Woogz Store · ${c.qty} pieces at ${money(price)}`);
+  return { order: o, pieces: c.qty, price, value: Math.round(price * c.qty), xp, levelUp: level(s) > before ? level(s) : 0 };
 }
 // Pay for a finished box that has left the shop (belt, clerk, van or front door).
 function settle(s, o, now, hand) {
@@ -740,7 +768,7 @@ export function franchise(s, pick = null) {
   const keep = {
     district: s.district, collection: s.collection, claimed: s.claimed, revenue: s.revenue, completed: s.completed,
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
-    perks: s.perks, ach: s.ach, lab: s.lab, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
+    perks: s.perks, ach: s.ach, lab: s.lab, dome: s.dome, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
     seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, advent: s.advent, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
     delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
@@ -1003,6 +1031,10 @@ export const ACHIEVEMENTS = [
   { id: 'phd', icon: '🎓', name: 'Doctorate', desc: 'Finish every research project', test: s => (s.lab?.done.length || 0) >= RESEARCH.length },
   { id: 'foundry3', icon: '🔥', name: 'Forge row', desc: 'Run three Woogz Forge printers', test: s => s.machines.filter(m => m.type === 'forge').length >= 3 },
   { id: 'rp100', icon: '🔬', name: 'Lab rat', desc: 'Earn 100 research points', test: s => (s.lab?.total || 0) >= 100 },
+  { id: 'retail', icon: '🛍️', name: 'Shopkeeper', desc: 'Sell 1,000 pieces in the Woogz Store', test: s => (s.dome?.sold || 0) >= 1000 },
+  { id: 'mvp', icon: '🏆', name: 'MVP', desc: 'Earn MVP in the Halftime Show', test: s => !!s.district.boss5Won },
+  { id: 'allstar', icon: '🌟', name: 'All-Star', desc: 'Earn MVP on All-Star difficulty', test: s => (s.dome?.allstar || 0) > 0 },
+  { id: 'fullhouse', icon: '🏟️', name: 'Full house', desc: 'Max out every Woogz Store upgrade', test: s => !!s.dome && s.dome.up.shelf >= 4 && s.dome.up.sign >= 3 && s.dome.up.window >= 3 && s.dome.up.mascot >= 1 },
   { id: 'eggsall', icon: '🐉', name: 'Egg legend', desc: `Find all ${EGGS.length} hidden Easter eggs`, test: s => (s.eggs?.length || 0) >= EGGS.length },
 ];
 export function checkAchievements(s, now = Date.now()) {

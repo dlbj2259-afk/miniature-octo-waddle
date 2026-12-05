@@ -70,6 +70,52 @@ const DRAW = {
     c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(64, 58, 9, 0, 7); c.fill();
     c.fillStyle = '#e04f5f'; c.fillRect(44, 74, 40, 6);
   },
+  foamfinger(c, hue) {
+    shadow(c, 64, 110, 34);
+    slab(c, c => { c.beginPath(); c.moveTo(40, 100); c.lineTo(40, 58); c.quadraticCurveTo(40, 48, 50, 48); c.lineTo(56, 48); c.lineTo(56, 18); c.quadraticCurveTo(56, 10, 64, 10); c.quadraticCurveTo(72, 10, 72, 18); c.lineTo(72, 48); c.quadraticCurveTo(90, 48, 90, 62); c.lineTo(90, 100); c.closePath(); }, hue, 9);
+    c.fillStyle = '#1d2a36'; c.font = '900 22px Inter, sans-serif'; c.textAlign = 'center'; c.fillText('#1', 65, 82);
+  },
+  bobble(c, hue) {
+    shadow(c, 64, 110, 30);
+    slab(c, rr(44, 92, 40, 12, 3), '#2b333a', 4);
+    slab(c, rr(52, 60, 24, 34, 8), hue, 6);
+    c.fillStyle = '#f4f6f8'; c.font = '900 14px Inter, sans-serif'; c.textAlign = 'center'; c.fillText('23', 64, 82);
+    slab(c, c => { c.beginPath(); c.arc(64, 38, 24, 0, 7); }, '#f1c7a5', 6);
+    c.fillStyle = '#1d2a36'; c.beginPath(); c.arc(56, 36, 3, 0, 7); c.arc(72, 36, 3, 0, 7); c.fill();
+    c.strokeStyle = '#1d2a36'; c.lineWidth = 2.5; c.beginPath(); c.arc(64, 42, 8, 0.3, Math.PI - 0.3); c.stroke();
+    c.fillStyle = hue; c.beginPath(); c.arc(64, 26, 22, Math.PI, 0); c.fill(); c.fillRect(40, 24, 32, 4);
+  },
+  mascot(c, hue) {
+    shadow(c, 64, 110, 38);
+    slab(c, c => { c.beginPath(); c.moveTo(30, 36); c.lineTo(38, 12); c.lineTo(52, 30); c.lineTo(76, 30); c.lineTo(90, 12); c.lineTo(98, 36); c.quadraticCurveTo(104, 96, 64, 100); c.quadraticCurveTo(24, 96, 30, 36); c.closePath(); }, hue, 8);
+    c.fillStyle = '#fff4e4'; c.beginPath(); c.ellipse(64, 78, 20, 16, 0, 0, 7); c.fill();
+    c.fillStyle = '#1d2a36'; c.beginPath(); c.ellipse(50, 54, 7, 9, 0, 0, 7); c.ellipse(78, 54, 7, 9, 0, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(64, 72, 6, 4, 0, 0, 7); c.fill();
+  },
+  trophy(c, hue) {
+    shadow(c, 64, 110, 34);
+    slab(c, rr(40, 92, 48, 12, 3), '#5a4a3a', 4);
+    slab(c, rr(58, 70, 12, 24, 2), hue, 4);
+    for (const s of [-1, 1]) { c.strokeStyle = hue; c.lineWidth = 6; c.beginPath(); c.arc(64 + s * 30, 40, 11, s > 0 ? -1.6 : 1.6, s > 0 ? 1.6 : 4.7); c.stroke(); }
+    slab(c, c => { c.beginPath(); c.moveTo(38, 20); c.lineTo(90, 20); c.quadraticCurveTo(88, 66, 64, 72); c.quadraticCurveTo(40, 66, 38, 20); c.closePath(); }, hue, 7);
+    c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(48, 26, 6, 30);
+  },
+  scoreboard(c, hue) {
+    shadow(c, 64, 108, 46);
+    slab(c, rr(52, 78, 24, 22, 2), '#2b333a', 4);
+    slab(c, rr(16, 26, 96, 56, 6), '#1d2a36', 8);
+    c.fillStyle = hue; c.font = '900 26px Inter, sans-serif'; c.textAlign = 'center'; c.fillText('21', 40, 64); c.fillText('17', 88, 64);
+    c.fillStyle = '#ffd166'; c.fillRect(60, 46, 8, 8); c.fillRect(60, 60, 8, 8);
+    c.fillStyle = '#7dffb0'; c.font = '800 9px Inter, sans-serif'; c.fillText('HOME', 40, 38); c.fillText('AWAY', 88, 38);
+  },
+  ring(c, hue) {
+    shadow(c, 64, 108, 34);
+    c.lineWidth = 14; c.strokeStyle = shade(hue, 0.6); c.beginPath(); c.ellipse(64, 78, 30, 22, 0, 0, 7); c.stroke();
+    c.strokeStyle = hue; c.beginPath(); c.ellipse(64, 74, 30, 22, 0, 0, 7); c.stroke();
+    slab(c, rr(42, 26, 44, 34, 8), hue, 7);
+    c.fillStyle = '#e04f5f'; c.beginPath(); c.moveTo(64, 30); c.lineTo(78, 43); c.lineTo(64, 56); c.lineTo(50, 43); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(56, 38, 4, 6);
+  },
   buoy(c, hue) {
     shadow(c, 64, 108, 40);
     c.fillStyle = '#2a6f9a'; c.beginPath(); c.ellipse(64, 98, 44, 9, 0, 0, 7); c.fill();

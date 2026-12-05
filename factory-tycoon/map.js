@@ -57,14 +57,27 @@ function drawBase(W, H, dpr) {
   fillRect(c, P, -27.5, -38, 74, 17.5, '#b9b3a6');
   fillRect(c, P, -27.5, -32.6, 74, 9.8, road);
   fillRect(c, P, -27.5, -28.0, 74, 0.6, '#6f9a52');
-  for (let x = -27.2, i = 0; x < 46; i++) { const w = 7.6 + (i % 3) * 1.4; fillRect(c, P, x, -37.8, w - 0.3, 3, ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'][i % 8]); x += w; }
+  for (let x = -27.2, i = 0; x < 42.5; i++) { const w = 7.6 + (i % 3) * 1.4; if (x + w > 17.4 && x < 22.6) { x = 22.6; i--; continue; } fillRect(c, P, x, -37.8, w - 0.3, 3, ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'][i % 8]); x += w; }
   c.strokeStyle = '#f4f0e4'; c.lineWidth = 1; c.setLineDash([4, 5]); c.beginPath();
   for (const z of [-25.3, -30.2]) { c.moveTo(P.x(-27.5), P.y(z)); c.lineTo(P.x(46.5), P.y(z)); }
   c.stroke(); c.setLineDash([]);
   fillRect(c, P, -23.4, -20.6, 1.6, 7, '#d9d2c2');
+  // Pontiac Dome: plaza, stadium, Woogz Store, parking and the gate from Woodward Avenue.
+  fillRect(c, P, -27.5, -72, 74, 34, '#cfc8ba');
+  fillRect(c, P, -27.5, -72, 4, 30, grass);
+  fillRect(c, P, 32.5, -70.5, 13.6, 29.5, '#5d646c');
+  for (let z = -69; z < -42; z += 3) { fillRect(c, P, 33, z, 4.6, 0.12, '#e8e4dc'); fillRect(c, P, 41.4, z, 4.6, 0.12, '#e8e4dc'); }
+  fillRect(c, P, 17.6, -46, 4.8, 8, '#e3dccd'); fillRect(c, P, -16, -45.2, 33.6, 3.2, '#e3dccd');
+  c.fillStyle = '#f4f6f8'; c.beginPath(); c.arc(P.x(18), P.y(-58), 12.4 * P.K, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#aeb7c2'; c.lineWidth = 2; for (const r of [12.4, 9.8, 6.6]) { c.beginPath(); c.arc(P.x(18), P.y(-58), r * P.K, 0, Math.PI * 2); c.stroke(); }
+  c.strokeStyle = '#ffd166'; c.lineWidth = 2.5; c.beginPath(); c.arc(P.x(18), P.y(-58), 6.6 * P.K, 0, Math.PI * 2); c.stroke();
+  fillRect(c, P, -16, -54, 12, 9, '#ff9b54'); fillRect(c, P, -15.6, -53.6, 11.2, 8.2, '#c98d53');
+  fillRect(c, P, 1, -44.6, 6, 2, '#1d2a36');
+  fillRect(c, P, 25.6, -41, 3.8, 2, '#e04f5f');
+  fillRect(c, P, 17.6, -38.3, 4.8, 0.3, '#ffd166');
   // Districts: floor colour, walls and a name
   for (const a of DISTRICTS) {
-    if (a.id === 'town' || a.id === 'blvd') continue;
+    if (a.id === 'town' || a.id === 'blvd' || a.id === 'dome') continue;
     c.fillStyle = a.color + '55'; c.beginPath(); rect(c, P, a.x, a.z, a.w, a.d); c.fill();
     c.strokeStyle = shade(a.color, 0.55); c.lineWidth = 3; c.beginPath(); rect(c, P, a.x + 0.15, a.z + 0.15, a.w - 0.3, a.d - 0.3); c.stroke();
   }
@@ -101,6 +114,7 @@ function drawBase(W, H, dpr) {
   for (const a of DISTRICTS) {
     if (a.id === 'town') { label(c, 'OAKWOOD', P.x(37.5), P.y(55.6), { size: 13, color: '#e9ffd8' }); continue; }
     if (a.id === 'blvd') { label(c, 'WOODWARD AVE', P.x(9.5), P.y(-27.7), { size: 13, color: '#ffe7b0' }); continue; }
+    if (a.id === 'dome') { label(c, 'PONTIAC DOME', P.x(18), P.y(-58), { size: 13, color: '#1d2a36', halo: 'rgba(255,255,255,.85)' }); label(c, 'Woogz Store', P.x(-10), P.y(-49.5), { size: 10 }); label(c, 'Parking', P.x(39.3), P.y(-56), { size: 9, color: '#dff0ff' }); continue; }
     label(c, a.short.toUpperCase(), P.x(a.x + a.w / 2), P.y(a.z + a.d / 2), { size: 13 });
   }
   label(c, 'PIKE ST', P.x(-21), P.y(1.5), { size: 9, color: '#ffe7b0' });

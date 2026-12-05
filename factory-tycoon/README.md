@@ -190,6 +190,8 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `cinema.js` | Cutscene directors, camera spice, gags and the random “Meanwhile…” scenes |
 | `skyport.js` | Skyport rules: products, the research tree, Launch Day |
 | `skyport3d.js` | The Skyport in 3D: hangar, lab, launch control, drones and the rocket launch |
+| `dome.js` | Pontiac Dome rules: products, the Woogz Store, Game Day schedule, the Halftime Show |
+| `dome3d.js` | The Pontiac Dome in 3D: stadium, store with live shelves, crowds, halftime stage |
 | `south.js` | Woodward Avenue: the boulevard, storefronts and its traffic |
 | `bosses3d.js` | The three bosses in 3D: models, movement, attacks and hit effects |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |

@@ -32,6 +32,8 @@ export function buildBoulevard(f, signTexture) {
   const glass = f.shopGlass || f.mat('#8aa0ab', null, { rough: 0.05, metal: 0.4 });
   let x = B.x0 + 0.3, i = 0;
   while (x < B.x1 - 4) {
+    // Leave a gap for the Pontiac Dome gate (x 17.6..22.4), opposite the east crosswalk.
+    if (x + 7.6 + (i % 3) * 1.4 > 17.4 && x < 22.6) { x = 22.6; continue; }
     const w = 7.6 + (i % 3) * 1.4, h = 5 + ((i * 7) % 5) * 1.6, [name, col] = fronts[i % fronts.length];
     f.box(x, B.z0 + 0.2, w - 0.3, 3.0, 0, h, walls[i % walls.length], { solid: true, tex: T.facade, tile: 6 });
     f.box(x + 0.6, B.z0 + 3.18, w - 1.5, 0.06, 0.3, 2.4, '#fff', { mat: glass });
