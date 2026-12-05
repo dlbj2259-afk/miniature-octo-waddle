@@ -861,7 +861,7 @@ export class FirstPerson {
     this.sign(8.9, -19.8, 3.2, 0.6, 2.3, signTexture('SHIPPING', { bg: '#163c36', fg: '#9ff3df' }), 'north');
     this.box(7.2, -19.9, 3.4, 0.05, 1.0, 2.6, '#5c6a74');
     // Pallets + forklift (decor)
-    for (const [x, z, sd] of [[-11, -2.4, 1], [-9.6, -2.4, 2]]) { put(this, palletGeo('#c98d53', sd), this.vcMat(0.85, 0), x + 0.6, z + 0.6); this.solids.push({ x0: x, z0: z, x1: x + 1.2, z1: z + 1.2 }); }
+    for (const [x, z, sd] of [[-11, -1.55, 1], [-9.6, -1.55, 2]]) { put(this, palletGeo('#c98d53', sd), this.vcMat(0.85, 0), x + 0.6, z + 0.6); this.solids.push({ x0: x, z0: z, x1: x + 1.2, z1: z + 1.2 }); }
     put(this, forkliftGeo('#f0a830'), this.vcMat(0.45, 0.3), -10.7, -4.4);
     this.solids.push({ x0: -11.35, z0: -5.5, x1: -10.05, z1: -3.4 });
   }
@@ -1947,16 +1947,79 @@ export class FirstPerson {
     pts.push([tx, tz]);
     return pts;
   }
+  // True when a player-sized body (plus a little elbow room) can walk the straight line from a to b.
+  clearLine(ax, az, bx, bz) {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2);
+    for (let i = 1; i <= n; i++) if (this.collide(ax + (bx - ax) * i / n, az + (bz - az) * i / n, R + 0.12)) return false;
+    return true;
+  }
+  // Inside the Foundry the printer benches fill up row by row (and the annex wall splits the floor until it opens),
+  // so a straight line between two spots can run into a bench. Any blocked leg that starts or ends in the building
+  // is re-planned on a 0.4 m walkability grid (breadth-first), then pulled taut so the walk stays smooth.
+  foundryGrid() {
+    const key = this.solids.length + ':' + this.s.machines.length + ':' + !!this.s.expanded;
+    if (this.fGrid?.key === key) return this.fGrid;
+    const X0 = -12, Z0 = -20, C = 0.4, W = 60, H = 50, free = new Uint8Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) free[j * W + i] = this.collide(X0 + (i + 0.5) * C, Z0 + (j + 0.5) * C, R + 0.12) ? 0 : 1;
+    return (this.fGrid = { key, X0, Z0, C, W, H, free });
+  }
+  planFoundry(ax, az, bx, bz) {
+    const G = this.foundryGrid(), { X0, Z0, C, W, H, free } = G;
+    const cell = (x, z) => {   // nearest walkable cell to a point (the point itself may sit against a bench)
+      const ci = Math.floor((x - X0) / C), cj = Math.floor((z - Z0) / C);
+      let best = -1, bd = 1e9;
+      for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
+        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= W || j >= H || !free[j * W + i]) continue;
+        const d = di * di + dj * dj; if (d < bd) { bd = d; best = j * W + i; }
+      }
+      return best;
+    };
+    const s0 = cell(ax, az), s1 = cell(bx, bz);
+    if (s0 < 0 || s1 < 0) return null;
+    const prev = new Int32Array(W * H).fill(-1), q = [s0]; prev[s0] = s0;
+    for (let h = 0; h < q.length && prev[s1] < 0; h++) {
+      const c = q[h], i = c % W, j = (c / W) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+        const n = nj * W + ni;
+        if (!free[n] || prev[n] >= 0 || (di && dj && (!free[j * W + ni] || !free[nj * W + i]))) continue;
+        prev[n] = c; q.push(n);
+      }
+    }
+    if (prev[s1] < 0) return null;
+    const cells = []; for (let c = s1; ; c = prev[c]) { cells.unshift([X0 + (c % W + 0.5) * C, Z0 + (((c / W) | 0) + 0.5) * C]); if (c === s0) break; }
+    cells.push([bx, bz]);
+    // String-pull: from each kept point, jump to the furthest point still in straight-line reach.
+    const out = []; let cx = ax, cz = az, k = 0;
+    while (k < cells.length - 1) {
+      let far = k; for (let m = cells.length - 1; m > k; m--) if (this.clearLine(cx, cz, cells[m][0], cells[m][1])) { far = m; break; }
+      if (far === k) far = k + 1;
+      [cx, cz] = cells[far]; out.push(cells[far]); k = far;
+    }
+    return out;
+  }
+  unblock(pts, p = this.pose) {
+    const out = [], inFoundry = (x, z) => x > -12 && x < 12 && z > -20 && z < 0;
+    let cx = p.x, cz = p.z;
+    for (const [x, z] of pts) {
+      const plan = (inFoundry(cx, cz) || inFoundry(x, z)) && !this.clearLine(cx, cz, x, z) && this.planFoundry(cx, cz, x, z);
+      if (plan) out.push(...plan); else out.push([x, z]);
+      cx = x; cz = z;
+    }
+    return out;
+  }
   goTo(st) {
     const full = this.stationFor(st); if (!full) return false;
-    this.path = this.route(full.ax, full.az).map(([x, z]) => ({ x, z }));
-    this.pathStation = full; this.stuck = 0;
+    this.path = this.unblock(this.route(full.ax, full.az)).map(([x, z]) => ({ x, z }));
+    this.pathStation = full; this.stuck = 0; this.prog = null;
     return true;
   }
   // Direction (relative to view, radians, 0 = straight ahead) and distance to a station.
   compass(st) {
     const full = this.stationFor(st); if (!full) return null;
-    const p = this.pose, pts = this.route(full.ax, full.az);
+    const p = this.pose, key = full.kind + full.bay + full.id, C = this.cmpCache;
+    // Re-plan the guide arrow's route a few times a second, not every frame.
+    const pts = C && C.key === key && this.t - C.t < 0.4 ? C.pts : (this.cmpCache = { key, t: this.t, pts: this.unblock(this.route(full.ax, full.az)) }).pts;
     const head = pts.find(([x, z]) => Math.hypot(x - p.x, z - p.z) > 1.2) || pts[pts.length - 1];
     const ang = Math.atan2(head[0] - p.x, head[1] - p.z) - p.yaw;
     return { angle: Math.atan2(Math.sin(ang), Math.cos(ang)), dist: Math.hypot(full.x - p.x, full.z - p.z), full };
@@ -2085,9 +2148,9 @@ export class FirstPerson {
   }
 
   // ---------- update ----------
-  collide(x, z) {
+  collide(x, z, r = R) {
     if (x < -27.2 || x > WORLD.x1 - 0.3 || z < WORLD.z0 + 0.6 || z > WORLD.z1 - 0.6) return true;
-    for (const b of this.solids) if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
+    for (const b of this.solids) if (x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) return true;
     return false;
   }
   update(dt) {
@@ -2114,7 +2177,16 @@ export class FirstPerson {
       if (f || r) { mx = sin * f + cos * r; mz = cos * f - sin * r; }
       else if (this.path.length) {
         const tgt = this.path[0], dx = tgt.x - p.x, dz = tgt.z - p.z, dist = Math.hypot(dx, dz);
-        if (dist < 0.25) {
+        // Watchdog: if the next waypoint gets no closer for 1.5 s (wedged on a bench, sliding along a wall), give up the walk.
+        const P = this.prog;
+        if (!P || P.n !== this.path.length || dist < P.d - 0.2) this.prog = { n: this.path.length, d: dist, t: 0 };
+        else if ((P.t += dt) > 1.5) {
+          this.path = []; this.prog = null;
+          const st = this.pathStation; this.pathStation = null;
+          if (st && Math.hypot(st.x - p.x, st.z - p.z) < st.reach + 1) this.game.onUse(st);
+        }
+        if (!this.path.length) { /* the watchdog just ended the walk */ }
+        else if (dist < 0.25) {
           this.path.shift();
           if (!this.path.length && this.pathStation) { const st = this.pathStation; this.pathStation = null; this.faceTo(st.x, st.z); this.game.onUse(st); }
         } else {

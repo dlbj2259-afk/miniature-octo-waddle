@@ -504,7 +504,7 @@ function useStation(st) {
     if (st.id === 'dome') setTimeout(() => toast('🛍️ The Woogz Store is yours! Stock finished boxes on its shelves: shoppers pay +50%, one piece at a time.', 'gold', 6000), 900);
     sfx.perfect(); toast(`📐 ${r.title} unlocked: ${r.detail}`, 'good', 4200);
     banner('Blueprints scanned', r.detail);
-    if (D.canDuel(state)) setTimeout(() => toast('Both relays are online — the Signal Vault is open.', 'gold', 4000), 900);
+    if (['market', 'garage'].includes(st.id) && D.canDuel(state)) setTimeout(() => toast('Both relays are online — the Signal Vault is open.', 'gold', 4000), 900);
     setTab('orders'); return commit();
   }
   if (st.kind === 'relic') {
@@ -609,9 +609,18 @@ function nextStep() {
     return { icon: '🔧', text: s.machines.length < 2 ? 'Build a second printer on the pad' : 'Install another printer', st: { kind: 'pad' } };
   if (!s.staff && s.machines.length >= 2 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
   if (stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' }, urgent: true };
+  // One-time unlocks jump ahead of the print-and-ship loop: with several bays there is always a box to start or ship,
+  // and without this the guide would never mention Oakwood, the Dome or the Skyport.
+  if (!s.delivery && level(s) >= M.DELIVERY_LEVEL && s.machines.length >= 2 && s.cash >= M.costOf(s, 'delivery') * 1.1) return { icon: '🚐', text: 'Start delivering to Oakwood: buy a delivery van', tab: ['build', 'upgrades'] };
+  if (s.delivery && !s.district.visited.includes('town') && isFirst()) return { icon: '🏡', text: 'Visit the Oakwood post office', st: { kind: 'shop', id: 'post' } };
+  if (DM.domeOpen(s, level(s)) && !s.district.patterns.includes('dome')) return { icon: '🏟️', text: 'The Pontiac Dome is open! Scan the box office blueprints', st: { kind: 'scan', id: 'dome' } };
+  if (D.skyOpen(s, level(s)) && !s.district.patterns.includes('sky')) return { icon: '🚀', text: 'The Skyport is open! Scan the hangar blueprints', st: { kind: 'scan', id: 'sky' } };
+  if (!s.clerk && s.machines.length >= 4 && s.cash >= M.costOf(s, 'clerk') * 1.2) return { icon: '🧾', text: 'Hire a shipping clerk', tab: ['build', 'upgrades'] };
   const townReady = s.orders.find(o => o.status === 'Ready' && o.town);
   if (townReady && !s.clerk) return M.vansFree(s) > 0 ? { icon: '🚐', text: `Send a van to ${D.houseById(townReady.town).addr}`, act: 'van', id: townReady.id }
     : { icon: '🚪', text: `Carry the box at ${bayName(townReady.bay)} to ${D.houseById(townReady.town).addr}`, st: { kind: 'bay', bay: townReady.bay } };
+  // An empty Woogz Store earns nothing on Game Day, and with a clerk boxes leave in seconds: offer the shelf first.
+  if (DM.storeOpen(s) && DM.storeCount(s.dome) < 10 && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
   const ready = s.orders.find(o => o.status === 'Ready' && !o.town);
   const readyAll = s.orders.filter(o => o.status === 'Ready' && !o.town);
   if (readyAll.length >= 2 && !s.clerk && (s.handShips || 0) >= 3) return { icon: '📦', text: `Ship all ${readyAll.length} finished boxes`, act: 'shipall' };
@@ -631,18 +640,19 @@ function nextStep() {
   }
   if (s.completed >= 8 && !s.district.patterns.includes('market')) return { icon: '📐', text: 'Scan the blueprints at Maker Row', st: { kind: 'scan', id: 'market' } };
   if (s.completed >= 8 && !s.district.patterns.includes('garage')) return { icon: '📐', text: 'Scan the blueprints at Motor Works', st: { kind: 'scan', id: 'garage' } };
-  const untuned = s.orders.find(o => o.status === 'Printing' && !o.tune && s.machines[o.bay]?.job && s.machines[o.bay].job.endAt - now > 3500);
-  if (untuned) return { icon: '📈', text: `Tune ${bayName(untuned.bay)} for a bonus`, st: { kind: 'bay', bay: untuned.bay } };
   const m = M.nextMission(s);
   if (m && m.read(s) >= m.goal) return { icon: '🎁', text: `Claim “${m.name}” · ${money(m.prize)}`, act: 'mission' };
+  // Tuning is optional and there is almost always a print to tune once a few bays run, so after the first
+  // few tunes it drops below the one-time unlocks (Oakwood, the Dome, bosses…) instead of hiding them for good.
+  const untuned = s.orders.find(o => o.status === 'Printing' && !o.tune && s.machines[o.bay]?.job && s.machines[o.bay].job.endAt - now > 3500);
+  const tuneStep = untuned && { icon: '📈', text: `Tune ${bayName(untuned.bay)} for a bonus`, st: { kind: 'bay', bay: untuned.bay } };
+  if (tuneStep && (s.tunes || 0) < 3) return tuneStep;
   if (s.machines.length < 2 && s.cash >= M.costOf(s, 'a1')) return { icon: '🔧', text: 'Build a second printer on the pad', st: { kind: 'pad' } };
   const hot = s.hot.find(h => h.mult >= 1.75 && h.until - now > 15000);
   if (hot && M.idleBay(s) >= 0) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'] };
   if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
   if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
-  if (!s.delivery && level(s) >= M.DELIVERY_LEVEL && s.machines.length >= 2 && s.cash >= M.costOf(s, 'delivery') * 1.1) return { icon: '🚐', text: 'Start delivering to Oakwood: buy a delivery van', tab: ['build', 'upgrades'] };
-  if (s.delivery && !s.district.visited.includes('town') && isFirst()) return { icon: '🏡', text: 'Visit the Oakwood post office', st: { kind: 'shop', id: 'post' } };
   const offer = s.delivery && s.townOffers.find(t => t.until - now > 15000);
   if (offer && M.idleBay(s) >= 0 && s.orders.filter(o => o.town).length < M.vansFree(s) + 1) return { icon: '📮', text: `Take the town order for ${D.houseById(offer.house).addr}`, act: 'townorder' };
   if (!s.district.bossWon && D.canDuel(s) && s.completed >= 4) return { icon: '🤖', text: 'Beat Chief Pontiac.EXE in the Signal Vault', st: { kind: 'boss' } };
@@ -652,9 +662,6 @@ function nextStep() {
   if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (s.delivery && s.vans < M.MAX_VANS && (s.delivered || 0) >= 4 * s.vans && s.cash >= M.costOf(s, 'van') * 1.3) return { icon: '🚐', text: 'Add another delivery van', tab: ['build', 'upgrades'] };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
-  if (DM.domeOpen(s, level(s)) && !s.district.patterns.includes('dome')) return { icon: '🏟️', text: 'The Pontiac Dome is open! Scan the box office blueprints', st: { kind: 'scan', id: 'dome' } };
-  if (DM.storeOpen(s) && DM.storeCount(s.dome) < 10 && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
-  if (D.skyOpen(s, level(s)) && !s.district.patterns.includes('sky')) return { icon: '🚀', text: 'The Skyport is open! Scan the hangar blueprints', st: { kind: 'scan', id: 'sky' } };
   if (SP.labOpen(s)) {
     const r = SP.RESEARCH.find(r => !SP.researchBlocker(s, r.id));
     if (r && (s.lab.done.length < 2 || s.cash > r.cash * 2.5)) return { icon: r.icon, text: `Research ${r.name} at the Skyport lab`, st: { kind: 'lab' } };
@@ -669,6 +676,7 @@ function nextStep() {
   const perkId = Object.keys(M.PERKS).find(id => !M.perkBlocker(s, id));
   if (perkId && s.expanded) return { icon: '🏛️', text: `Buy the ${M.PERKS[perkId].name} legacy perk`, tab: ['career'] };
   if (s.district.boss2Won && !s.district.hardWins && level(s) >= 6) return { icon: '☠️', text: 'Try a boss on its hardest difficulty', st: { kind: 'boss' } };
+  if (tuneStep) return tuneStep;
   if (level(s) >= 3 && s.district.relics.length < D.RELICS.length) return { icon: '⭐', text: 'Hunt for hidden Easter eggs', act: 'journal' };
   if ((s.runRevenue || 0) >= M.FRANCHISE_MIN) return { icon: '⭐', text: 'Franchise the shop for brand stars', tab: ['career'] };
   if (s.hot.length) return { icon: '🔥', text: `Hot order: ${contract(s.hot[0].key).name}`, tab: ['orders'] };
@@ -1905,6 +1913,7 @@ function domeTick(now) {
   }
   if (gdPrev && open && gdPrev.on !== g.on) {
     if (g.on) { gdSales = 0; sfx.ui('notify', 0.5); toast(`🏟️ Game Day! ${DM.matchup(g.id).join(' vs ')} · the Woogz Store is packed (3× shoppers) and the T-shirt cannon is ready.`, 'gold', 5200); }
+    else if (!gdSales && !DM.storeCount(state.dome)) toast('🏁 Final whistle! The Woogz Store shelves were empty, so the crowd bought nothing. Stock finished boxes there (🛍️ on any ready box) before the next kickoff.', 'warn', 6000);
     else toast(`🏁 Final whistle! Game Day sales at the Woogz Store: +${money(gdSales)}`, gdSales ? 'good' : '', 4200);
     dirty = true;
   }
