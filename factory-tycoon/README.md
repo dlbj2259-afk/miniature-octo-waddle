@@ -193,6 +193,7 @@ rail goes full screen and locks the phone to landscape. In portrait, cutscenes a
 | `dome.js` | Pontiac Dome rules: products, the Woogz Store, Game Day schedule, the Halftime Show |
 | `dome3d.js` | The Pontiac Dome in 3D: stadium, store with live shelves, crowds, halftime stage |
 | `south.js` | Woodward Avenue: the boulevard, storefronts and its traffic |
+| `models.js` | Shared procedural model kit: trees, people, cars, vans and the box truck, street furniture, skyline towers, shopfronts, market stalls, garage and harbour props, boats, the dog, the crowd and Skyport craft |
 | `bosses3d.js` | The three bosses in 3D: models, movement, attacks and hit effects |
 | `eggs.js` | Easter egg objects in 3D, their animations, secret codes and rewards |
 | `ui.css` | The interface design layer: glass HUD, panels, buttons, toasts, dialogs, phone layouts |

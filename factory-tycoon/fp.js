@@ -16,6 +16,7 @@ import { buildSkyport, updateSkyport, SKY_SPOTS, launchRocket as fireRocket, roc
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
+import { plantTrees, WIND, clump, personGeos, lamp, bench, binGeo, hydrantGeo, put, tower, truckModel, stallGeo, displayGeo, toolChestGeo, tyreGeo, liftGeo, palletGeo, forkliftGeo, fountainGeo, containerGeo, mooringBollardGeo, boatGeo, dogGeos, gloveGeo, carModel, counterGeo, knitGeos, DETAIL } from './models.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
@@ -159,7 +160,8 @@ function mergeMeshes(meshes, colorize = false) {
   let vc = 0, ic = 0;
   for (const m of meshes) { const g = m.geometry; vc += g.attributes.position.count; ic += g.index ? g.index.count : g.attributes.position.count; }
   const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uv = new Float32Array(vc * 2), idx = new Uint32Array(ic);
-  const col = colorize ? new Float32Array(vc * 3) : null;
+  const hasVC = meshes.some(m => m.geometry.attributes.color);
+  const col = colorize || hasVC ? new Float32Array(vc * 3) : null;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   let vo = 0, io = 0;
   for (const m of meshes) {
@@ -170,7 +172,11 @@ function mergeMeshes(meshes, colorize = false) {
       v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
       v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
       if (u) { uv[(vo + i) * 2] = u.getX(i); uv[(vo + i) * 2 + 1] = u.getY(i); }
-      if (col) { const c = m.material.color; col[(vo + i) * 3] = c.r; col[(vo + i) * 3 + 1] = c.g; col[(vo + i) * 3 + 2] = c.b; }
+      if (col) {
+        const c = colorize ? m.material.color : null, A = g.attributes.color;
+        const r = (A ? A.getX(i) : 1) * (c ? c.r : 1), gg = (A ? A.getY(i) : 1) * (c ? c.g : 1), b = (A ? A.getZ(i) : 1) * (c ? c.b : 1);
+        col[(vo + i) * 3] = r; col[(vo + i) * 3 + 1] = gg; col[(vo + i) * 3 + 2] = b;
+      }
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.getX(i) + vo;
     else for (let i = 0; i < p.count; i++) idx[io + i] = vo + i;
@@ -224,7 +230,7 @@ function enhanceShader(sh) {
   const wx = !this?.userData?.noWeather;
   if (wx) { sh.uniforms.uSnow = WX.snow; sh.uniforms.uWet = WX.wet; }
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
-    .replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    .replace('#include <project_vertex>', '#include <project_vertex>\n\n#ifdef USE_INSTANCING\nvWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);\n#else\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);\n#endif\n');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + (wx ? WEATHER_UNIFORMS : ''))
     .replace('#include <color_fragment>', `#include <color_fragment>
       float gN = vnoise(vWP * 1.3) * 0.6 + vnoise(vWP * 5.1) * 0.4;
@@ -299,7 +305,8 @@ export class FirstPerson {
     this.movers = []; this.smoke = []; this.smokeT = 0;
     const q0 = game.quality?.() || 'auto';
     this.roundOK = q0 !== 'low' && !(q0 === 'auto' && game.state.autoTier === 'low');
-    this.stdMats = new Set();
+    DETAIL.lo = !this.roundOK;
+    this.stdMats = new Set(); this.enhanceShader = enhanceShader; this.treeList = [];
     this.makeTextures();
     this.buildEnv();
     this.buildSky();
@@ -703,23 +710,16 @@ export class FirstPerson {
   }
   buildSkyline() {
     const r = rng(11), T = this.tex;
-    const tints = ['#8b93a8', '#a49c92', '#7f8ba0', '#9a8f9f'].map(c => this.nightMat(c, '#ffd89a', 0.05, 1.6, { map: T.facade, emap: T.facadeGlow, rough: 0.8 }));
-    const roof = this.mat('#4a5262');
     this.blink = this.mat('#ff3b3b', '#ff2020', { glow: 3 });
     for (let i = 0; i < 46; i++) {
-      const ang = (i / 46) * TAU, w = 6 + r() * 10, h = 8 + r() * 26;
+      const ang = (i / 46) * TAU, w = 7 + r() * 10, h = 13 + r() * 38;
       let rad = 58 + r() * 20, bx = Math.cos(ang) * rad, bz = 10 + Math.sin(ang) * rad;
       // Push buildings out until they clear Oakwood and its tree line (x 4..62, z 14..78).
       while ((bx + w / 2 > 4 && bx - w / 2 < 62 && bz + w / 2 > 14 && bz - w / 2 < 78) || (bx + w / 2 > -34 && bx - w / 2 < 62 && bz + w / 2 > 36 && bz - w / 2 < 74) || (bx + w / 2 > -34 && bx - w / 2 < 54 && bz + w / 2 > -80 && bz - w / 2 < -18)) { rad += 2; bx = Math.cos(ang) * rad; bz = 10 + Math.sin(ang) * rad; }
-      this.box(bx - w / 2, bz - w / 2, w, w, 0, h, '#fff', { mat: tints[i % 4], tex: T.facade, tile: 12.8 });
-      this.box(bx - w / 2 - 0.2, bz - w / 2 - 0.2, w + 0.4, w + 0.4, h, 0.5, '#fff', { mat: roof });
-      if (i % 3 === 0) { this.box(bx - 0.1, bz - 0.1, 0.2, 0.2, h + 0.5, 4, '#555c68'); this.box(bx - 0.2, bz - 0.2, 0.4, 0.4, h + 4.5, 0.4, '#fff', { mat: this.blink }); }
-      if (i % 5 === 2) { this.cylinder(bx + w / 4, bz, 1.2, h + 0.5, 2.2, this.mat('#7a5a44')); this.box(bx + w / 4 - 1.3, bz - 1.3, 2.6, 0.2, h + 2.7, 0.6, '#5a4a3a'); }
-      // Rooftop clutter: AC units, a stair house, and the odd lit billboard.
-      if (i % 4 === 1) for (let k = 0; k < 3; k++) this.box(bx - w / 3 + k * w / 4, bz + w / 5, w / 6, w / 7, h + 0.5, 0.9, '#9aa1a8', { tex: T.panel, tile: 1 });
-      if (i % 3 === 2) this.box(bx - w / 2 + 0.6, bz - w / 2 + 0.6, 2.2, 2.2, h + 0.5, 2.2, '#6b7480', { tex: T.concrete, tile: 1.5 });
+      const top = tower(this, bx, bz, w, h, i);
       if (i % 7 === 3) {
         const ad = ['FILAMENT FRIDAYS', 'PONTIAC PRINTS', 'OAKWOOD DELIVERS', 'GO PANTHERS!', 'HARBOUR FISH FRY'][i % 5];
+        const h = top - 0.5;
         for (const dx of [-w / 4, w / 4]) this.box(bx + dx - 0.12, bz - 0.12, 0.24, 0.24, h + 0.5, 3.0, '#3a3f4a');
         this.box(bx - w / 2.4, bz - 0.2, w / 1.2, 0.3, h + 3.2, w / 4.5, '#2a333d');
         const t = signTexture(ad, { bg: ['#ff9b54', '#5fc8e8', '#9fdc7c', '#e04f5f', '#ffd166'][i % 5], fg: '#1d2a36', h: 240, w: 1024 });
@@ -733,43 +733,25 @@ export class FirstPerson {
     this.poolMat = new THREE.MeshBasicMaterial({ map: this.tex.dot, color: '#ffcf8a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
     const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     for (const [x, z, ax] of [[-22, 3.4, 0], [-8, 3.4, 0], [8, 3.4, 0], [22, 3.4, 0], [-3, 9, 1], [3, 15, -1], [-3, 20, 1], [-14, -0.5, 0], [14, -0.5, 0]]) {
-      this.box(x - 0.09, z - 0.09, 0.18, 0.18, 0, 4.4, '#33404c', { solid: true });
-      this.box(x - 0.16, z - 0.16, 0.32, 0.32, 0, 0.4, '#2a333d');
       const dz = ax ? 0 : (z > 1.5 ? -1 : 1), dx = ax;
-      this.box(Math.min(x, x + dx * 1.1) - 0.04, Math.min(z, z + dz * 1.1) - 0.04, Math.abs(dx) * 1.1 + 0.08, Math.abs(dz) * 1.1 + 0.08, 4.3, 0.08, '#33404c');
-      const hx = x + dx * 1.1, hz = z + dz * 1.1;
-      this.box(hx - 0.3, hz - 0.22, 0.6, 0.44, 4.1, 0.18, '#2a333d');
-      this.box(hx - 0.26, hz - 0.18, 0.52, 0.36, 4.06, 0.05, '#fff', { mat: this.lampMat, shadow: false });
+      const { hx, hz } = lamp(this, x, z, Math.atan2(-dx, dz), 'street', 4.4);
       const pool = new THREE.Mesh(poolGeo, this.poolMat);
       pool.scale.set(7, 1, 7); pool.position.set(hx, 0.05, -hz); pool.renderOrder = 1;
       this.scene.add(pool);
     }
     // Trees along the avenue sidewalks
     this.leafMats = [this.mat('#4f8a4a', null, { rough: 0.9 }), this.mat('#5e9a4f', null, { rough: 0.9 }), this.mat('#447a46', null, { rough: 0.9 })];
-    this.leafGeo = new THREE.IcosahedronGeometry(1, 0);
+    this.leafGeo = clump(7, 2, 0.24);
     for (const [x, z, s] of [[-5.5, 6, 1], [-5.5, 12, 1.1], [-5.5, 18, 0.95], [5.5, 6, 1.05], [5.5, 12, 0.95], [5.5, 18, 1.1]]) this.tree(x, z, s);
     // Benches, bins and a hydrant
-    for (const [x, z] of [[-5.6, 9], [5.6, 15]]) {
-      this.box(x - 0.25, z - 0.8, 0.5, 1.6, 0.42, 0.08, '#9a6f45');
-      this.box(x + (x < 0 ? -0.28 : 0.2), z - 0.8, 0.08, 1.6, 0.5, 0.45, '#9a6f45');
-      for (const dz of [-0.7, 0.62]) this.box(x - 0.22, z + dz, 0.44, 0.08, 0, 0.42, '#2b333a');
-      this.solids.push({ x0: x - 0.3, z0: z - 0.8, x1: x + 0.3, z1: z + 0.8 });
-    }
-    for (const [x, z] of [[-6.8, 3.6], [6.8, 3.6]]) { this.cylinder(x, z, 0.28, 0, 0.9, this.mat('#2f6b5a', null, { rough: 0.5, metal: 0.4 })); this.solids.push({ x0: x - 0.3, z0: z - 0.3, x1: x + 0.3, z1: z + 0.3 }); }
-    this.cylinder(4.2, -0.6, 0.16, 0, 0.6, this.mat('#d8433d', null, { rough: 0.4, metal: 0.2 }));
-    this.cylinder(4.2, -0.6, 0.2, 0.55, 0.12, this.mat('#d8433d', null, { rough: 0.4, metal: 0.2 }));
+    for (const [x, z] of [[-5.6, 9], [5.6, 15]]) bench(this, x, z, x < 0 ? -Math.PI / 2 : Math.PI / 2);
+    for (const [x, z] of [[-6.8, 3.6], [6.8, 3.6]]) { put(this, binGeo('#2f6b5a'), this.vcMat(0.45, 0.35), x, z); this.solids.push({ x0: x - 0.3, z0: z - 0.3, x1: x + 0.3, z1: z + 0.3 }); }
+    put(this, hydrantGeo(), this.vcMat(0.4, 0.2), 4.2, -0.6);
   }
-  tree(x, z, s = 1) {
-    this.cylinder(x, z, 0.13 * s, 0, 1.6 * s, this.mat('#6b4a33'));
-    this.solids.push({ x0: x - 0.2, z0: z - 0.2, x1: x + 0.2, z1: z + 0.2 });
-    const r = rng(Math.round((x + 50) * 100 + z * 7));
-    for (const [dy, sc] of [[2.1, 1.25], [2.9, 0.95], [3.5, 0.6]]) {
-      const m = new THREE.Mesh(this.leafGeo, this.leafMats[Math.floor(r() * 3)]);
-      m.position.set(x + (r() - 0.5) * 0.3, dy * s, -z + (r() - 0.5) * 0.3);
-      m.scale.setScalar(sc * s); m.rotation.set(r() * 3, r() * 3, 0);
-      m.castShadow = true; m.receiveShadow = true; m.userData.bake = true;
-      this.scene.add(m);
-    }
+  // Trees are collected here and planted as instanced meshes once the city is built (see models.js).
+  tree(x, z, s = 1, kind = null) {
+    this.treeList.push({ x, z, s, kind });
+    this.solids.push({ x0: x - 0.2 * s, z0: z - 0.2 * s, x1: x + 0.2 * s, z1: z + 0.2 * s });
   }
   car(x, z, color, along = 'z') {
     const g = sedan(this, color);
@@ -791,11 +773,11 @@ export class FirstPerson {
     this.sign(-22.6, -20.04, 3.4, 0.42, 3.65, signTexture('WOODWARD AVE ↓', { bg: '#ff9b54', fg: '#1d2a36', h: 140 }), 'north');
     this.sign(-22.6, -20.66, 3.4, 0.42, 3.65, signTexture('PIKE ST ↑', { bg: '#ff9b54', fg: '#1d2a36', h: 140 }), 'south');
     for (const [x, z, s] of [[-24.5, -16, 1.2], [-16, -15.5, 1], [-24, -9, 1.05], [-15.5, -8.5, 1.15], [-24.5, -3.5, 0.9], [-16.5, -3, 1]]) this.tree(x, z, s);
-    this.box(-21.6, -11, 3.6, 3.6, 0, 0.5, '#9aa1a8', { solid: true, tex: T.concrete, tile: 1.5 });
+    put(this, fountainGeo(), this.vcMat(0.8, 0), -19.8, -9.2);
+    this.solids.push({ x0: -21.6, z0: -11, x1: -18, z1: -7.4 });
     const waterMat = this.mat('#4a8fc4', '#123a5a', { rough: 0.1, metal: 0.3, glow: 0.3 }).clone(); waterMat.userData = { envBoost: 1.6, noWeather: true }; this.enhance(waterMat);
-    this.box(-21.1, -10.5, 2.6, 2.6, 0.5, 0.02, '#4a8fc4', { mat: waterMat });
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1.64, 40).rotateX(-Math.PI / 2), waterMat); pool.position.set(-19.8, 0.46, 9.2); pool.userData.bake = true; this.scene.add(pool);
     this.fountainWater = { mat: waterMat, water: new THREE.Color('#4a8fc4'), ice: new THREE.Color('#d8ecf7'), em: waterMat.emissive.clone(), frozen: 0 };
-    this.cylinder(-19.8, -9.2, 0.18, 0.5, 1.1, this.mat('#9aa1a8'));
     this.fountain = { x: -19.8, z: -9.2 };
     // Smokestack on the Foundry's west wall.
     this.cylinder(-13.4, -16, 0.75, 0, 13, this.texMat(T.brick, '#ffffff'));
@@ -806,14 +788,12 @@ export class FirstPerson {
     this.box(13, -19.6, 13.6, 18.6, -0.04, 0.06, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
     for (let x = 14; x < 26; x += 2.6) this.box(x, -12.8, 0.1, 5, 0.02, 0.03, '#f4f0e4', { shadow: false });
     this.car(15.3, -10.2, '#e04f5f'); this.car(16.4, -4.6, '#f0a830', 'x');
-    // Truck
-    const cargo = this.mat('#eef0f2', null, { rough: 0.5 });
-    this.box(12.4, -19.5, 4, 2.2, 0.55, 2.5, '#fff', { mat: cargo, solid: true });
-    this.box(16.4, -19.4, 1.7, 2.0, 0.55, 1.9, '#ff9b54', { mat: this.mat('#ff9b54', null, { rough: 0.35, metal: 0.4 }), solid: true });
-    this.box(17.6, -19.3, 0.52, 1.8, 1.4, 0.8, '#9cc3d6', { mat: this.mat('#9cc3d6', null, { rough: 0.1, metal: 0.6 }) });
-    const wheel = this.mat('#1b1f24', null, { rough: 0.9 });
-    for (const wx of [13.3, 15.6, 17.2]) for (const wz of [-19.45, -17.35]) this.cylinder(wx, wz, 0.42, 0.42, 0.3, wheel, { axis: 'z' });
-    this.sign(14.4, -17.29, 3.6, 1.2, 1.9, signTexture('WOOGZMADEIT', { sub: 'FREIGHT  ·  PONTIAC, MI', bg: '#eef0f2', fg: '#26323a', stripe: '#ff9b54', h: 300, w: 900 }), 'north');
+    // Box truck backed up to the dock, nose east
+    const truck = truckModel(this, '#ff9b54'); truck.position.set(15.0, 0, 18.4); truck.rotation.y = -Math.PI / 2; this.scene.add(truck); truck.updateMatrixWorld(true);
+    for (const m of [...truck.children]) { this.scene.attach(m); m.userData.bake = true; }
+    this.scene.remove(truck);
+    this.solids.push({ x0: 11.2, z0: -19.7, x1: 18.9, z1: -17.1 });
+    this.sign(13.7, -17.16, 3.8, 1.3, 2.3, signTexture('WOOGZMADEIT', { sub: 'FREIGHT  ·  PONTIAC, MI', bg: '#eef0f2', fg: '#26323a', stripe: '#ff9b54', h: 300, w: 900 }), 'north');
     // North-west: billboard above Maker Row.
     for (const x of [-21, -14]) this.box(x - 0.15, 29.85, 0.3, 0.3, 0, 7.5, '#3a3f4a');
     this.box(-22.2, 29.7, 9.4, 0.3, 7, 4, '#2a333d');
@@ -881,10 +861,9 @@ export class FirstPerson {
     this.sign(8.9, -19.8, 3.2, 0.6, 2.3, signTexture('SHIPPING', { bg: '#163c36', fg: '#9ff3df' }), 'north');
     this.box(7.2, -19.9, 3.4, 0.05, 1.0, 2.6, '#5c6a74');
     // Pallets + forklift (decor)
-    for (const [x, z] of [[-11, -2.4], [-9.6, -2.4]]) { this.box(x, z, 1.2, 1.2, 0, 0.15, '#9a6f45', { solid: true }); this.box(x + 0.15, z + 0.15, 0.9, 0.9, 0.15, 0.8, '#c98d53'); this.box(x + 0.5, z + 0.15, 0.1, 0.9, 0.151, 0.8, '#ffd27a'); }
-    this.box(-11.3, -4.2, 1.2, 1.7, 0, 0.7, '#f0a830', { solid: true, mat: this.mat('#f0a830', null, { rough: 0.4, metal: 0.3 }) });
-    this.box(-11.1, -3.9, 0.8, 0.8, 0.7, 0.7, '#2b333a'); this.box(-11.2, -4.0, 1.0, 1.0, 1.4, 0.08, '#f0a830');
-    for (const fx of [-11.05, -10.45]) this.box(fx, -2.5, 0.1, 0.9, 0.08, 0.06, '#9aa1a8');
+    for (const [x, z, sd] of [[-11, -2.4, 1], [-9.6, -2.4, 2]]) { put(this, palletGeo('#c98d53', sd), this.vcMat(0.85, 0), x + 0.6, z + 0.6); this.solids.push({ x0: x, z0: z, x1: x + 1.2, z1: z + 1.2 }); }
+    put(this, forkliftGeo('#f0a830'), this.vcMat(0.45, 0.3), -10.7, -4.4);
+    this.solids.push({ x0: -11.35, z0: -5.5, x1: -10.05, z1: -3.4 });
   }
 
   buildMarket() {
@@ -894,19 +873,15 @@ export class FirstPerson {
     this.box(-21, 2.7, 8, 0.3, 4.3, 1.2, '#1e3b33');
     this.sign(-17, 2.68, 7.6, 1.1, 4.9, signTexture('MAKER ROW', { bg: '#1e3b33', fg: '#9ff3df' }), 'south');
     this.sign(-17, 3.02, 7.6, 1.1, 4.9, signTexture('MAKER ROW', { bg: '#1e3b33', fg: '#9ff3df' }), 'north');
+    let sn = 0;
     const stall = (x, z, c1, c2) => {
-      this.box(x, z, 3, 1.6, 0, 1.0, '#8a6a4a', { solid: true });
-      for (const dx of [0, 2.85]) this.box(x + dx, z, 0.15, 0.15, 0, 2.6, '#5a4a3a');
-      for (let i = 0; i < 6; i++) this.box(x - 0.2 + i * 0.57, z - 0.4, 0.57, 2.2, 2.6, 0.15, i % 2 ? c1 : c2);
-      for (let i = 0; i < 4; i++) this.box(x + 0.3 + i * 0.65, z + 0.5, 0.45, 0.45, 1.0, 0.3, ['#80e6c5', '#ff9b54', '#ffd166', '#b7a1ff'][i]);
+      put(this, stallGeo(c1, c2, ++sn), this.vcMat(0.75, 0.02), x + 1.5, z + 0.8, 0, z > 13 ? Math.PI : 0);
+      this.solids.push({ x0: x, z0: z, x1: x + 3, z1: z + 1.6 });
     };
     stall(-24.5, 16.6, '#e8e4dc', '#e04f5f');
     stall(-24.5, 9.5, '#e8e4dc', '#3fc4ad');
     stall(-12.5, 16.6, '#e8e4dc', '#f0a830');
-    for (let i = 0; i < 3; i++) {
-      this.box(-15.5 + i * 1.6, 10, 0.08, 0.08, 0, 1.9, '#3b4652');
-      this.box(-15.4 + i * 1.6, 9.8, 0.9, 0.5, 0.8, 1.0, ['#80e6c5', '#e04f5f', '#79d9a9'][i]);
-    }
+    for (let i = 0; i < 2; i++) { put(this, displayGeo(i + 1), this.vcMat(0.6, 0.05), -14.6 + i * 2.4, 9.75); this.solids.push({ x0: -15.3 + i * 2.4, z0: 9.6, x1: -13.9 + i * 2.4, z1: 10.4 }); }
     // String lights across the market
     const bulbA = this.nightMat('#fff3c4', '#ffd27a', 0.6, 3.2), bulbB = this.nightMat('#ffe0e6', '#ff9bb0', 0.6, 3.0);
     const bulb = new THREE.SphereGeometry(0.07, 8, 6);
@@ -919,9 +894,9 @@ export class FirstPerson {
     }
     this.counter(-18.4, 13.6, 'market', '#73e1c6');
     // Pop-up stall activity: the teal stall gets a till and a sign.
-    this.box(-23.4, 11.05, 1.2, 0.5, 1.0, 0.35, '#2a333d', { station: { kind: 'stall' } });
-    this.box(-23.3, 11.0, 1.0, 0.05, 1.12, 0.22, '#5be0c6', { mat: this.mat('#5be0c6', '#2fb79c', { glow: 1.6 }), station: { kind: 'stall' } });
-    this.sign(-23, 11.2, 2.8, 0.55, 2.95, signTexture('POP-UP STALL', { bg: '#1e3b33', fg: '#9ff3df', h: 130 }), 'north');
+    this.box(-23.4, 10.55, 1.2, 0.5, 1.0, 0.35, '#2a333d', { station: { kind: 'stall' } });
+    this.box(-23.3, 10.5, 1.0, 0.05, 1.12, 0.22, '#5be0c6', { mat: this.mat('#5be0c6', '#2fb79c', { glow: 1.6 }), station: { kind: 'stall' } });
+    this.sign(-23, 11.47, 2.6, 0.5, 2.68, signTexture('POP-UP STALL', { bg: '#1e3b33', fg: '#9ff3df', h: 130 }), 'north');
     this.box(-14, 21.4, 5, 0.3, 1.6, 2.2, '#2a333d');
     this.sign(-11.5, 21.35, 4.6, 1.9, 2.7, signTexture('GO 248!', { bg: '#79d9a9', fg: '#163c2c', h: 380, w: 900 }), 'south');
   }
@@ -932,16 +907,14 @@ export class FirstPerson {
     this.box(13, 2.7, 8, 0.3, 4.7, 1.2, '#16324a');
     this.sign(17, 2.68, 7.6, 1.1, 5.3, signTexture('MOTOR WORKS', { bg: '#16324a', fg: '#9fd6ff' }), 'south');
     this.sign(17, 3.02, 7.6, 1.1, 5.3, signTexture('MOTOR WORKS', { bg: '#16324a', fg: '#9fd6ff' }), 'north');
-    const lift = this.mat('#2f7bd6', null, { rough: 0.35, metal: 0.5 });
-    this.box(20, 14.5, 0.3, 4, 0, 3.4, '#fff', { mat: lift, solid: true });
-    this.box(24.2, 14.5, 0.3, 4, 0, 3.4, '#fff', { mat: lift, solid: true });
-    this.box(20.3, 14.8, 3.9, 3.4, 1.6, 0.15, '#fff', { mat: lift });
-    this.box(20.6, 15.1, 3.3, 2.0, 1.75, 0.6, '#fff', { mat: this.mat('#e04f5f', null, { rough: 0.3, metal: 0.5 }) });
-    this.box(21.2, 15.4, 1.9, 1.3, 2.35, 0.5, '#fff', { mat: this.mat('#bfe6ff', null, { rough: 0.1, metal: 0.6 }) });
-    for (const [dx, dz] of [[0.5, 0.9], [2.5, 0.9]]) this.box(20.6 + dx, 15.1 + dz - 1.05, 0.5, 0.25, 1.7, 0.5, '#1b2026');
-    for (let i = 0; i < 3; i++) this.box(10 + i * 1.3, 20.6, 1.2, 0.8, 0, 1.2, '#fff', { solid: true, mat: this.mat(['#e04f5f', '#f0a830', '#2f7bd6'][i], null, { rough: 0.35, metal: 0.4 }) });
-    const tire = this.mat('#1b1f24', null, { rough: 0.9 });
-    for (let i = 0; i < 4; i++) this.cylinder(9.4, 8.4 + (i % 2) * 0.9, 0.4, Math.floor(i / 2) * 0.34, 0.32, tire);
+    put(this, liftGeo('#2f7bd6'), this.vcMat(0.4, 0.45), 22.25, 16.5);
+    const lc = carModel(this, '#e04f5f', 'sedan'); lc.position.set(22.25, 1.67, -16.5); lc.rotation.y = -Math.PI / 2; this.scene.add(lc); lc.updateMatrixWorld(true);
+    for (const m of [...lc.children]) { this.scene.attach(m); m.userData.bake = true; }
+    this.scene.remove(lc);
+    for (const x of [20, 24.2]) for (const z of [14.5, 18.2]) this.solids.push({ x0: x, z0: z, x1: x + 0.4, z1: z + 0.4 });
+    this.solids.push({ x0: 20.2, z0: 15.6, x1: 24.3, z1: 17.4 });
+    for (let i = 0; i < 3; i++) { put(this, toolChestGeo(['#e04f5f', '#f0a830', '#2f7bd6'][i]), this.vcMat(0.35, 0.45), 10.6 + i * 1.3, 21.0, 0, Math.PI); this.solids.push({ x0: 10 + i * 1.3, z0: 20.6, x1: 11.2 + i * 1.3, z1: 21.4 }); }
+    for (let i = 0; i < 5; i++) put(this, tyreGeo(), this.vcMat(0.9, 0), 9.4 + (i === 4 ? 0.05 : 0), [8.4, 8.4, 9.3, 9.3, 9.3][i], [0, 0.3, 0, 0.3, 0.6][i], i * 0.7);
     this.solids.push({ x0: 9, z0: 8, x1: 9.8, z1: 9.7 });
     this.counter(15.6, 13.6, 'garage', '#79bdff');
     // Race sim rig: seat, wheel and a five-light start gantry.
@@ -955,8 +928,10 @@ export class FirstPerson {
     this.box(9, 21.6, 7.5, 0.06, 3.7, 0.1, '#fff', { mat: this.mat('#4fb6ff', '#3aa0ff', { glow: 2.6 }), shadow: false });
   }
   counter(x, z, id, color) {
-    this.box(x, z, 2.8, 1.0, 0, 1.05, '#2a333d', { solid: true, station: { kind: 'scan', id } });
-    this.box(x + 0.8, z + 0.4, 1.2, 0.1, 1.05, 0.55, '#20262c', { station: { kind: 'scan', id } });
+    const cm = put(this, counterGeo(color), this.vcMat(0.45, 0.25), x + 1.4, z + 0.5, 0, Math.PI, { bake: false });
+    cm.userData.station = { kind: 'scan', id }; this.pickables.push(cm);
+    this.solids.push({ x0: x, z0: z, x1: x + 2.8, z1: z + 1.0 });
+    this.box(x + 0.8, z + 0.36, 1.2, 0.08, 1.08, 0.52, '#20262c', { station: { kind: 'scan', id } });
     this.box(x + 0.86, z + 0.34, 1.08, 0.05, 1.1, 0.45, color, { mat: this.mat(color, color, { glow: 1.8 }), station: { kind: 'scan', id } });
     this.sign(x + 1.4, z - 0.01, 2.6, 0.38, 0.62, signTexture('BLUEPRINT COUNTER', { bg: '#20262c', fg: color, h: 120 }), 'south');
   }
@@ -999,7 +974,7 @@ export class FirstPerson {
     const rim = '#6b7480';
     this.box(38.2, 7.7, 6.5, 0.3, 0, 0.6, rim, { solid: true, tex: T.concrete, tile: 1 });
     this.box(38.2, 7.7, 0.3, 14, 0, 0.6, rim, { solid: true, tex: T.concrete, tile: 1 });
-    for (let z = 8.6; z < 21.5; z += 2.2) { this.cylinder(38.05, z, 0.16, 0.6, 0.5, this.mat('#2b333a', null, { rough: 0.5, metal: 0.5 })); }
+    for (let z = 8.6; z < 21.5; z += 2.2) put(this, mooringBollardGeo(), this.vcMat(0.5, 0.5), 38.05, z, 0.6);
     // Gantry crane over the basin
     const steel = this.mat('#f0a830', null, { rough: 0.4, metal: 0.5 });
     for (const z of [9.0, 20.6]) this.box(37.2, z, 0.45, 0.45, 0, 7.6, '#fff', { mat: steel, solid: true });
@@ -1009,7 +984,7 @@ export class FirstPerson {
     this.box(43.55, 14.8, 0.06, 0.06, 3.2, 3.4, '#20262c');
     this.box(43.25, 14.5, 0.7, 0.7, 2.6, 0.6, '#fff', { mat: this.mat('#e04f5f', null, { rough: 0.4, metal: 0.4 }) });
     // Shipping containers on the west side
-    const cont = (x, z, y, col) => { this.box(x, z, 3.6, 1.5, y, 1.5, '#fff', { solid: y === 0, mat: this.mat(col, null, { rough: 0.6, metal: 0.3 }) }); for (let i = 0; i < 7; i++) this.box(x + 0.2 + i * 0.5, z - 0.02, 0.08, 0.02, y + 0.1, 1.3, '#00000033', { mat: this.mat('#1b1f26') }); };
+    const cont = (x, z, y, col) => { put(this, containerGeo(col), this.vcMat(0.55, 0.35), x + 1.8, z + 0.75, y, Math.PI); if (y === 0) this.solids.push({ x0: x, z0: z, x1: x + 3.6, z1: z + 1.5 }); };
     cont(29.4, 20.2, 0, '#2f7bd6'); cont(29.4, 20.2, 1.5, '#e04f5f'); cont(29.4, 18.5, 0, '#3fc4ad'); cont(29.4, 16.8, 0, '#f0a830'); cont(29.4, 18.5, 1.5, '#8a96a3');
     // Blueprint counter + the Kraken horn terminal
     this.counter(31, 13.1, 'harbor', '#5fc8e8');
@@ -1023,10 +998,10 @@ export class FirstPerson {
     this.box(27.6, -19.8, 18.8, 18.9, 0.0, 0.03, '#fff', { mat: water, shadow: false });
     this.box(27.4, -0.9, 19.1, 0.2, 0, 1.0, '#9aa1a8', { solid: true, mat: this.mat('#9aa1a8', null, { rough: 0.4, metal: 0.6 }) });
     this.box(27.4, -20, 0.2, 19.1, 0, 1.0, '#9aa1a8', { solid: true, mat: this.mat('#9aa1a8', null, { rough: 0.4, metal: 0.6 }) });
-    for (const [x, z, col] of [[31, -8, '#e8e4dc'], [39, -14, '#e04f5f'], [42, -5, '#2f7bd6']]) {
-      this.box(x, z, 4.2, 1.6, 0, 0.7, '#fff', { mat: this.mat(col, null, { rough: 0.4 }) });
-      this.box(x + 1.2, z + 0.3, 1.6, 1.0, 0.7, 0.7, '#fff', { mat: this.mat('#f4f0e4') });
-      this.box(x + 1.9, z + 0.75, 0.08, 0.08, 1.4, 2.4, '#3a3f4a');
+    this.boats = [];
+    for (const [x, z, col, ry, sd] of [[31, -8, '#e8e4dc', -Math.PI / 2, 1], [39, -14, '#e04f5f', Math.PI / 2 + 0.2, 2], [42, -5, '#2f7bd6', -Math.PI / 2 - 0.15, 3]]) {
+      const b = put(this, boatGeo(col, sd), this.vcMat(0.4, 0.1), x + 2.1, z + 0.8, 0, ry, { bake: false });
+      this.boats.push({ m: b, ph: sd * 1.7 });
     }
   }
   krakenRig() { buildKraken(this); }
@@ -1058,6 +1033,7 @@ export class FirstPerson {
       for (const m of list) { this.scene.remove(m); if (m.geometry !== this.geo && m.geometry !== this.cyl && m.geometry !== this.leafGeo) m.geometry.dispose(); }
       this.scene.add(merged);
     }
+    plantTrees(this, this.treeList);
   }
 
   buildFx() {
@@ -1095,11 +1071,7 @@ export class FirstPerson {
     const lens = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 8), new THREE.MeshStandardMaterial({ color: '#ff5a4f', emissive: new THREE.Color('#ff3b30'), emissiveIntensity: 2 }));
     lens.position.set(0, 0.155, -0.005); h.add(lens);
     // Gloved hand holding it from below
-    const glove = new THREE.MeshStandardMaterial({ color: '#3a4250', roughness: 0.8 });
-    rb(0.12, 0.09, 0.08, 0.035, glove, 0.015, -0.15, -0.01);
-    for (let i = 0; i < 3; i++) rb(0.03, 0.06, 0.03, 0.013, glove, -0.035 + i * 0.033, -0.1, 0.035);
-    rb(0.03, 0.07, 0.03, 0.013, glove, 0.08, -0.09, 0.01).rotation.z = -0.5;
-    rb(0.1, 0.14, 0.09, 0.04, new THREE.MeshStandardMaterial({ color: '#2f6f8f', roughness: 0.85 }), 0.03, -0.25, -0.03);  // sleeve
+    const gm = new THREE.Mesh(gloveGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 })); h.add(gm);
     h.position.set(0.3, -0.27, -0.62); h.scale.setScalar(0.55); h.rotation.set(0.2, -0.4, 0.08);
     this.camera.add(h); this.hand = h;
     const box = new THREE.Group();
@@ -1122,42 +1094,37 @@ export class FirstPerson {
   }
 
   // ---------- people: pedestrians, assistants, shipping clerk ----------
-  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false, gait = null }) {
+  person({ shirt, pants = '#2b3a55', skin = '#e8b48e', hair = '#2b211c', vest = null, hat = null, kid = false, gait = null, seed = null, style = null, hairStyle = null, glasses = false, beard = false }) {
     const g = new THREE.Group(); g.userData.person = true;
-    const part = (w, h, d, col, parent, x, y, z, rr = 0.32) => {
-      const geo = this.roundOK ? roundedBox(w, h, d, Math.min(w, h, d) * rr, rr >= 0.45 && Math.min(w, h, d) > 0.1 ? 2 : 1) : this.geo;
-      const m = new THREE.Mesh(geo, this.mat(col, null, { rough: 0.85 })); if (!this.roundOK) m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m;
-    };
-    const legs = [-0.11, 0.11].map(x => { const hip = new THREE.Group(); hip.position.set(x, 0.86, 0); g.add(hip); part(0.17, 0.84, 0.2, pants, hip, 0, -0.42, 0); part(0.18, 0.1, 0.28, '#24262c', hip, 0, -0.81, -0.04); return hip; });
-    const torso = part(0.46, 0.62, 0.26, shirt, g, 0, 1.17, 0);
-    torso.castShadow = true;
-    if (vest) part(0.48, 0.48, 0.28, vest, g, 0, 1.2, 0);
-    const arms = [-0.3, 0.3].map(x => { const sh = new THREE.Group(); sh.position.set(x, 1.44, 0); g.add(sh); part(0.13, 0.6, 0.15, shirt, sh, 0, -0.3, 0); part(0.12, 0.12, 0.12, skin, sh, 0, -0.64, 0); return sh; });
+    this.personSeed = (this.personSeed || 0) + 1;
+    const G = personGeos({ shirt, pants, skin, hair, vest, hat, seed: seed ?? this.personSeed * 7 + 3, hi: this.roundOK, style, hairStyle, glasses, beard });
+    const M = this.vcMat(0.78, 0), EM = this.vcMat(0.25, 0);
+    const mesh = (geo, parent, x, y, z, mat = M) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+    mesh(G.pelvis, g, 0, 0, 0);
+    // Hips → knees and shoulders → elbows are separate pivots so walks bend at the knee and arms swing naturally.
+    const knees = [], elbows = [];
+    const legs = [-0.095, 0.095].map(x => { const hip = new THREE.Group(); hip.position.set(x, 0.9, 0); g.add(hip); mesh(G.thigh, hip, 0, 0, 0); const k = new THREE.Group(); k.position.y = -0.44; hip.add(k); mesh(G.shin, k, 0, 0, 0); knees.push(k); return hip; });
+    const torso = mesh(G.torso, g, 0, 0.96, 0);
+    const arms = [-1, 1].map(sx => { const sh = new THREE.Group(); sh.position.set(sx * 0.215, 1.42, 0); g.add(sh); mesh(G.upper, sh, 0, 0, 0); const el = new THREE.Group(); el.position.y = -0.29; el.rotation.x = 0.15; sh.add(el); mesh(sx < 0 ? G.foreL : G.fore, el, 0, 0, 0); elbows.push(el); return sh; });
     // The head sits on its own pivot so it can turn, nod and look down at a phone.
     const hg = new THREE.Group(); hg.position.set(0, 1.66, 0); g.add(hg);
-    const head = part(0.3, 0.32, 0.3, skin, hg, 0, 0, 0, 0.45);
+    const head = mesh(G.head, hg, 0, 0, 0);
     // Face parts are kept so people can blink, raise their brows and move their mouths when they talk.
-    const eyes = [], brows = [];
-    for (const x of [-0.068, 0.068]) {
-      eyes.push(part(0.06, 0.07, 0.02, '#f6f3ee', hg, x, 0.03, -0.146, 0.45));
-      eyes.push(part(0.034, 0.045, 0.02, '#1b1f26', hg, x, 0.025, -0.153, 0.45));
-      brows.push(part(0.07, 0.018, 0.02, hair, hg, x, 0.085, -0.148, 0.45));
-    }
-    part(0.045, 0.06, 0.04, skin, hg, 0, -0.02, -0.16, 0.45);
-    const mouth = part(0.09, 0.022, 0.02, '#9a4b3e', hg, 0, -0.085, -0.146, 0.45);
-    for (const m of [...eyes, ...brows, mouth]) m.userData.base = m.scale.clone();
+    const eyes = [-1, 1].map(x => mesh(G.eye, hg, x * 0.05, 0.025, -0.118, EM));
+    const brows = [-1, 1].map(x => { const b = mesh(G.brow, hg, x * 0.05, 0.085, -0.127); b.rotation.z = x * 0.1; return b; });
+    const mouth = mesh(G.mouth, hg, 0, -0.085, -0.121);
+    for (const m of [...eyes, ...brows, mouth]) { m.castShadow = false; m.userData.base = m.scale.clone(); }
     if (hat) {
-      const dome = new THREE.Mesh(this.hatGeo ||= new THREE.SphereGeometry(0.175, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.mat(hat, null, { rough: 0.45 }));
-      dome.scale.y = 0.85; dome.position.y = 0.1; hg.add(dome);
-      part(0.34, 0.025, 0.36, hat, hg, 0, 0.1, -0.03, 0.4);
+      const dome = new THREE.Mesh(this.hatGeo ||= new THREE.SphereGeometry(0.172, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), this.mat(hat, null, { rough: 0.45 }));
+      dome.scale.y = 0.82; dome.position.y = 0.085; dome.castShadow = true; hg.add(dome);
+      const brim = new THREE.Mesh(this.brimGeo ||= roundedBox(0.36, 0.022, 0.4, 0.01, 2), this.mat(hat, null, { rough: 0.45 })); brim.position.set(0, 0.088, -0.045); hg.add(brim);
     }
-    else part(0.32, 0.12, 0.32, hair, hg, 0, 0.16, 0.01, 0.45);
-    const phone = part(0.07, 0.12, 0.02, '#1b1f26', arms[1], 0, -0.72, -0.06); phone.visible = false;
+    const phone = new THREE.Mesh(this.phoneGeo ||= roundedBox(0.07, 0.13, 0.012, 0.006, 2), this.mat('#1b1f26', null, { rough: 0.3, metal: 0.4 })); phone.position.set(0, -0.34, -0.05); phone.visible = false; elbows[1].add(phone);
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.tex.blob, transparent: true, depthWrite: false }));
     blob.position.y = 0.04; g.add(blob);
-    if (kid) g.scale.setScalar(0.72);
+    if (kid) { g.scale.setScalar(0.72); hg.scale.setScalar(1.18); }
     this.scene.add(g); this.cullable(g);
-    return { g, legs, arms, torso, head, hg, phone, eyes, brows, mouth, phase: Math.random() * 6, lift: 0, gait: gait || GAITS[Math.floor(Math.random() * GAITS.length)],
+    return { g, legs, knees, arms, elbows, torso, head, hg, phone, eyes, brows, mouth, phase: Math.random() * 6, lift: 0, gait: gait || GAITS[Math.floor(Math.random() * GAITS.length)],
       blinkT: 1 + Math.random() * 4, speak: 0, open: 0, browUp: 0, walkAmt: 0 };
   }
   // People and vehicles are made of many small parts, so hide the ones far from the camera (the fog hides them
@@ -1183,7 +1150,12 @@ export class FirstPerson {
       const a = s * W * 0.6 * G.stride;
       p.legs[0].rotation.x = a; p.legs[1].rotation.x = -a;
       p.arms[0].rotation.x = -a * 0.8 * G.swing; p.arms[1].rotation.x = a * 0.8 * G.swing;
+      // The knee folds while that leg swings forward; elbows bend a little more on the forward swing.
+      if (p.knees) { p.knees[0].rotation.x = -(0.08 + Math.max(0, c) * 0.85 * G.stride) * W; p.knees[1].rotation.x = -(0.08 + Math.max(0, -c) * 0.85 * G.stride) * W; }
+      if (p.elbows) { p.elbows[0].rotation.x = 0.18 + Math.max(0, -a) * 0.5; p.elbows[1].rotation.x = 0.18 + Math.max(0, a) * 0.5; }
     } else {
+      if (p.knees) for (const k of p.knees) k.rotation.x *= 0.85;
+      if (p.elbows) for (const e of p.elbows) e.rotation.x += (0.15 - e.rotation.x) * 0.15;
       for (const l of p.legs) l.rotation.x *= 0.85;
       p.arms[0].rotation.x *= 0.85; p.arms[1].rotation.x *= 0.85;
     }
@@ -1197,7 +1169,7 @@ export class FirstPerson {
     // Standing still: a slow weight shift from foot to foot.
     p.g.rotation.x = 0; p.g.rotation.z = Math.sin(t * 0.9 + p.phase) * 0.022 * (1 - W);
     // Breathing, plus a little hop when someone celebrates.
-    p.torso.scale.y = (this.roundOK ? 1 : 0.62) * (1 + Math.sin(t * 2.2 + p.phase) * 0.018);
+    p.torso.scale.y = 1 + Math.sin(t * 2.2 + p.phase) * 0.014;
     p.g.position.y = Math.abs(s) * 0.05 * G.bounce * W + p.lift;
     // Face: blink every few seconds, chatter while speaking, brows up when surprised.
     p.blinkT -= dt;
@@ -1222,7 +1194,7 @@ export class FirstPerson {
   buildPeople() {
     const r = rng(77);
     this.npcs = NPCS.map((n, i) => {
-      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid, gait: GAITS[n.kid ? 1 : Math.floor(r() * GAITS.length)] });
+      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid, gait: GAITS[n.kid ? 1 : Math.floor(r() * GAITS.length)], seed: i * 13 + 5, glasses: i % 5 === 2, beard: i % 6 === 3, style: { jogger: 'tee', courier: 'jacket', mayor: 'jacket', guard: 'long', coach: 'hoodie', kid: 'hoodie', postie: 'long', mechanic: 'long', artist: 'tee' }[n.role] || null });
       for (const m of [p.torso, p.head]) { m.userData.station = { kind: 'npc', id: i }; this.pickables.push(m); }
       const [x, z] = n.lane[0];
       return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0, hit: 0, laugh: 0 };
@@ -1239,23 +1211,20 @@ export class FirstPerson {
     });
     // Winter wear: knitted scarves for everyone, and a bobble beanie for anyone without a hat.
     const KNIT = ['#d8343f', '#2f7bd6', '#3fae6a', '#ffd24a', '#f4f4f4', '#bc5cc9', '#ff8a3d'];
-    this.scarfGeo ||= new THREE.TorusGeometry(0.15, 0.05, 6, 14);
-    this.beanieGeo ||= new THREE.SphereGeometry(0.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-    this.pomGeo ||= new THREE.SphereGeometry(0.06, 8, 6);
+    const KG = knitGeos();
     this.npcs.forEach((n, i) => {
       const a = KNIT[(i * 3) % KNIT.length], b = KNIT[(i * 5 + 2) % KNIT.length], w = [];
-      const scarf = new THREE.Mesh(this.scarfGeo, this.mat(a, null, { rough: 0.95 })); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.25, 0.9, 1); scarf.position.y = 1.5; n.p.g.add(scarf); w.push(scarf);
-      const tail = new THREE.Mesh(this.geo, this.mat(a, null, { rough: 0.95 })); tail.scale.set(0.1, 0.32, 0.04); tail.position.set(0.09, 1.34, -0.15); n.p.g.add(tail); w.push(tail);
+      const scarf = new THREE.Mesh(KG.wrap, this.mat(a, null, { rough: 0.95 })); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.25, 0.9, 1); scarf.position.y = 1.5; n.p.g.add(scarf); w.push(scarf);
+      const tail = new THREE.Mesh(KG.tail, this.mat(a, null, { rough: 0.95 })); tail.position.set(0.09, 1.3, -0.16); tail.rotation.set(-0.12, 0, 0.08); n.p.g.add(tail); w.push(tail);
       if (!(n.hat || i % 3 === 1)) {
-        const bn = new THREE.Mesh(this.beanieGeo, this.mat(b, null, { rough: 0.95 })); bn.position.y = 0.08; bn.scale.y = 1.05; n.p.hg.add(bn); w.push(bn);
-        const cuff = new THREE.Mesh(this.scarfGeo, this.mat(a, null, { rough: 0.95 })); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.24, 1.24, 0.9); cuff.position.y = 0.1; n.p.hg.add(cuff); w.push(cuff);
-        const pom = new THREE.Mesh(this.pomGeo, this.mat(a, null, { rough: 1 })); pom.position.y = 0.3; n.p.hg.add(pom); w.push(pom);
+        const bn = new THREE.Mesh(KG.beanie, this.mat(b, null, { rough: 0.95 })); bn.position.y = 0.075; bn.scale.set(0.94, 0.98, 0.98); n.p.hg.add(bn); w.push(bn);
+        const pom = new THREE.Mesh(KG.pom, this.mat(a, null, { rough: 1 })); pom.position.y = 0.345; pom.scale.setScalar(0.075); n.p.hg.add(pom); w.push(pom);
       }
       for (const m of w) m.visible = false;
       n.p.winter = w;
     });
     this.workers = [];
-    this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54' }), wave: 0 };
+    this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54', style: 'tee', seed: 401 }), wave: 0 };
     this.cullList.at(-1).own = true;
     this.pose3(this.clerk.p, 4.3, -18.85, 0); this.santaHat(this.clerk.p);
     this.buildDog();
@@ -1263,15 +1232,12 @@ export class FirstPerson {
   }
   // Biscuit the dog trots along behind Dana; walk up and press E to pet him.
   buildDog() {
-    const g = new THREE.Group(), fur = '#c98d53', dark = '#6b4a2b';
-    const part = (w, h, d, col, parent, x, y, z) => { const rd = this.roundOK; const m = new THREE.Mesh(rd ? roundedBox(w, h, d, Math.min(w, h, d) * 0.4, 1) : this.geo, this.mat(col, null, { rough: 0.9 })); if (!rd) m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); m.castShadow = true; m.userData.station = { kind: 'dog' }; this.pickables.push(m); return m; };
-    const body = part(0.28, 0.24, 0.56, fur, g, 0, 0.42, 0);
-    const head = new THREE.Group(); head.position.set(0, 0.6, -0.34); g.add(head);
-    part(0.24, 0.22, 0.24, fur, head, 0, 0, 0); part(0.14, 0.1, 0.14, dark, head, 0, -0.04, -0.17);
-    part(0.06, 0.12, 0.05, dark, head, -0.1, 0.14, 0.02); part(0.06, 0.12, 0.05, dark, head, 0.1, 0.14, 0.02);
-    for (const x of [-0.06, 0.06]) { const e = new THREE.Mesh(this.geo, this.mat('#14161a')); e.scale.set(0.04, 0.04, 0.01); e.position.set(x, 0.04, -0.121); head.add(e); }
-    const legs = [[-0.09, -0.18], [0.09, -0.18], [-0.09, 0.18], [0.09, 0.18]].map(([x, z]) => { const hip = new THREE.Group(); hip.position.set(x, 0.32, z); g.add(hip); part(0.08, 0.32, 0.08, fur, hip, 0, -0.16, 0); return hip; });
-    const tail = new THREE.Group(); tail.position.set(0, 0.5, 0.28); g.add(tail); part(0.05, 0.05, 0.22, fur, tail, 0, 0.04, 0.1).rotation.x = 0.5;
+    const g = new THREE.Group(), D = dogGeos(), dm = this.vcMat(0.85, 0);
+    const part = (geo, parent, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, dm); m.position.set(x, y, z); parent.add(m); m.castShadow = true; m.userData.station = { kind: 'dog' }; this.pickables.push(m); return m; };
+    const body = part(D.body, g);
+    const head = new THREE.Group(); head.position.set(0, 0.62, -0.36); g.add(head); part(D.head, head);
+    const legs = [[-0.085, -0.17, 0], [0.085, -0.17, 0], [-0.085, 0.18, 1], [0.085, 0.18, 1]].map(([x, z, bk]) => { const hip = new THREE.Group(); hip.position.set(x, 0.32, z); g.add(hip); part(bk ? D.back : D.front, hip); return hip; });
+    const tail = new THREE.Group(); tail.position.set(0, 0.5, 0.3); g.add(tail); part(D.tail, tail);
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9).rotateX(-Math.PI / 2), this.blobMat); blob.position.y = 0.04; g.add(blob);
     this.scene.add(g);
     void body;
@@ -1516,7 +1482,7 @@ export class FirstPerson {
     const s = this.s;
     while (this.workers.length < s.staff) {
       const k = this.workers.length;
-      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33' }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
+      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33', style: 'long', seed: 300 + k }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
       this.santaHat(this.workers.at(-1).p);
     }
     while (this.workers.length > s.staff) this.scene.remove(this.workers.pop().p.g);
@@ -2125,7 +2091,8 @@ export class FirstPerson {
     return false;
   }
   update(dt) {
-    this.t += dt;
+    this.t += dt; WIND.value = this.t;
+    if (this.boats) for (const b of this.boats) { const p = this.t * 0.9 + b.ph; b.m.position.y = Math.sin(p) * 0.04 - 0.02; b.m.rotation.z = Math.sin(p * 0.8) * 0.025; b.m.rotation.x = Math.cos(p * 0.7) * 0.015; }
     this.refresh();
     updateEggs(this, dt);
     updateWeather(this, dt);

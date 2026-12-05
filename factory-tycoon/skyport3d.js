@@ -1,6 +1,7 @@
 // The Skyport in 3D: north-west of Oakwood, through a gate at the west end of Maple Avenue.
 // Hangar + blueprint counter, R&D lab, launch control, drone pad and a rocket that really launches.
 import * as THREE from './vendor/three.module.min.js';
+import { planeGeo, rocketGeo, droneGeo } from './models.js';
 
 export const SKY_SPOTS = {
   scan:   { x: 6.4, z: 48.0, ax: 6.4, az: 46.6 },
@@ -44,13 +45,7 @@ export function buildSkyport(f, signTexture) {
   f.sign(5.5, 49.42, 6, 0.75, 5.05, signTexture('HANGAR 248', { bg: '#1d2a36', fg: '#f4f0e4', stripe: '#f7c948' }), 'south');
   // A little prop plane parked inside.
   const plane = new THREE.Group(); plane.position.set(5.5, 0, -53.6); f.scene.add(plane);
-  const white = f.mat('#f4f6f8', null, { rough: 0.3, metal: 0.2 }), red = f.mat('#e04f5f', null, { rough: 0.35, metal: 0.2 });
-  f.cylinder(0, 0, 0.55, 1.35, 4.6, white, { parent: plane, axis: 'z', bake: false }).position.set(0, 1.35, 0);
-  f.box(-3.6, -0.55, 7.2, 1.1, 1.45, 0.1, '#fff', { parent: plane, mat: red });
-  f.box(-1.3, 1.8, 2.6, 0.6, 1.5, 0.08, '#fff', { parent: plane, mat: red });
-  f.box(-0.05, 1.9, 0.1, 0.5, 1.5, 1.0, '#fff', { parent: plane, mat: red });
-  f.box(-0.12, -2.45, 0.24, 0.12, 0.85, 1.0, '#2a333d', { parent: plane });
-  for (const x of [-1, 1]) f.cylinder(x, -0.4, 0.22, 0, 0.18, f.mat('#20262c'), { parent: plane, axis: 'x', bake: false }).position.set(x, 0.24, 0.4);
+  const pm = new THREE.Mesh(planeGeo(), f.vcMat(0.3, 0.25)); pm.rotation.y = Math.PI; pm.castShadow = pm.receiveShadow = true; plane.add(pm);
   f.solids.push({ x0: 1.8, z0: 51.4, x1: 9.2, z1: 56.0 });
   // Blueprint counter in front of the hangar.
   f.counter(SKY_SPOTS.scan.x - 1.4, SKY_SPOTS.scan.z - 0.5, 'sky', '#f7c948');
@@ -105,17 +100,12 @@ export function buildSkyport(f, signTexture) {
   f.box(0, -0.2, 1.5, 0.4, 0, 0.3, '#fff', { mat: steel, parent: arm });
   f.rocketArm = arm;
   const rocket = new THREE.Group(); rocket.position.set(R.x, 0.3, -R.z); f.scene.add(rocket);
-  const hull = f.mat('#f4f6f8', null, { rough: 0.25, metal: 0.25 }), band = f.mat('#f7c948', '#6a5010', { rough: 0.3, metal: 0.5, glow: 0.3 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 9.2, 24), hull); body.position.y = 5.6; rocket.add(body);
-  for (const y of [3.1, 7.6]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.76, 0.35, 24), band); b.position.y = y; rocket.add(b); }
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.72, 2.4, 24), f.mat('#e04f5f', null, { rough: 0.3, metal: 0.3 })); nose.position.y = 11.4; rocket.add(nose);
-  const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 0.8, 18, 1, true), f.mat('#3a3f4a', null, { rough: 0.4, metal: 0.8 })); bell.material.side = THREE.DoubleSide; bell.position.y = 0.65; rocket.add(bell);
-  const win = new THREE.Mesh(new THREE.CircleGeometry(0.22, 18), f.mat('#7fd0ff', '#3aa0ff', { glow: 1.5 })); win.position.set(0, 9.4, 0.77); rocket.add(win);
-  const finGeo = new THREE.BoxGeometry(0.08, 1.8, 1.0);
-  for (let k = 0; k < 4; k++) { const fin = new THREE.Mesh(finGeo, f.mat('#e04f5f', null, { rough: 0.35 })); const a = k * Math.PI / 2; fin.position.set(Math.cos(a) * 0.95, 1.6, Math.sin(a) * 0.95); fin.rotation.y = -a; rocket.add(fin); }
+  const body = new THREE.Mesh(rocketGeo(), f.vcMat(0.25, 0.3)); rocket.add(body);
+  const win = new THREE.Mesh(new THREE.CircleGeometry(0.22, 18), f.mat('#7fd0ff', '#3aa0ff', { glow: 1.5 })); win.position.set(0, 9.4, 0.765); rocket.add(win);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 24), f.mat('#c9ccd2', null, { rough: 0.3, metal: 0.8 })); rim.position.copy(win.position); rocket.add(rim);
   // Logo plate.
   const logo = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.6), new THREE.MeshBasicMaterial({ map: signTexture('WOOGZ', { bg: '#f4f6f8', fg: '#e04f5f', w: 256, h: 768 }), toneMapped: false }));
-  logo.position.set(0, 5.4, 0.785); rocket.add(logo);
+  logo.position.set(0, 5.4, 0.77); rocket.add(logo);
   rocket.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.4, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   flame.rotation.x = Math.PI; flame.position.y = -1.4; flame.visible = false; rocket.add(flame);
@@ -135,12 +125,10 @@ export function buildSkyport(f, signTexture) {
   f.drones = [];
   for (let i = 0; i < 3; i++) {
     const g = new THREE.Group(); f.scene.add(g);
-    const dm = f.mat(['#f7c948', '#5fc8e8', '#ff6b7a'][i], null, { rough: 0.4, metal: 0.3 });
-    f.box(-0.22, -0.22, 0.44, 0.44, 0, 0.12, '#fff', { parent: g, mat: dm });
+    const fr = new THREE.Mesh(droneGeo(['#f7c948', '#5fc8e8', '#ff6b7a'][i]), f.vcMat(0.4, 0.3)); fr.castShadow = true; g.add(fr);
     const blades = [];
     for (const [x, z] of [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]]) {
-      f.box(Math.min(0, x), Math.min(0, z) - 0.02, Math.abs(x), 0.04, 0.05, 0.03, '#2a333d', { parent: g });
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.01, 0.04), f.mat('#20262c')); b.position.set(x, 0.12, -z); g.add(b); blades.push(b);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.008, 0.035), f.mat('#20262c')); b.position.set(x, 0.13, -z); g.add(b); blades.push(b);
     }
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4), f.mat('#ff3b3b', '#ff2020', { glow: 3 })); led.position.set(0, -0.02, 0.22); g.add(led);
     f.drones.push({ g, blades, ph: i * 2.1, r: 2.4 + i * 1.3, h: 2.6 + i * 0.9, sp: 0.7 - i * 0.12 });

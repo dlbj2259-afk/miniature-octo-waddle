@@ -3,6 +3,7 @@
 // Every builder takes the FirstPerson instance (f) and uses its box/cylinder/sign helpers.
 // World coordinates: x east, z north (three.js position is (x, y, -z)).
 import * as THREE from './vendor/three.module.min.js';
+import { carModel, vanModel, rbox as rbx, lamp, benchGeo, binGeo, hydrantGeo, bollardGeo, signalHeadGeo, poleGeo, planterGeo, newsBoxGeo, put, flowerBedGeo, bushGeo, FACING, flowerBoxGeo, mailboxGeo, lanternGeo, grillGeo, shedGeo, poolGeo } from './models.js';
 import { HOUSES, SHOPS, houseById } from './district.js';
 
 const TAU = Math.PI * 2;
@@ -185,7 +186,7 @@ export function buildTown(f) {
 }
 
 function house(f, h) {
-  const T = f.tex, F = frame(h), r = rng(h.x * 97 + h.z * 13);
+  const T = f.tex, F = frame(h), r = rng(h.x * 97 + h.z * 13), ry = FACING[h.face];
   const wallMat = f.texMat(T.siding, h.wall);
   const trim = '#f6f3ec', H = 2.7, base = 0.4;
   const B = (u0, v0, wu, dv, y, hh, col, o = {}) => { const [x, z, w, d] = F.rect(u0, v0, wu, dv); return f.box(x, z, w, d, y, hh, col, o); };
@@ -216,8 +217,8 @@ function house(f, h) {
     B(wu - 0.04, -0.12, 0.08, 0.04, base + 0.95, 1.05, trim);
     B(wu - 0.45, -0.12, 0.9, 0.04, base + 1.45, 0.06, trim);
     for (const s of [-1, 1]) B(wu + s * 0.62 - 0.17, -0.1, 0.34, 0.05, base + 0.85, 1.25, shut);
-    B(wu - 0.6, -0.32, 1.2, 0.26, base + 0.66, 0.2, '#6b4a33');                  // window box
-    for (let i = 0; i < 6; i++) B(wu - 0.52 + i * 0.19, -0.3, 0.12, 0.2, base + 0.84, 0.12, ['#ff6b8a', '#ffd166', '#c77dff', '#ff8f5e'][(i + Math.floor(r() * 4)) % 4]);
+    const [bx, bz] = F.pt(wu, -0.21);
+    put(f, flowerBoxGeo(1.2, Math.floor(r() * 6) + 1, shut), f.vcMat(0.8, 0), bx, bz, base + 0.64, ry);
   }
   for (const su of [-0.04, F.FW - 0.04]) {
     B(su - 0.02, F.DP / 2 - 0.55, 0.12, 1.1, base + 0.85, 1.25, trim);
@@ -234,26 +235,27 @@ function house(f, h) {
   for (const [u0, u1] of [[0.25, du - 1.15], [du + 1.15, F.FW - 0.25]]) {
     if (u1 - u0 < 0.4) continue;
     B(u0, -0.62, u1 - u0, 0.52, 0, 0.22, '#5b3f2a');
-    for (let u = u0 + 0.12; u < u1 - 0.1; u += 0.24) B(u, -0.5 + r() * 0.2, 0.13, 0.13, 0.22, 0.12 + r() * 0.12, ['#ff6b8a', '#ffd166', '#ffffff', '#c77dff', '#5fbf5f'][Math.floor(r() * 5)]);
+    const [cx, cz] = F.pt((u0 + u1) / 2, -0.36), sd = Math.floor(r() * 9) + 1;
+    put(f, flowerBedGeo(u1 - u0 - 0.1, 0.42, sd), f.vcMat(0.8, 0), cx, cz, 0.2, ry, { shadow: false });
+    for (const uu of [u0 + 0.2, u1 - 0.2]) { const [qx, qz] = F.pt(uu, -0.36); put(f, bushGeo(sd + uu | 0), f.vcMat(0.85, 0), qx, qz, 0.18, r() * 3, { scale: 0.26 }); }
   }
   const [mx, mz] = F.pt(du + 1.3, -1.7);
-  f.box(mx - 0.05, mz - 0.05, 0.1, 0.1, 0, 1.0, '#6b4a33');
-  const mb = f.mat(['#2b333a', '#2f5fae', '#7a2e2e'][Math.floor(r() * 3)], null, { rough: 0.4, metal: 0.4 });
-  f.box(mx - 0.22, mz - 0.22, 0.44, 0.44, 1.0, 0.26, '#fff', { mat: mb });
-  f.box(mx + 0.2, mz - 0.03, 0.04, 0.06, 1.12, 0.3, '#e04f5f');
+  put(f, mailboxGeo(['#2b333a', '#2f5fae', '#7a2e2e'][Math.floor(r() * 3)]), f.vcMat(0.45, 0.35), mx, mz, 0, ry);
+  f.solids.push({ x0: mx - 0.12, z0: mz - 0.12, x1: mx + 0.12, z1: mz + 0.12 });
   // Address plaque beside the door
   const [px, pz] = F.pt(du + 0.85, -0.03), o = { east: [0.05, 0], west: [-0.05, 0], south: [0, -0.05], north: [0, 0.05] }[h.face];
   f.sign(px + o[0] * 2, pz + o[1] * 2, 0.62, 0.2, base + 1.55, textTex([h.addr], { w: 320, h: 100, bg: '#f6f3ec', fg: '#24323e', sizes: [0.48] }), h.face);
   // Porch light
   const [lx, lz] = F.pt(du - 0.85, -0.14);
-  f.box(lx - 0.08, lz - 0.08, 0.16, 0.16, base + 1.65, 0.26, '#fff', { mat: f.lampMat, shadow: false });
+  for (const lu of [du - 0.85, du + 0.85]) { const [qx, qz] = F.pt(lu, -0.02), L = lanternGeo(); put(f, L.frame, f.vcMat(0.4, 0.6), qx, qz, base + 1.75, ry); put(f, L.lens, f.lampMat, qx, qz, base + 1.75, ry, { shadow: false }); }
+  void lx; void lz;
   // Back-yard extras: a swing set, a shed or a barbecue (if they fit)
   const pick = r();
   const [bx, bz] = F.pt(F.FW * 0.5, F.DP + 1.0);
   if (bx > 12.6 && bx < 45.8 && bz > 24.5 && bz < 57.8 && !HOUSES.some(o => o !== h && bx > o.x - 0.8 && bx < o.x + o.w + 0.8 && bz > o.z - 0.8 && bz < o.z + o.d + 0.8)) {
-    if (pick < 0.4) { f.box(bx - 0.4, bz - 0.3, 0.8, 0.6, 0, 0.75, '#3a3f4a'); f.box(bx - 0.36, bz - 0.26, 0.72, 0.52, 0.75, 0.05, '#7a7f88'); }
-    else if (pick < 0.7) { f.cylinder(bx, bz, 0.9, 0.35, 0.05, f.mat('#2b6fd6', null, { rough: 0.6 })); for (let a = 0; a < 4; a++) f.cylinder(bx + Math.cos(a * 1.57) * 0.8, bz + Math.sin(a * 1.57) * 0.8, 0.03, 0, 0.35, f.mat('#2b333a')); }
-    else { f.box(bx - 0.6, bz - 0.5, 1.2, 1.0, 0, 1.4, '#8a6a4a', { tex: T.wood, tile: 1 }); f.box(bx - 0.7, bz - 0.6, 1.4, 1.2, 1.4, 0.12, '#5a4a3a'); }
+    if (pick < 0.4) { put(f, grillGeo(), f.vcMat(0.4, 0.5), bx, bz, 0, ry + r() * 2); f.solids.push({ x0: bx - 0.3, z0: bz - 0.3, x1: bx + 0.3, z1: bz + 0.3 }); }
+    else if (pick < 0.7) { put(f, poolGeo(), f.vcMat(0.35, 0), bx, bz); f.solids.push({ x0: bx - 0.9, z0: bz - 0.9, x1: bx + 0.9, z1: bz + 0.9 }); }
+    else { put(f, shedGeo('#8a6a4a', h.roof), f.vcMat(0.8, 0), bx, bz, 0, ry + Math.PI); f.solids.push({ x0: bx - 0.65, z0: bz - 0.65, x1: bx + 0.65, z1: bz + 0.65 }); }
   }
 }
 
@@ -333,19 +335,15 @@ function park(f) {
   }
   // Benches, bins, flower beds and a founders' stone
   const bench = (x, z, rot) => {
-    const g = new THREE.Group(); g.position.set(x, 0, -z); g.rotation.y = rot; f.scene.add(g);
-    rbox(f, 0, 0.45, 0, 1.6, 0.07, 0.45, wood, { parent: g }); rbox(f, 0, 0.75, 0.2, 1.6, 0.4, 0.06, wood, { parent: g });
-    for (const dx of [-0.7, 0.7]) rbox(f, dx, 0.22, 0, 0.07, 0.44, 0.42, f.mat('#2b333a'), { parent: g });
-    g.updateMatrixWorld(true); for (const m of [...g.children]) { f.scene.attach(m); m.userData.bake = true; } f.scene.remove(g);
+    put(f, benchGeo('#b07f4f'), f.vcMat(0.7, 0.2), x, z, 0, rot);
     f.solids.push({ x0: x - 0.6, z0: z - 0.6, x1: x + 0.6, z1: z + 0.6 });
   };
   bench(20.8, 30.6, 0); bench(14.2, 30.6, 0); bench(21.2, 27.2, Math.PI); bench(42.5, 33.2, Math.PI);
-  for (const [x, z] of [[18.6, 31.9], [16.4, 25.4]]) { f.cylinder(x, z, 0.24, 0, 0.8, f.mat('#2f6b5a', null, { rough: 0.5, metal: 0.4 })); }
+  for (const [x, z] of [[18.6, 31.9], [16.4, 25.4]]) put(f, binGeo('#2f6b5a'), f.vcMat(0.45, 0.35), x, z);
   for (const [x, z] of [[14.6, 28.7], [21.2, 31.9], [21.1, 24.9]]) {
     f.cylinder(x, z, 0.85, 0, 0.3, f.texMat(T.concrete, '#c9c2b2'));
     f.cylinder(x, z, 0.75, 0.3, 0.06, f.mat('#4b3424'));
-    const r = rng(Math.round(x * 31 + z));
-    for (let i = 0; i < 14; i++) { const a = r() * TAU, d = r() * 0.62; f.box(x + Math.cos(a) * d - 0.07, z + Math.sin(a) * d - 0.07, 0.14, 0.14, 0.36, 0.1 + r() * 0.15, ['#ff6b8a', '#ffd166', '#c77dff', '#ffffff', '#ff8f5e'][i % 5]); }
+    put(f, flowerBedGeo(1.2, 1.2, Math.round(x + z)), f.vcMat(0.8, 0), x, z, 0.36, 0, { shadow: false });
   }
   f.box(22.6, 32.4, 1.0, 0.6, 0, 0.9, '#8d8780', { tex: T.concrete, tile: 1, solid: true });
   f.sign(23.1, 32.38, 0.8, 0.45, 0.55, textTex(['OAKWOOD', 'est. 1921'], { w: 256, h: 140, bg: '#6b6660', fg: '#f4f0e4', sizes: [0.3, 0.2] }), 'south');
@@ -435,11 +433,7 @@ function arch(f) {
 function townLamps(f) {
   const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   for (const [x, z] of [[25.55, 27.4], [25.55, 33.3], [25.55, 48.0], [25.55, 56.4], [29.45, 30.4], [29.45, 47.4], [29.45, 55.2], [20.5, 43.7], [34.2, 43.7], [19.0, 39.6], [34.8, 39.6], [45.9, 39.6]]) {
-    const g = f.mat('#24302a', null, { metal: 0.5, rough: 0.4 });
-    f.cylinder(x, z, 0.07, 0, 3.4, g); f.cylinder(x, z, 0.14, 0, 0.35, g);
-    f.box(x - 0.17, z - 0.17, 0.34, 0.34, 3.4, 0.46, '#fff', { mat: f.lampMat, shadow: false });
-    f.box(x - 0.22, z - 0.22, 0.44, 0.44, 3.86, 0.1, '#24302a');
-    f.solids.push({ x0: x - 0.12, z0: z - 0.12, x1: x + 0.12, z1: z + 0.12 });
+    lamp(f, x, z, 0, 'post', 3.6);
     const pool = new THREE.Mesh(poolGeo, f.poolMat); pool.scale.set(6, 1, 6); pool.position.set(x, 0.06, -z); pool.renderOrder = 1; f.scene.add(pool);
   }
 }
@@ -463,9 +457,7 @@ function stopSign(f, x, z, facing) {
   f.scene.add(m);
 }
 function hydrant(f, x, z) {
-  const m = f.mat('#d8433d', null, { rough: 0.4, metal: 0.2 });
-  f.cylinder(x, z, 0.15, 0, 0.6, m); f.cylinder(x, z, 0.19, 0.55, 0.1, m); f.cylinder(x, z, 0.08, 0.65, 0.12, m);
-  f.cylinder(x, z, 0.06, 0.38, 0.4, m, { axis: 'x' });
+  put(f, hydrantGeo(), f.vcMat(0.4, 0.2), x, z, 0, (x * 7 + z) % 3);
 }
 
 // ---------- details for the rest of the map ----------
@@ -488,7 +480,7 @@ export function buildDetails(f) {
   const head = (x, z, y, k, facing) => {
     y -= 0.2;
     const along = facing === 'east' || facing === 'west';
-    f.box(x - (along ? 0.18 : 0.22), z - (along ? 0.22 : 0.18), along ? 0.36 : 0.44, along ? 0.44 : 0.36, y, 1.15, '#1d2329');
+    put(f, signalHeadGeo(), f.vcMat(0.5, 0.3), x, z, y, { north: 0, south: Math.PI, east: -Math.PI / 2, west: Math.PI / 2 }[facing]);
     ['r', 'y', 'g'].forEach((c, i) => {
       const off = { south: [0, -0.2], north: [0, 0.2], east: [0.2, 0], west: [-0.2, 0] }[facing];
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 14), set[k][c]);
@@ -496,27 +488,24 @@ export function buildDetails(f) {
     });
   };
   for (const [x, z, k, facing, cross] of [[3.1, 3.5, 'a', 'west', 'b'], [-3.1, 3.5, 'a', 'east', null], [29.7, 3.55, 'a', 'west', 'b'], [26.95, -0.45, 'a', 'east', null]]) {
-    f.box(x - 0.08, z - 0.08, 0.16, 0.16, 0, 3.2, '#fff', { mat: pole });
+    put(f, poleGeo(3.2, 0.075), f.vcMat(0.45, 0.55), x, z);
     head(x, z, 3.2, k, facing);
     if (cross) { f.box(x - 0.9, z - 0.05, 0.9, 0.1, 3.05, 0.1, '#fff', { mat: pole }); head(x - 0.75, z, 3.15, cross, 'south'); }
   }
   // Fire hydrants, newspaper boxes, bike racks, planters and bollards on Pike Street
   for (const [x, z] of [[31.0, -0.45], [-13.2, -0.65]]) hydrant(f, x, z);
   for (const [x, z, c] of [[-16.0, -0.55, '#2f6fd6'], [-16.7, -0.55, '#e04f5f'], [13.3, -0.55, '#ffd166']]) {
-    f.box(x - 0.25, z - 0.22, 0.5, 0.44, 0, 1.0, '#fff', { mat: f.mat(c, null, { rough: 0.45, metal: 0.3 }) });
-    f.box(x - 0.2, z - 0.24, 0.4, 0.02, 0.7, 0.2, '#e8e4dc');
+    put(f, newsBoxGeo(c), f.vcMat(0.45, 0.25), x, z, 0, Math.PI);
   }
   const rack = f.mat('#9aa1a8', null, { metal: 0.7, rough: 0.3 });
   for (let i = 0; i < 4; i++) {
     const t = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.03, 6, 16, Math.PI), rack);
     t.rotation.y = Math.PI / 2; t.position.set(-18.2 - i * 0.55, 0, 0.75); f.scene.add(t);
   }
-  for (const x of [-2.2, 2.2]) for (const z of [-1.0]) { f.cylinder(x, z, 0.12, 0, 0.8, f.mat('#ffad5a', null, { rough: 0.4, metal: 0.3 })); f.cylinder(x, z, 0.13, 0.62, 0.08, f.mat('#2b333a')); }
+  for (const x of [-2.2, 2.2]) for (const z of [-1.0]) put(f, bollardGeo(), f.vcMat(0.4, 0.3), x, z);
   for (const [x, z] of [[-26.3, -0.75], [-12.95, -0.75]]) {
-    f.box(x - 0.45, z - 0.45, 0.9, 0.9, 0, 0.6, '#8d8780', { tex: T.concrete, tile: 1, solid: true });
-    f.box(x - 0.38, z - 0.38, 0.76, 0.76, 0.6, 0.04, '#4b3424');
-    const r = rng(Math.round(x * 17 + 400));
-    for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(f.leafGeo, f.leafMats[i % 3]); m.scale.setScalar(0.22 + r() * 0.12); m.position.set(x + (r() - 0.5) * 0.5, 0.78 + r() * 0.15, -(z + (r() - 0.5) * 0.5)); m.userData.bake = true; m.castShadow = true; f.scene.add(m); }
+    put(f, planterGeo(Math.abs(Math.round(x)) % 5 + 1), f.vcMat(0.8, 0), x, z);
+    f.solids.push({ x0: x - 0.45, z0: z - 0.45, x1: x + 0.45, z1: z + 0.45 });
   }
   // A bus stop on Pike Street's south side
   const glass = new THREE.MeshStandardMaterial({ color: '#cfe8f0', roughness: 0.05, transparent: true, opacity: 0.3 });
@@ -550,32 +539,22 @@ export function buildDepot(f) {
   });
 }
 function vanMesh(f, i) {
-  const g = new THREE.Group();
-  const body = f.mat('#f4f6f8', null, { rough: 0.35, metal: 0.3 }), blue = f.mat('#24456e', null, { rough: 0.4, metal: 0.3 });
-  const glass = f.mat('#22303a', null, { rough: 0.1, metal: 0.7 }), wheel = f.mat('#1b1f24', null, { rough: 0.9 }), hub = f.mat('#c9ccd2', null, { metal: 0.8, rough: 0.3 });
-  const B = (x, z, w, d, y, h, m) => f.box(x, z, w, d, y, h, '#fff', { parent: g, mat: m });
-  f.box(-0.95, -2.1, 1.9, 3.0, 0.45, 2.0, '#fff', { parent: g, mat: body, r: 0.14 });   // cargo box (rear)
-  f.box(-0.92, 0.9, 1.84, 1.2, 0.45, 1.35, '#fff', { parent: g, mat: body, r: 0.2 });   // cab
-  B(-0.88, 1.6, 1.76, 0.5, 1.25, 0.5, glass);         // windscreen
-  rbox(f, 0, 1.68, -1.45, 1.8, 0.62, 0.08, glass, { parent: g, rx: -0.35 });
-  B(-0.97, -2.0, 1.94, 2.85, 1.0, 0.32, blue);        // livery stripe
-  B(-0.97, -2.12, 1.94, 0.04, 0.5, 0.25, f.mat('#ffad5a'));
-  B(-0.9, 2.08, 1.8, 0.06, 0.55, 0.3, f.mat('#2b333a'));
-  const head = f.nightMat('#fff6d8', '#fff1c0', 0.4, 3.0), tail = f.nightMat('#7a1d24', '#ff2b3b', 0.3, 2.0);
-  for (const x of [-0.7, 0.5]) { B(x, 2.08, 0.22, 0.04, 0.95, 0.18, head); B(x, -2.14, 0.22, 0.04, 1.0, 0.25, tail); }
-  B(-0.5, 0.95, 1.0, 0.3, 1.8, 0.1, f.mat('#ffad5a', '#ff9b30', { glow: 1.2 }));  // roof beacon
-  for (const z of [-1.3, 1.35]) for (const x of [-0.95, 0.95]) {
-    const w = f.cylinder(x, z, 0.38, 0.38, 0.26, wheel, { parent: g, axis: 'x', bake: false }); w.position.set(x, 0.38, -z);
-    const h = f.cylinder(x * 1.02, z, 0.18, 0.38, 0.27, hub, { parent: g, axis: 'x', bake: false }); h.position.set(x * 1.03, 0.38, -z);
+  const g = vanModel(f), hw = g.userData.half;
+  const blue = f.mat('#24456e', null, { rough: 0.4, metal: 0.3 }), orange = f.mat('#ffad5a', null, { rough: 0.4, metal: 0.2 });
+  // Livery: a blue band and an orange pinstripe along both sides, a lit roof beacon.
+  for (const s of [-1, 1]) {
+    const band = new THREE.Mesh(rbx(0.02, 0.3, 4.2, 0.008, 1), blue); band.position.set(s * (hw - 0.045), 0.95, 0.15); g.add(band);
+    const pin = new THREE.Mesh(rbx(0.02, 0.05, 4.2, 0.008, 1), orange); pin.position.set(s * (hw - 0.045), 0.76, 0.15); g.add(pin);
   }
+  const bar = new THREE.Mesh(rbx(1.0, 0.1, 0.3, 0.04, 2), f.mat('#2b333a')); bar.position.set(0, 2.45, -0.2); g.add(bar);
+  const beacon = new THREE.Mesh(rbx(0.9, 0.1, 0.22, 0.04, 2), f.mat('#ffad5a', '#ff9b30', { glow: 1.2 })); beacon.position.set(0, 2.53, -0.2); g.add(beacon);
   const t = textTex(['WOOGZ DELIVERY', `VAN ${i + 1}`], { w: 512, h: 160, bg: '#f4f6f8', fg: '#24456e', sizes: [0.34, 0.2] });
   for (const side of [-1, 1]) {
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.78), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
-    s.position.set(side * 0.965, 1.85, 0.55); s.rotation.y = side * Math.PI / 2; g.add(s);
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.62), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
+    s.position.set(side * (hw - 0.032), 1.62, 0.95); s.rotation.y = side * Math.PI / 2; g.add(s);
   }
   // A box on the passenger seat that pops out at the door
   const box = new THREE.Mesh(f.geo, f.mat('#c99b62', null, { rough: 0.8 })); box.scale.set(0.5, 0.4, 0.5); box.position.set(0, -10, 0); g.add(box); g.userData.box = box;
-  g.traverse(m => { if (m.isMesh) { m.castShadow = true; } });
   return g;
 }
 // Road route for a van: depot bay → Pike Street → Elm Street (→ Maple Avenue) → the house, on the right-hand lanes.
@@ -663,28 +642,8 @@ function carMesh(f, color) {
   g.traverse(m => { if (m.isMesh) m.castShadow = true; });
   return g;
 }
-// A rounded little sedan, front toward +z (game coords), centred on the origin.
-export function sedan(f, color) {
-  const g = new THREE.Group(), paint = f.mat(color, null, { rough: 0.22, metal: 0.6 });
-  const glass = f.mat('#1c2a35', null, { rough: 0.04, metal: 0.85 }), trim = f.mat('#22272d', null, { rough: 0.6 }), chrome = f.mat('#d9dde2', null, { rough: 0.15, metal: 0.9 });
-  const B = (x, z, w, d, y, h, m, r) => f.box(x, z, w, d, y, h, '#fff', { parent: g, mat: m, r });
-  B(-0.86, -1.95, 1.72, 3.9, 0.3, 0.52, paint, 0.2);                // lower body
-  B(-0.74, -1.12, 1.48, 1.9, 0.7, 0.5, glass, 0.22);                // glasshouse
-  B(-0.71, -0.98, 1.42, 1.55, 1.13, 0.1, paint, 0.05);              // roof
-  B(-0.88, 1.83, 1.76, 0.2, 0.26, 0.2, trim, 0.07);                 // bumpers
-  B(-0.88, -2.03, 1.76, 0.2, 0.26, 0.2, trim, 0.07);
-  B(-0.36, 1.9, 0.72, 0.06, 0.5, 0.14, trim, 0.025);                // grille
-  B(-0.88, -0.2, 0.04, 0.3, 0.72, 0.03, chrome, 0.01); B(0.84, -0.2, 0.04, 0.3, 0.72, 0.03, chrome, 0.01);
-  for (const x of [-1, 1]) B(x > 0 ? 0.84 : -0.98, 0.55, 0.14, 0.1, 0.72, 0.09, paint, 0.03);   // mirrors
-  const head = f.nightMat('#fff6d8', '#fff1c0', 0.4, 3.0), tail = f.nightMat('#7a1d24', '#ff2b3b', 0.3, 2.0);
-  for (const x of [-0.72, 0.42]) { B(x, 1.88, 0.3, 0.06, 0.56, 0.13, head, 0.04); B(x, -1.96, 0.3, 0.06, 0.58, 0.12, tail, 0.04); }
-  const wheel = f.mat('#17191c', null, { rough: 0.85 });
-  for (const z of [-1.2, 1.2]) for (const x of [-0.8, 0.8]) {
-    const w = f.cylinder(x, z, 0.33, 0.33, 0.24, wheel, { parent: g, axis: 'x', bake: false }); w.position.set(x, 0.33, -z);
-    const h = f.cylinder(x, z, 0.17, 0.33, 0.25, chrome, { parent: g, axis: 'x', bake: false }); h.position.set(x * 1.01, 0.33, -z);
-  }
-  return g;
-}
+// A car, front toward +z (game coords), centred on the origin (sedan, SUV or hatchback, see models.js).
+export function sedan(f, color) { return carModel(f, color); }
 function loopAt(c, d) {
   const P = c.pts; d = ((d % c.len) + c.len) % c.len;
   for (let k = 0; k < P.length; k++) {

@@ -3,6 +3,7 @@
 // the box office (blueprints), a T-shirt cannon stage for the Halftime Show, parking, and Game Day crowds.
 import * as THREE from './vendor/three.module.min.js';
 import { gameDay, matchup, storeCount, storeCap, GAME } from './dome.js';
+import { fanGeos } from './models.js';
 
 export const DOME_AREA = { x0: -27.5, x1: 46.5, z0: -72, z1: -38 };
 export const DOME_GATE = { x0: 17.6, x1: 22.4, cx: 20 };
@@ -13,18 +14,6 @@ export const DOME_SPOTS = {
   store: { x: -7.4, z: -47.0, ax: -9.4, az: -45.9 },
   half:  { x: 4, z: -43.6, ax: 4, az: -41.7 },
 };
-// Merge a few positioned geometries into one (for instanced crowd parts).
-function merge(parts) {
-  const pos = [], nor = [];
-  for (const [g, x, y, z, rz = 0] of parts) {
-    const n = g.index ? g.toNonIndexed() : g, m = new THREE.Matrix4().makeRotationZ(rz).setPosition(x, y, z);
-    n.applyMatrix4(m);
-    pos.push(...n.attributes.position.array); nor.push(...n.attributes.normal.array);
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  return out;
-}
 export const inStore = (x, z) => x > STORE.x0 && x < STORE.x1 && z > STORE.z0 && z < STORE.z1;
 
 export function buildDome(f, signTexture) {
@@ -214,12 +203,11 @@ export function buildDome(f, signTexture) {
   // ---------- Game Day crowd: instanced fans that stream in and mill about ----------
   const N = 90;
   // A fan: jeans, a jersey with arms, and a head. Three instanced meshes keep the whole crowd to three draw calls.
-  const legGeo = merge([[new THREE.CylinderGeometry(0.075, 0.065, 0.66, 8), -0.09, 0.33, 0], [new THREE.CylinderGeometry(0.075, 0.065, 0.66, 8), 0.09, 0.33, 0], [new THREE.BoxGeometry(0.34, 0.14, 0.2), 0, 0.64, 0]]);
-  const bodyGeo = merge([[new THREE.CapsuleGeometry(0.17, 0.36, 4, 10), 0, 0.96, 0], [new THREE.CapsuleGeometry(0.055, 0.42, 3, 6), -0.24, 0.98, 0, -0.18], [new THREE.CapsuleGeometry(0.055, 0.42, 3, 6), 0.24, 0.98, 0, 0.18]]);
-  const headGeo = merge([[new THREE.SphereGeometry(0.13, 12, 10), 0, 1.42, 0], [new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), 0, 1.27, 0]]);
-  const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshStandardMaterial({ roughness: 0.75 }), N);
-  const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshStandardMaterial({ roughness: 0.6 }), N);
-  const legs = new THREE.InstancedMesh(legGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), N);
+  const FG = fanGeos(), crowdMat = r => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r });
+  const bodies = new THREE.InstancedMesh(FG.body, crowdMat(0.75), N);
+  const heads = new THREE.InstancedMesh(FG.head, crowdMat(0.6), N);
+  const legs = new THREE.InstancedMesh(FG.legs, crowdMat(0.85), N);
+  const hats = new THREE.InstancedMesh(FG.hat, crowdMat(0.9), N);
   const col = new THREE.Color(), skins = ['#f1c7a5', '#d9a27a', '#a8714c', '#7a4e32', '#f6d8c0'];
   let seed = 31; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const fans = [];
@@ -227,12 +215,13 @@ export function buildDome(f, signTexture) {
     bodies.setColorAt(i, col.set(teamCols[i % teamCols.length]).offsetHSL(0, 0, (rnd() - 0.5) * 0.12));
     heads.setColorAt(i, col.set(skins[i % skins.length]));
     legs.setColorAt(i, col.set(['#2f3f5c', '#1f2630', '#4a5568', '#3a4a6a'][i % 4]));
+    hats.setColorAt(i, col.set(teamCols[(i + 1 + (i % 3)) % teamCols.length]));
     // Each fan has a "home" spot on the plaza or in the queue lines, and a phase for walking/bouncing.
     const lane = i % 3, dx = [-7.2, 0, 7.2][lane];
     fans.push({ lane, home: [cx + dx + (rnd() - 0.5) * 2.4, -44.4 - rnd() * 1.0], wander: [-2 + rnd() * 30, -41 - rnd() * 3.6], ph: rnd() * 100, sp: 0.7 + rnd() * 0.5, shop: rnd() < 0.22 });
   }
-  for (const im of [bodies, heads, legs]) { im.castShadow = true; im.frustumCulled = false; f.enhance(im.material); f.scene.add(im); }
-  f.domeCrowd = { bodies, heads, legs, fans, m: new THREE.Matrix4(), q: new THREE.Quaternion(), v: new THREE.Vector3(), sc: new THREE.Vector3(1, 1, 1) };
+  for (const im of [bodies, heads, legs, hats]) { im.castShadow = true; im.frustumCulled = false; f.enhance(im.material); f.scene.add(im); }
+  f.domeCrowd = { bodies, heads, legs, hats, fans, m: new THREE.Matrix4(), q: new THREE.Quaternion(), v: new THREE.Vector3(), sc: new THREE.Vector3(1, 1, 1) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -306,10 +295,10 @@ export function updateDome(f, dt, t) {
   }
   for (let i = 0; i < f.domeFlags.length; i++) { const fl = f.domeFlags[i], pos = fl.geometry.attributes.position; for (let k = 0; k < pos.count; k++) { const x = pos.getX(k) + 0.6; pos.setZ(k, Math.sin(t * 4 + x * 3 + i) * 0.08 * x); } pos.needsUpdate = true; }
   if (f.domeCannon) { const C = f.domeCannon; C.kick = Math.max(0, C.kick - dt * 3); C.pivot.rotation.x = 0.6 + Math.sin(t * 0.7) * 0.08 - C.kick * 0.3; C.pivot.rotation.y = Math.sin(t * 0.5) * 0.4; }
-  if (!near) { for (const k of ['bodies', 'heads', 'legs']) f.domeCrowd[k].visible = false; return; }
+  if (!near) { for (const k of ['bodies', 'heads', 'legs', 'hats']) f.domeCrowd[k].visible = false; return; }
   // Crowd: on Game Day most fans queue at the entrances and bounce; otherwise a handful wander or shop.
   const C = f.domeCrowd, { m, q, v, sc } = C;
-  C.bodies.visible = C.heads.visible = C.legs.visible = true;
+  C.bodies.visible = C.heads.visible = C.legs.visible = C.hats.visible = true;
   const busy = g.on ? 1 : 0.25, nShow = Math.round(C.fans.length * busy);
   C.k = lerp(C.k ?? busy, busy, Math.min(1, dt * 0.5));
   let n = 0;
@@ -330,11 +319,11 @@ export function updateDome(f, dt, t) {
       bob = Math.abs(Math.sin(ph * 5)) * 0.05;
     }
     q.setFromAxisAngle(v.set(0, 1, 0), yaw);
-    m.compose(v.set(x, bob, -z), q, sc); C.bodies.setMatrixAt(n, m); C.heads.setMatrixAt(n, m); C.legs.setMatrixAt(n, m);
+    m.compose(v.set(x, bob, -z), q, sc); C.bodies.setMatrixAt(n, m); C.heads.setMatrixAt(n, m); C.legs.setMatrixAt(n, m); C.hats.setMatrixAt(n, m);
     n++;
   }
-  C.bodies.count = C.heads.count = C.legs.count = n;
-  C.bodies.instanceMatrix.needsUpdate = C.heads.instanceMatrix.needsUpdate = C.legs.instanceMatrix.needsUpdate = true;
+  C.bodies.count = C.heads.count = C.legs.count = C.hats.count = n;
+  C.bodies.instanceMatrix.needsUpdate = C.heads.instanceMatrix.needsUpdate = C.legs.instanceMatrix.needsUpdate = C.hats.instanceMatrix.needsUpdate = true;
   if (f.domeHaloMat) {
     const k = g.on ? 1.4 + Math.sin(t * 6) * 0.8 : 0.3 + nightK * 0.8;
     f.domeHaloMat.emissiveIntensity = k;
