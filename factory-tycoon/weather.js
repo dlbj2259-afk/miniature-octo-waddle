@@ -9,7 +9,7 @@ export const WX = { snow: { value: 0 }, wet: { value: 0 } };
 // GLSL added to enhanced materials: settled snow on up-facing surfaces and wet, darker, glossier ground.
 export const WEATHER_UNIFORMS = 'uniform float uSnow; uniform float uWet;';
 export const WEATHER_COLOR = `
-      float wxIn = step(-12.0, vWP.x) * step(vWP.x, 12.0) * step(0.0, vWP.z) * step(vWP.z, 20.0) * step(vWP.y, 5.2);
+      float wxIn = step(-12.0, vWP.x) * step(vWP.x, 12.0) * step(8.0, vWP.z) * step(vWP.z, 28.0) * step(vWP.y, 5.2);
       float wxUp = smoothstep(0.55, 0.9, normalize(vWN).y) * (1.0 - wxIn);
       float wxSnow = uSnow * wxUp * smoothstep(0.3, 0.62, gN * 0.75 + uSnow * 0.45);
       float wxWet = uWet * wxUp * (1.0 - wxSnow);
@@ -48,7 +48,7 @@ void main() {
   vec3 dir = normalize(vec3(uWind.x, 15.0, uWind.y));
   vec3 wp = vec3(uCam.x + mod(position.x - uCam.x, S) - S * 0.5, uCam.y - 4.0 + y, uCam.z + mod(position.z - uCam.z, S) - S * 0.5);
   wp += dir * aEnd * (0.6 + aRand * 0.4);
-  float inF = step(-12.4, wp.x) * step(wp.x, 12.4) * step(-0.4, wp.z) * step(wp.z, 20.4) * step(wp.y, 6.0);
+  float inF = step(-12.4, wp.x) * step(wp.x, 12.4) * step(7.6, wp.z) * step(wp.z, 28.4) * step(wp.y, 6.0);
   vA = step(aRand, uI) * (1.0 - inF) * step(0.0, wp.y) * (0.35 + 0.65 * aEnd);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
@@ -64,7 +64,7 @@ void main() {
   float y = mod(position.y - uT * (0.9 + aRand * 0.7), H);
   vec3 wp = vec3(position.x + sin(uT * 0.7 + aRand * 40.0) * 0.5 + uWind.x * uT * 0.08, 0.0, position.z + cos(uT * 0.5 + aRand * 25.0) * 0.4 + uWind.y * uT * 0.08);
   wp = vec3(uCam.x + mod(wp.x - uCam.x, S) - S * 0.5, uCam.y - 3.0 + y, uCam.z + mod(wp.z - uCam.z, S) - S * 0.5);
-  float inF = step(-12.4, wp.x) * step(wp.x, 12.4) * step(-0.4, wp.z) * step(wp.z, 20.4) * step(wp.y, 6.0);
+  float inF = step(-12.4, wp.x) * step(wp.x, 12.4) * step(7.6, wp.z) * step(wp.z, 28.4) * step(wp.y, 6.0);
   vA = step(aRand, uI) * (1.0 - inF) * step(0.0, wp.y);
   vec4 mv = viewMatrix * vec4(wp, 1.0);
   gl_PointSize = max(2.5, uScale * (0.6 + aRand) / max(0.5, -mv.z));

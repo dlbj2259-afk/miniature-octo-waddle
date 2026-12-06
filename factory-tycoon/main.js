@@ -176,7 +176,7 @@ function flash(id) { const el = $(id).closest('.vital'); el.classList.remove('fl
 function viewportCenter() { const r = document.querySelector('.viewport').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.45]; }
 function originOf(kind, bay) {
   if (isFirst()) {
-    const pt = kind === 'bay' ? [FPB[bay][0], 1.6, FPB[bay][1]] : { belt: [8.9, 1.2, -18.4], desk: [4.3, 1.3, -17.7] }[kind];
+    const pt = kind === 'bay' ? [FPB[bay][0], 1.6, FPB[bay][1]] : { belt: [8.9, 1.2, -26.4], desk: [4.3, 1.3, -25.7] }[kind];
     const sp = pt && fp.screenPos(...pt);
     if (sp) return sp;
   } else {
@@ -348,7 +348,7 @@ function shipOrder(id, byHand = false) {
   const from = originOf(byHand ? 'belt' : 'desk');
   coins(Math.min(14, 3 + Math.round(r.total / 140)), from);
   world.shipAnim();
-  if (isFirst()) { if (byHand) fp.shipAnim(); else fp.celebrate('ship', 4.3, -17.4); }
+  if (isFirst()) { if (byHand) fp.shipAnim(); else fp.celebrate('ship', 4.3, -25.4); }
   const p = state.player;
   const extras = [r.fest && '🎪 festival', r.hot && `🔥 ×${r.order.mult}`, r.tuneBonus && `tune +${money(r.tuneBonus)}`, r.comboBonus && `combo +${money(r.comboBonus)}`,
     r.critBonus && `critical ${r.critBonus > 0 ? '+' : '−'}${money(Math.abs(r.critBonus))}`, r.rushBonus && `express +${money(r.rushBonus)}`, r.handBonus && `hand +${money(r.handBonus)}`, r.starBonus && `⭐ +${money(r.starBonus)}`].filter(Boolean).join(' · ');
@@ -973,10 +973,10 @@ const queueScene = fn => { if (sceneQueue.length < 6) sceneQueue.push(fn); };
 const rageOn = (which, level = 1) => ({ start: () => fp.setBossMode(which), tick: () => { fp.rage = Math.max(fp.rage, level); }, end: () => { if (!ui.duelOpen) fp.setBossMode(null); } });
 const SCENES = {
   intro: () => [
-    { from: [0, 30, 34], to: [0, 19, 12], look: [0, 0, -6], lookTo: [0, 1, -10], dur: 4, sfx: 'sting', cap: ['Pontiac, Michigan', `${state.style.name} Print Works`, 'One street. Five districts. A whole lot of filament.'] },
+    { from: [0, 30, 34], to: [0, 19, 12], look: [0, 0, -14], lookTo: [0, 1, -18], dur: 4, sfx: 'sting', cap: ['Pontiac, Michigan', `${state.style.name} Print Works`, 'One street. Five districts. A whole lot of filament.'] },
     { from: [-24, 2.4, 1.6], to: [-6, 2.4, 1.6], look: [-14, 1.6, 10], lookTo: [10, 1.6, 10], dur: 3.8, cap: ['Pike Street', 'Meet the neighbours', 'Chat with them. They have tips, stories… and gifts for friends.'] },
     { from: [0, 2, 13], to: [0, 3.2, 20], look: [0, 5, 32], lookTo: [0, 7.4, 32], dur: 3.4, shake: 0.03, sfx: 'roar', cap: ['Signal Vault', 'Chief Pontiac.EXE', 'Something in there is watching the relays…'], ...rageOn('chief', 0.8) },
-    { from: [4, 4.5, -9], to: 'eye', look: [0, 1.4, -18], lookTo: 'eye', dur: 2.4, ease: 'inout', noReturn: true, cap: ['The Foundry', 'Let’s get printing', 'Walk up to a printer bay and press E (or tap it) to start your first job.'] },
+    { from: [4, 4.5, -17], to: 'eye', look: [0, 1.4, -26], lookTo: 'eye', dur: 2.4, ease: 'inout', noReturn: true, cap: ['The Foundry', 'Let’s get printing', 'Walk up to a printer bay and press E (or tap it) to start your first job.'] },
   ],
   district: id => {
     const d = D.districtById(id);
@@ -984,13 +984,13 @@ const SCENES = {
       vault: [[-4, 2.4, 22.8], [2, 3.6, 24.6], [0, 6.5, 31]], harbor: [[31, 6, 5], [34, 4, 8.5], [41.6, 1.5, 14.8]] }[id];
     if (id === 'sky') return SCENES.sky();
     if (id === 'dome') return [
-      { from: [20, 2.2, -35.5], to: [20, 3.4, -39.6], look: [20, 5, -40], lookTo: [18, 7, -58], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, 'Through the gate opposite the Woodward Avenue crosswalk.'] },
-      { from: [44, 14, -36], to: [-8, 13, -38], look: [18, 4, -58], lookTo: [16, 4, -58], dur: 4.4, ease: 'inout', cap: ['The Dome', 'Game Day every 6 minutes', 'Crowds pack the plaza. Fire the T-shirt cannon during a game for cash and store hype.'] },
-      { from: [-4, 2.2, -40], to: [-8.6, 2.3, -43.6], look: [-10, 1.8, -50], dur: 3.2, cap: ['Woogz Store', 'Your own shop', 'Put finished boxes on the shelves: shoppers pay +50%, one piece at a time, even while you are away.'] },
+      { from: [20, 2.2, -43.5], to: [20, 3.4, -47.6], look: [20, 5, -48], lookTo: [18, 7, -66], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, 'Through the gate opposite the Woodward Avenue crosswalk.'] },
+      { from: [44, 14, -44], to: [-8, 13, -46], look: [18, 4, -66], lookTo: [16, 4, -66], dur: 4.4, ease: 'inout', cap: ['The Dome', 'Game Day every 6 minutes', 'Crowds pack the plaza. Fire the T-shirt cannon during a game for cash and store hype.'] },
+      { from: [-4, 2.2, -48], to: [-8.6, 2.3, -51.6], look: [-10, 1.8, -58], dur: 3.2, cap: ['Woogz Store', 'Your own shop', 'Put finished boxes on the shelves: shoppers pay +50%, one piece at a time, even while you are away.'] },
     ];
     if (id === 'blvd') return [
-      { from: [-22.6, 2.2, -18.5], to: [-22.6, 3.4, -21.5], look: [-22.6, 3.6, -22.5], lookTo: [-10, 2, -28], dur: 3.2, sfx: 'chime', cap: ['New district', d.name, d.detail] },
-      { from: [-24, 9, -23], to: [30, 8, -24], look: [0, 1, -30], lookTo: [24, 1, -30], dur: 4.4, cap: ['Woodward Avenue', 'Four lanes, both ways', 'Cars stop for you at the crosswalks. Shops line the south side.'] },
+      { from: [-22.6, 2.2, -26.5], to: [-22.6, 3.4, -29.5], look: [-22.6, 3.6, -30.5], lookTo: [-10, 2, -36], dur: 3.2, sfx: 'chime', cap: ['New district', d.name, d.detail] },
+      { from: [-24, 9, -31], to: [30, 8, -32], look: [0, 1, -38], lookTo: [24, 1, -38], dur: 4.4, cap: ['Woodward Avenue', 'Four lanes, both ways', 'Cars stop for you at the crosswalks. Shops line the south side.'] },
     ];
     if (id === 'town') return [
       { from: [27.5, 2.2, 20.5], to: [27.5, 3.2, 24.8], look: [27.5, 3.9, 23.3], lookTo: [27.5, 3, 40], dur: 3.4, sfx: 'chime', cap: ['New district', d.name, d.detail] },
@@ -999,7 +999,7 @@ const SCENES = {
     return shot ? [{ from: shot[0], to: shot[1], look: shot[2], dur: 3.8, sfx: 'chime', cap: ['New district', d.name, d.detail] }] : null;
   },
   delivery: () => [
-    { from: [16, 4.5, -6], to: [21, 3.2, -8.5], look: [23.3, 1.2, -12], lookTo: [21, 1.2, -12], dur: 3.2, sfx: 'chime', cap: ['Woogz Delivery', 'Your first van', 'Parked at the depot beside the Foundry, ready for Oakwood.'] },
+    { from: [16, 4.5, -14], to: [21, 3.2, -16.5], look: [23.3, 1.2, -20], lookTo: [21, 1.2, -20], dur: 3.2, sfx: 'chime', cap: ['Woogz Delivery', 'Your first van', 'Parked at the depot beside the Foundry, ready for Oakwood.'] },
     { from: [24, 10, 6], to: [27.5, 13, 18], look: [27.5, 0, 26], lookTo: [27.5, 0, 42], dur: 3.4, ease: 'inout', cap: ['Elm Street', 'The route to Oakwood', 'Send the van, or carry the box to the door yourself for +25%.'] },
   ],
   meet: {
@@ -1041,7 +1041,7 @@ const SCENES = {
   ],
   franchise: () => {
     const tw = M.twist(state);
-    return [{ from: [0, 5, 4], to: [0, 21, 18], look: [0, 2, -10], lookTo: [0, 0, -8], dur: 5, sfx: 'fanfare', start: () => fp.celebrate('level'),
+    return [{ from: [0, 5, 4], to: [0, 21, 18], look: [0, 2, -18], lookTo: [0, 0, -16], dur: 5, sfx: 'fanfare', start: () => fp.celebrate('level'),
       cap: [`Franchise #${state.franchises + 1}`, `${state.style.name} opens a new shop`, tw.name ? `${tw.icon} Twist: ${tw.name} — ${tw.desc}` : 'Same street, fresh start, a bigger brand.'] }];
   },
 };

@@ -1,6 +1,7 @@
 // Woodward Avenue: a wide four-lane boulevard south of the Foundry, with a tree-lined median, bus stop,
 // storefronts, billboards and two-way traffic. Reached through the west park (gap in the old south wall).
 import { sedan } from './town.js';
+import { SHIFT } from './district.js';
 import { lamp as lampModel, shopfrontGeo, bistroGeo, busShelterGeo, shopGlassMat, put } from './models.js';
 
 export const BLVD = { x0: -27.5, x1: 46.5, z0: -38, z1: -20.5, road: [-32.6, -22.8], median: [-28.0, -27.4] };
@@ -67,14 +68,15 @@ export function buildBoulevard(f, signTexture) {
 export function updateBoulevard(f, dt) {
   const B = BLVD, W = B.x1 - B.x0 + 12, p = f.pose;
   // The cars can't be seen from inside the Foundry or from north of Pike Street: skip drawing them there.
-  const show = !!f.cine || (p.z < 3 && !(p.x > -12 && p.x < 12 && p.z > -20));
+  // (BLVD and LANES are in the layout the scenery is built in; the avenue now sits SHIFT metres further south.)
+  const show = !!f.cine || (p.z < 3 && !(p.x > -12 && p.x < 12 && p.z > -28 && p.z < -8));
   for (const c of f.blvdCars || []) {
     c.g.visible = show && Math.abs(c.x - p.x) < 48;
     // Slow for the player at the crosswalks.
-    const near = Math.abs(p.z - c.L.z) < 3 && (c.L.dir > 0 ? p.x - c.x : c.x - p.x) > 0 && Math.abs(p.x - c.x) < 6;
+    const near = Math.abs(p.z - (c.L.z - SHIFT)) < 3 && (c.L.dir > 0 ? p.x - c.x : c.x - p.x) > 0 && Math.abs(p.x - c.x) < 6;
     c.cur = (c.cur ?? c.v) + ((near ? 0 : c.v) - (c.cur ?? c.v)) * Math.min(1, dt * 3);
     c.x += c.L.dir * c.cur * dt;
     if (c.x > B.x1 + 6) c.x -= W; if (c.x < B.x0 - 6) c.x += W;
-    c.g.position.set(c.x, 0, -c.L.z);
+    c.g.position.set(c.x, 0, -(c.L.z - SHIFT));
   }
 }

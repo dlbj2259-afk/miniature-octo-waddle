@@ -4,17 +4,21 @@
 import * as THREE from './vendor/three.module.min.js';
 import { gameDay, matchup, storeCount, storeCap, GAME } from './dome.js';
 import { fanGeos } from './models.js';
+import { SHIFT } from './district.js';
 
 export const DOME_AREA = { x0: -27.5, x1: 46.5, z0: -72, z1: -38 };
 export const DOME_GATE = { x0: 17.6, x1: 22.4, cx: 20 };
 export const ARENA = { x: 18, z: -58, r: 12 };
 export const STORE = { x0: -16, x1: -4, z0: -54, z1: -45, door: [-11.5, -8.5] };
-export const DOME_SPOTS = {
+// The constants above (and BUILD_SPOTS) are in the original compact layout the scenery is built in; the whole
+// district is then moved SHIFT metres south (FirstPerson.shiftSouth). DOME_SPOTS and inStore use world positions.
+const BUILD_SPOTS = {
   scan:  { x: 27.4, z: -40.5, ax: 27.4, az: -41.9 },
   store: { x: -7.4, z: -47.0, ax: -9.4, az: -45.9 },
   half:  { x: 4, z: -43.6, ax: 4, az: -41.7 },
 };
-export const inStore = (x, z) => x > STORE.x0 && x < STORE.x1 && z > STORE.z0 && z < STORE.z1;
+export const DOME_SPOTS = Object.fromEntries(Object.entries(BUILD_SPOTS).map(([k, o]) => [k, { ...o, z: o.z - SHIFT, az: o.az - SHIFT }]));
+export const inStore = (x, z) => x > STORE.x0 && x < STORE.x1 && z > STORE.z0 - SHIFT && z < STORE.z1 - SHIFT;
 
 export function buildDome(f, signTexture) {
   const T = f.tex, A = DOME_AREA, W = A.x1 - A.x0;
@@ -142,10 +146,10 @@ export function buildDome(f, signTexture) {
   { let sd2 = 7; const r2 = () => ((sd2 = (sd2 * 16807) % 2147483647) / 2147483647); for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(r2() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; } }
   const itemGeo = new THREE.BoxGeometry(0.3, 0.34, 0.26);
   const items = new THREE.InstancedMesh(itemGeo, new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.05 }), slots.length);
-  items.count = 0; items.castShadow = true; f.scene.add(items); f.enhance(items.material);
+  items.count = 0; items.castShadow = true; items.userData.south = true; f.scene.add(items); f.enhance(items.material);
   f.domeShelf = { items, slots, sig: '' };
   // Checkout counter (the station) with a till and a little screen.
-  const st = { kind: 'store' }, P = DOME_SPOTS.store;
+  const st = { kind: 'store' }, P = BUILD_SPOTS.store;
   f.box(P.x - 1.2, P.z - 0.4, 2.4, 0.8, 0, 1.05, '#fff', { mat: f.texMat(T.wood, '#ffffff', { rough: 0.5 }), solid: true, station: st });
   f.box(P.x - 1.25, P.z - 0.45, 2.5, 0.9, 1.05, 0.06, '#fff', { mat: dark, station: st });
   f.box(P.x + 0.3, P.z - 0.25, 0.5, 0.4, 1.11, 0.25, '#fff', { mat: f.mat('#2a333d'), station: st });
@@ -165,14 +169,14 @@ export function buildDome(f, signTexture) {
   f.solids.push({ x0: -13.1, z0: S.z1 + 0.7, x1: -12.1, z1: S.z1 + 1.7 });
 
   // ---------- box office (blueprints) ----------
-  const B = DOME_SPOTS.scan;
+  const B = BUILD_SPOTS.scan;
   f.counter(B.x - 1.4, B.z - 0.5, 'dome', '#ffd166');
   for (const x of [B.x - 1.7, B.x + 1.5]) f.box(x, B.z - 0.6, 0.2, 0.2, 0, 3.0, '#fff', { mat: silver });
   f.box(B.x - 1.9, B.z - 0.9, 3.8, 2.0, 3.0, 0.18, '#e04f5f');
   f.sign(B.x, B.z - 0.92, 3.4, 0.5, 2.7, signTexture('BOX OFFICE', { bg: '#1d2a36', fg: '#ffd166', h: 140 }), 'south');
 
   // ---------- Halftime stage with the T-shirt cannon ----------
-  const H = DOME_SPOTS.half, hs = { kind: 'halftime' };
+  const H = BUILD_SPOTS.half, hs = { kind: 'halftime' };
   f.box(H.x - 3, H.z - 1.0, 6, 2.0, 0, 0.4, '#fff', { mat: dark, solid: true });
   f.box(H.x - 3.05, H.z + 0.95, 6.1, 0.08, 0.05, 0.3, '#fff', { mat: f.mat('#ffd166', '#ffb020', { glow: 1.2 }) });
   const cannon = new THREE.Group(); cannon.position.set(H.x, 0.4, -H.z); f.scene.add(cannon);
@@ -220,7 +224,7 @@ export function buildDome(f, signTexture) {
     const lane = i % 3, dx = [-7.2, 0, 7.2][lane];
     fans.push({ lane, home: [cx + dx + (rnd() - 0.5) * 2.4, -44.4 - rnd() * 1.0], wander: [-2 + rnd() * 30, -41 - rnd() * 3.6], ph: rnd() * 100, sp: 0.7 + rnd() * 0.5, shop: rnd() < 0.22 });
   }
-  for (const im of [bodies, heads, legs, hats]) { im.castShadow = true; im.frustumCulled = false; f.enhance(im.material); f.scene.add(im); }
+  for (const im of [bodies, heads, legs, hats]) { im.castShadow = true; im.frustumCulled = false; im.userData.south = true; f.enhance(im.material); f.scene.add(im); }
   f.domeCrowd = { bodies, heads, legs, hats, fans, m: new THREE.Matrix4(), q: new THREE.Quaternion(), v: new THREE.Vector3(), sc: new THREE.Vector3(1, 1, 1) };
 }
 
@@ -281,7 +285,7 @@ function fillShelves(f) {
 // Called every frame.
 export function updateDome(f, dt, t) {
   if (!f.domeBoard) return;
-  const p = f.pose, near = p.z < -18 || !!f.cine;
+  const p = f.pose, near = p.z < -26 || !!f.cine;
   const now = Date.now(), g = gameDay(now), d = f.s.dome;
   f.domeGame = g;
   if (f.domeT === undefined || (f.domeT += dt) > 0.5) { f.domeT = 0; drawBoard(f, now); fillShelves(f); }

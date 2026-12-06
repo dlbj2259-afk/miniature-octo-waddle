@@ -4,23 +4,31 @@ import { DOME, DOME_LEVEL, domeOpen } from './dome.js';
 // Pike Street districts, blueprints, hidden objects and the Signal Vault duel.
 // World units are metres; +z is north. The Foundry sits south of Pike Street.
 
+// Everything south of Pike Street's roadway (z < SEAM) was moved SHIFT metres south to open up a wide promenade
+// in front of the park, the Foundry, the depot and the waterfront. Static scenery is still written in the old
+// layout and moved once after it is built (see FirstPerson.shiftSouth); runtime positions use the new layout.
+// sz() maps an old-layout z to the new one; oz() maps a new z south of the promenade back to the old layout.
+export const SEAM = 0, SHIFT = 8;
+export const sz = z => (z < SEAM ? z - SHIFT : z);
+export const oz = z => (z < SEAM - SHIFT ? z + SHIFT : z);
+export const PROMENADE = { z0: SEAM - SHIFT, z1: SEAM };
 export const DISTRICTS = [
-  { id: 'foundry', name: 'The Foundry', short: 'Foundry', color: '#ffad63', x: -12, z: -20, w: 24, d: 20, spawn: { x: 0.25, z: -16.5, yaw: -0.38 }, detail: 'Your printer bays and shipping belt' },
+  { id: 'foundry', name: 'The Foundry', short: 'Foundry', color: '#ffad63', x: -12, z: -28, w: 24, d: 20, spawn: { x: 0.25, z: -24.5, yaw: -0.38 }, detail: 'Your printer bays and shipping belt' },
   { id: 'market', name: 'Maker Row', short: 'Maker Row', color: '#73e1c6', x: -26, z: 3, w: 18, d: 19, spawn: { x: -17, z: 5.2, yaw: 0 }, detail: 'Team merch and stadium lightboxes' },
   { id: 'garage', name: 'Motor Works', short: 'Motor Works', color: '#79bdff', x: 8, z: 3, w: 18, d: 19, spawn: { x: 17, z: 5.2, yaw: 0 }, detail: 'Pit passes and scale model kits' },
   { id: 'vault', name: 'Signal Vault', short: 'Signal Vault', color: '#e197f5', x: -10, z: 22, w: 20, d: 18, spawn: { x: 0, z: 23.0, yaw: 0 }, detail: 'Chief Pontiac.EXE and the core blueprint' },
   { id: 'harbor', name: 'Harbour Row', short: 'Harbour', color: '#5fc8e8', x: 29, z: 4, w: 16, d: 18, spawn: { x: 37, z: 5.4, yaw: 0 }, detail: 'Buoy lights, ship kits and the Tidewater Kraken' },
   { id: 'sky', name: 'Skyport', short: 'Skyport', color: '#f7c948', x: -27, z: 41, w: 38.5, d: 17, spawn: { x: 9.2, z: 41.5, yaw: -Math.PI / 2 }, detail: 'R&D lab, carbon fibre and Launch Day' },
   { id: 'town', name: 'Oakwood', short: 'Oakwood', color: '#9fdc7c', x: 12, z: 24, w: 34.5, d: 34.5, spawn: { x: 27.5, z: 25.2, yaw: 0 }, detail: 'Homes, shops and your delivery route' },
-  { id: 'dome', name: 'Pontiac Dome', short: 'The Dome', color: '#ff6b7a', x: -27.5, z: -72, w: 74, d: 34, spawn: { x: 20, z: -40.2, yaw: Math.PI }, detail: 'The Woogz Store, Game Days and the Halftime Show' },
-  { id: 'blvd', name: 'Woodward Avenue', short: 'Woodward Ave', color: '#ff9b54', x: -27.5, z: -38, w: 74, d: 17.5, spawn: { x: -22.6, z: -21.6, yaw: Math.PI }, detail: 'A four-lane boulevard with shops, a bus stop and busy traffic' },
+  { id: 'dome', name: 'Pontiac Dome', short: 'The Dome', color: '#ff6b7a', x: -27.5, z: -80, w: 74, d: 34, spawn: { x: 20, z: -48.2, yaw: Math.PI }, detail: 'The Woogz Store, Game Days and the Halftime Show' },
+  { id: 'blvd', name: 'Woodward Avenue', short: 'Woodward Ave', color: '#ff9b54', x: -27.5, z: -46, w: 74, d: 17.5, spawn: { x: -22.6, z: -29.6, yaw: Math.PI }, detail: 'A four-lane boulevard with shops, a bus stop and busy traffic' },
 ];
 // The world runs from x = WORLD.x0 to WORLD.x1 (Pike Street continues east to Harbour Row).
 // Oakwood (north-east) and the Skyport (north-west, behind a wall at z = 40.5) push the north edge out to z = 58.5.
 // Woodward Avenue runs along the south edge (z -38..-20.5), reached through a gap in the park wall (x -24..-21).
 // The Skyport is reached along Maple Avenue, through a gate in Oakwood's west wall (x = 12, z 40..43).
 // The Pontiac Dome sits south of Woodward Avenue (z -72..-38), through a gate opposite the east crosswalk (x 17.6..22.4).
-export const WORLD = { x0: -27.5, x1: 46.5, z0: -72, z1: 58.5, zWest: 40.5, xTown: 12 };
+export const WORLD = { x0: -27.5, x1: 46.5, z0: -80, z1: 58.5, zWest: 40.5, xTown: 12 };
 export const SKY_GATE = { z0: 39.9, z1: 43.1 };
 // Oakwood streets: Elm Street runs north from Pike Street (x 26..29), Maple Avenue crosses it (z 40..43).
 export const ELM = { x0: 26, x1: 29, z0: 3, z1: 58.5, cx: 27.5 };
@@ -64,7 +72,7 @@ export const districtById = id => DISTRICTS.find(d => d.id === id);
 export const districtAt = (x, z) => DISTRICTS.find(a => x >= a.x && x <= a.x + a.w && z >= a.z && z <= a.z + a.d) || STREET;
 
 export const RELICS = [
-  { id: 'spool', zone: 'foundry', name: 'First-layer gold', hint: 'The shop kept its very first spool. Look behind the filament rack.', cash: 100, x: -6.4, z: -19.3 },
+  { id: 'spool', zone: 'foundry', name: 'First-layer gold', hint: 'The shop kept its very first spool. Look behind the filament rack.', cash: 100, x: -6.4, z: -27.3 },
   { id: 'tape', zone: 'market', name: 'The 248 mixtape', hint: 'Someone left a mixtape behind the striped market stall.', cash: 150, x: -22.6, z: 19.6 },
   { id: 'car', zone: 'garage', name: 'Pocket pace car', hint: 'A tiny racer is hiding by the back of the blue service lift.', cash: 200, x: 22.8, z: 19.8 },
   { id: 'token', zone: 'vault', name: 'Midnight token', hint: 'Follow the violet conduit beside the vault’s rear cabinets.', cash: 250, x: 8.6, z: 38.4 },
@@ -145,7 +153,7 @@ export const eggById = id => EGGS.find(e => e.id === id);
 export function freshDistrict() {
   const s = DISTRICTS[0].spawn;
   return {
-    view: 'first', pose: { x: s.x, z: s.z, yaw: s.yaw, pitch: 0 }, visited: ['foundry'], patterns: [], relics: [], bossWon: false,
+    view: 'first', mapV: 2, pose: { x: s.x, z: s.z, yaw: s.yaw, pitch: 0, lv: 0 }, visited: ['foundry'], patterns: [], relics: [], bossWon: false,
     boss2Won: false, boss3Won: false, boss4Won: false, boss5Won: false, hardWins: 0, streak: 0, cool: { race: 0, stall: 0 }, best: { race: 0, stall: 0 }, runs: { race: 0, stall: 0 },
   };
 }
@@ -166,8 +174,10 @@ export function restoreDistrict(raw) {
   d.hardWins = num(raw.hardWins); d.streak = num(raw.streak);
   for (const k of ['cool', 'best', 'runs']) for (const a of ['race', 'stall']) d[k][a] = num(raw[k]?.[a]);
   const p = raw.pose;
-  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= -37.5 && p.z <= 58) {
-    d.pose = { x: p.x, z: p.z, yaw: p.yaw, pitch: Math.max(-0.56, Math.min(0.56, Number.isFinite(p.pitch) ? p.pitch : 0)) };
+  if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && p.x >= -27 && p.x <= 46 && p.z >= WORLD.z0 && p.z <= 58) {
+    // Saves from before the promenade (no mapV) stored the old layout: move southern spots to where they are now.
+    const z = raw.mapV >= 2 ? p.z : sz(p.z), lv = raw.mapV >= 2 && p.lv === 1 ? 1 : 0;
+    d.pose = { x: p.x, z, yaw: p.yaw, pitch: Math.max(-0.56, Math.min(0.56, Number.isFinite(p.pitch) ? p.pitch : 0)), lv };
   }
   return d;
 }

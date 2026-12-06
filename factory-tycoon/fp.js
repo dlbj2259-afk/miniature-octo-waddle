@@ -6,7 +6,7 @@ import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
-import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById } from './district.js';
+import { DISTRICTS, RELICS, districtAt, CHANNELS, WORLD, HOUSES, SHOPS, houseById, SEAM, SHIFT, sz, PROMENADE } from './district.js';
 import { buildTown, buildDepot, buildDetails, buildTraffic, updateTown, sedan } from './town.js';
 import { buildEggs, updateEggs } from './eggs.js';
 import { buildChief, buildSerpent, buildKraken, updateBosses, bossAttack, bossHurt, ARENAS } from './bosses3d.js';
@@ -21,17 +21,17 @@ import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updat
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
-  [-5, -13.5], [-8.8, -13.5], [-5, -9], [-8.8, -9], [-5, -4.5], [-8.8, -4.5],
-  [5.5, -11], [9, -11], [5.5, -6.8], [9, -6.8], [5.5, -2.8], [9, -2.8],
+  [-5, -21.5], [-8.8, -21.5], [-5, -17], [-8.8, -17], [-5, -12.5], [-8.8, -12.5],
+  [5.5, -19], [9, -19], [5.5, -14.8], [9, -14.8], [5.5, -10.8], [9, -10.8],
 ];
 const GATES = {
-  foundry: { in: [0, -1.6], out: [0, 1.5] },
+  foundry: { in: [0, -9.6], out: [0, 1.5] },
   market: { in: [-17, 4.6], out: [-17, 1.5] },
   garage: { in: [17, 4.6], out: [17, 1.5] },
   vault: { in: [0, 23.6], out: [0, 20.5] },
   harbor: { in: [37, 4.8], out: [37, 1.5] },
   town: { in: [27.5, 25.2], out: [27.5, 1.5] },
-  blvd: { in: [-22.6, -20.95], out: [-22.6, 1.5] },
+  blvd: { in: [-22.6, -28.95], out: [-22.6, 1.5] },
 };
 // Inside Oakwood, walk along Elm Street (x 27.5) and Maple Avenue (z 41.5) so paths never cut through houses.
 function townLeg(a, b) {
@@ -42,7 +42,7 @@ function townLeg(a, b) {
   pts.push(pb, b);
   return pts;
 }
-const inLot = (x, z) => x > 12.4 && z < -0.6;              // east parking lot / depot
+const inLot = (x, z) => x > 12.4 && z < -8.6;              // east parking lot / depot
 const onElm = (x, z) => z > 3.2 && z < 24 && x > 24 && x < 31;
 const EYE = 1.62, R = 0.3, TAU = Math.PI * 2;
 const DAY_LEN = 480;                               // real seconds per in-game day
@@ -310,7 +310,13 @@ export class FirstPerson {
     this.makeTextures();
     this.buildEnv();
     this.buildSky();
+    // The static city is written in the original (compact) layout; shiftSouth then opens up the promenade.
+    const n0 = this.scene.children.length;
+    this.oldLayout(true);
     this.buildStatic();
+    this.oldLayout(false);
+    this.shiftSouth(n0);
+    this.buildPromenade();
     this.bake();
     this.dyn = new THREE.Group(); this.scene.add(this.dyn);
     this.sig = '';
@@ -676,7 +682,7 @@ export class FirstPerson {
   buildStatic() {
     const T = this.tex;
     // Ground, sidewalks, roads, curbs
-    this.box(-60, -60, 120, 140, -0.2, 0.2, '#b9c0cc', { tex: T.pavers, tile: 2.2, shadow: false });
+    this.box(-60, -90, 120, 170, -0.2, 0.2, '#b9c0cc', { tex: T.pavers, tile: 2.2, shadow: false });
     this.box(-27, 0, 73.5, 3, -0.15, 0.17, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
     this.box(-2.5, 3, 5, 19, -0.15, 0.17, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
     for (let x = -26; x < 46; x += 3) if (Math.abs(x + 0.7) > 3) this.box(x, 1.42, 1.4, 0.16, 0.02, 0.02, '#eed198', { shadow: false });
@@ -707,6 +713,74 @@ export class FirstPerson {
     buildTown(this);
     buildDepot(this);
     buildDetails(this);
+  }
+  // While the static scenery is built, the districts south of Pike Street sit where they were before the promenade.
+  oldLayout(on) {
+    const k = on ? SHIFT : -SHIFT;
+    for (const d of DISTRICTS) if (d.z < SEAM - (on ? SHIFT : 0)) { d.z += k; d.spawn.z += k; }
+    WORLD.z0 += k;
+  }
+  // Move everything built south of Pike Street's curb SHIFT metres further south. Small street furniture by the
+  // curb (lamps, hydrants, the bus stop, a signal) stays where it is; the ground and the long side walls stretch.
+  shiftSouth(n0) {
+    const box = new THREE.Box3(), c = new THREE.Vector3(), sz3 = new THREE.Vector3();
+    const kerb = (x, z, w, d) => z > -1.9 && z < SEAM - 0.1 && w < 3 && d < 1.8 && (x < -12.3 || x > 12.3);
+    for (const o of this.scene.children.slice(n0)) {
+      if (o.userData.south) { o.position.z += SHIFT; o.updateMatrix(); continue; }
+      o.updateMatrixWorld(true);
+      box.setFromObject(o);
+      if (box.isEmpty()) { o.getWorldPosition(c); box.set(c, c); }
+      box.getCenter(c); box.getSize(sz3);
+      const gz0 = -box.max.z, gz1 = -box.min.z, gz = -c.z;
+      if (gz0 < SEAM - 1 && gz1 > SEAM + 1 && gz1 - gz0 > 20 && o.isMesh) {
+        // Straddles the seam: keep the north edge, push the south edge.
+        const k = (gz1 - gz0 + SHIFT) / (gz1 - gz0);
+        o.scale.z *= k; o.position.z = -((gz1 + gz0 - SHIFT) / 2) + (o.position.z - c.z) * k;
+      } else if (gz < SEAM - 0.1 && !kerb(c.x, gz, o.material === this.poolMat ? 1 : sz3.x, o.material === this.poolMat ? 1 : sz3.z)) o.position.z += SHIFT;
+      else continue;
+      o.updateMatrix(); o.updateMatrixWorld(true);
+    }
+    for (const b of this.solids) {
+      const zc = (b.z0 + b.z1) / 2;
+      if (b.z0 < SEAM - 1 && b.z1 > SEAM + 1 && b.z1 - b.z0 > 20) b.z0 -= SHIFT;
+      else if (zc < SEAM - 0.1 && !kerb((b.x0 + b.x1) / 2, zc, b.x1 - b.x0, b.z1 - b.z0)) { b.z0 -= SHIFT; b.z1 -= SHIFT; }
+    }
+    for (const t of this.treeList) t.z = sz(t.z);
+    for (const k of ['fountain', 'stack']) if (this[k]) this[k].z = sz(this[k].z);
+  }
+  // The promenade: a wide paved walk between Pike Street and the Foundry, the park, the depot and the waterfront.
+  buildPromenade() {
+    const T = this.tex, P = PROMENADE, x0 = WORLD.x0, x1 = WORLD.x1;
+    this.box(x0, P.z0, x1 - x0, P.z1 - P.z0 - 0.16, -0.03, 0.06, '#ffffff', { tex: T.pavers, tile: 1.3, shadow: false });
+    // A darker band of stone along the building line, and planted strips with trees and benches.
+    this.box(x0, P.z0, x1 - x0, 0.6, -0.02, 0.06, '#9aa1a8', { tex: T.concrete, tile: 1.2, shadow: false });
+    const gaps = [[-24.3, -20.9], [-3.4, 3.4], [12.6, 27.4]];   // park gate, Foundry gate, depot driveway
+    const open = x => gaps.some(([a, b]) => x > a - 1 && x < b + 1);
+    // The planted strip alternates tree, lamp, tree, bench every 3 m.
+    let k = 0;
+    for (let x = x0 + 2.4; x < x1 - 1.5; x += 3, k++) {
+      if (open(x)) continue;
+      if (k % 2 === 0) {
+        this.box(x - 1.1, -5.4, 2.2, 1.4, -0.02, 0.2, '#7a8088', { tex: T.concrete, tile: 1 });
+        this.box(x - 0.95, -5.25, 1.9, 1.1, 0.18, 0.04, '#ffffff', { tex: T.grass, tile: 1.5, shadow: false });
+        this.tree(x, -4.7, 0.82 + ((k * 7) % 3) * 0.07);
+        this.solids.push({ x0: x - 1.1, z0: -5.4, x1: x + 1.1, z1: -4.0 });
+      } else if (k % 4 === 1) {
+        const { hx, hz } = lamp(this, x, -4.7, 0, 'street', 4.2);
+        const pool = new THREE.Mesh(this.poolGeo ||= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.poolMat);
+        pool.scale.set(6, 1, 6); pool.position.set(hx, 0.05, -hz); pool.renderOrder = 1; this.scene.add(pool);
+      } else bench(this, x, -4.7, Math.PI);
+    }
+    // Crosswalk-style stripes across the walk at the Foundry gate, and a driveway for the vans.
+    for (let i = 0; i < 6; i++) this.box(-2.3 + i * 0.8, P.z0 + 0.6, 0.45, P.z1 - P.z0 - 0.8, 0.03, 0.01, '#e8e2cf', { shadow: false });
+    this.box(18.6, P.z0, 8.8, P.z1 - P.z0 - 0.16, -0.025, 0.065, '#ffffff', { tex: T.asphalt, tile: 4, shadow: false });
+    this.box(13, -0.16, 5.6, 0.16, 0, 0.12, '#b8bcc2');
+    this.box(27.4, -0.16, 1.6, 0.16, 0, 0.12, '#b8bcc2');
+    // Signs pointing the way.
+    this.sign(-1.2, -7.55, 2.2, 0.42, 2.95, signTexture('THE FOUNDRY ↓', { bg: '#1d2a36', fg: '#ffad63', h: 130 }), 'north');
+    this.box(-2.45, -7.62, 0.1, 0.1, 0, 3.2, '#33404c', { solid: true });
+    this.sign(-22.6, -7.55, 3.0, 0.42, 2.95, signTexture('PARK · WOODWARD ↓', { bg: '#1d2a36', fg: '#9fdc7c', h: 130 }), 'north');
+    this.box(-24.25, -7.62, 0.1, 0.1, 0, 3.2, '#33404c', { solid: true });
   }
   buildSkyline() {
     const r = rng(11), T = this.tex;
@@ -1226,7 +1300,7 @@ export class FirstPerson {
     this.workers = [];
     this.clerk = { p: this.person({ shirt: '#3fc4ad', pants: '#24304a', skin: '#d9a17a', hat: '#ff9b54', style: 'tee', seed: 401 }), wave: 0 };
     this.cullList.at(-1).own = true;
-    this.pose3(this.clerk.p, 4.3, -18.85, 0); this.santaHat(this.clerk.p);
+    this.pose3(this.clerk.p, 4.3, -26.85, 0); this.santaHat(this.clerk.p);
     this.buildDog();
     this.chatterT = 6;
   }
@@ -1482,7 +1556,7 @@ export class FirstPerson {
     const s = this.s;
     while (this.workers.length < s.staff) {
       const k = this.workers.length;
-      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33', style: 'long', seed: 300 + k }), x: 2 + k * 0.8, z: -15.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
+      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33', style: 'long', seed: 300 + k }), x: 2 + k * 0.8, z: -23.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
       this.santaHat(this.workers.at(-1).p);
     }
     while (this.workers.length > s.staff) this.scene.remove(this.workers.pop().p.g);
@@ -1517,7 +1591,7 @@ export class FirstPerson {
     c.p.g.visible = !!s.clerk;
     if (c.p.g.visible) {
       this.animate(c.p, dt, 0, 0);
-      this.lookYaw(c.p, 0, Math.hypot(p.x - 4.3, p.z + 18.85) < 6 ? Math.atan2(p.x - 4.3, p.z + 18.85) : Math.sin(this.t * 0.4) * 0.6, dt);
+      this.lookYaw(c.p, 0, Math.hypot(p.x - 4.3, p.z + 26.85) < 6 ? Math.atan2(p.x - 4.3, p.z + 26.85) : Math.sin(this.t * 0.4) * 0.6, dt);
       if (c.wave > 0) { c.wave -= dt; c.p.arms[1].rotation.x = 2.6; c.p.arms[1].rotation.z = 0.3 + Math.sin(this.t * 14) * 0.35; c.p.speak = Math.max(c.p.speak, 0.3); }
       else { const q = Math.sin(this.t * 0.5) > 0.3; c.p.arms[0].rotation.x = c.p.arms[1].rotation.x = q ? 0.75 + Math.sin(this.t * 13) * 0.08 : c.p.arms[1].rotation.x; if (q) c.p.hg.rotation.x = -0.35; }   // tapping away at the shipping terminal
     }
@@ -1534,7 +1608,7 @@ export class FirstPerson {
       const [bx, bz] = FP_BAYS[b];
       tx = bx + (k % 2 ? 0.6 : -0.6); tz = bz + 1.15; face = Math.PI; w.bay = b;
     } else {
-      const spots = [[-6.5, -16.9, Math.PI], [1.6, -16.2, Math.PI / 2], [-8.6, -3.6, 0]];
+      const spots = [[-6.5, -24.9, Math.PI], [1.6, -24.2, Math.PI / 2], [-8.6, -11.6, 0]];
       const sp = spots[Math.floor(Math.random() * spots.length)];
       [tx, tz, face] = sp; w.bay = -1;
     }
@@ -1568,9 +1642,9 @@ export class FirstPerson {
     }
     if (!s.expanded) {
       const st = { kind: 'annex' };
-      D(3.6, -13.5, 0.12, 12.6, 0, 1.1, '#e0a33a', { solid: true, station: st });
-      for (let z = -13; z < -1; z += 1.2) D(3.55, z, 0.22, 0.6, 0.3, 0.5, '#2b333a');
-      const sg = this.sign(3.5, -7, 3.2, 0.6, 1.6, signTexture('ANNEX · ' + money(UPGRADES.expand.cost), { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'west', this.dyn);
+      D(3.6, -21.5, 0.12, 12.6, 0, 1.1, '#e0a33a', { solid: true, station: st });
+      for (let z = -21; z < -9; z += 1.2) D(3.55, z, 0.22, 0.6, 0.3, 0.5, '#2b333a');
+      const sg = this.sign(3.5, -15, 3.2, 0.6, 1.6, signTexture('ANNEX · ' + money(UPGRADES.expand.cost), { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'west', this.dyn);
       sg.userData.station = st; sg.userData.dyn = true; this.pickables.push(sg);
     }
     this.buildAutomation(D);
@@ -1809,7 +1883,7 @@ export class FirstPerson {
     };
     // Supply contract: an overhead monorail carries spools from the rack up the west bay row.
     if (s.supply) {
-      rail(-6.9, -18.0, -3.2, '#5fd48f');
+      rail(-6.9, -26.0, -11.2, '#5fd48f');
       const cols = [...filamentsInUse(s)].map(f => FILAMENTS[f].color);
       for (let i = 0; i < 6; i++) {
         const g = new THREE.Group(); this.dyn.add(g);
@@ -1821,13 +1895,13 @@ export class FirstPerson {
     }
     // Shipping clerk: boxes ride an overhead line down the east row to a robot arm at the belt.
     if (s.clerk) {
-      rail(7.25, -17.2, -2.4, '#ffd166');
-      D(7.0, -17.6, 0.5, 0.5, 1.1, 2.4, '#3a3f4a', { mat: metal('#3a3f4a'), shadow: false });
+      rail(7.25, -25.2, -10.4, '#ffd166');
+      D(7.0, -25.6, 0.5, 0.5, 1.1, 2.4, '#3a3f4a', { mat: metal('#3a3f4a'), shadow: false });
       for (let i = 0; i < 4; i++) {
         const b = new THREE.Mesh(this.geo, this.mat('#c98d53', null, { rough: 0.8 })); b.scale.set(0.45, 0.32, 0.4); this.dyn.add(b);
         this.auto.boxes.push({ m: b, u: i / 4 });
       }
-      this.auto.beltArm = this.robotArm(6.2, -18.55, 0.0, '#ffd166', 1.15);
+      this.auto.beltArm = this.robotArm(6.2, -26.55, 0.0, '#ffd166', 1.15);
     }
     // Bays at level 4+ get a pick-and-place arm on the base; level 5 arms are gold.
     s.machines.forEach((m, i) => {
@@ -1860,13 +1934,13 @@ export class FirstPerson {
     const s = this.s, busy = s.machines.some(m => m.job);
     for (const c of A.carriers) {
       c.u = (c.u + dt * (busy ? 0.07 : 0.025)) % 1;
-      c.g.position.set(-6.9, 0, -(-18.0 + c.u * 14.8));
+      c.g.position.set(-6.9, 0, -(-26.0 + c.u * 14.8));
       c.g.children[2].rotation.x += dt * 2;
     }
     const ready = s.orders.some(o => o.status === 'Ready');
     for (const b of A.boxes) {
       b.u = (b.u + dt * (ready ? 0.12 : 0.04)) % 1;
-      const z = -2.4 - b.u * 14.8;
+      const z = -10.4 - b.u * 14.8;
       b.m.position.set(7.25, 3.12, -z);
       b.m.visible = b.u < 0.97;
     }
@@ -1884,12 +1958,12 @@ export class FirstPerson {
   stations() {
     const s = this.s, out = [];
     const add = (st, x, z, ax, az, label, reach = 2.2) => out.push({ ...st, x, z, ax, az, label, reach });
-    add({ kind: 'desk' }, 4.3, -17.7, 4.3, -16.4, 'Dispatch desk');
-    add({ kind: 'shelf' }, -6.5, -18.2, -6.5, -17.0, 'Filament rack');
-    add({ kind: 'belt' }, 8.9, -18.4, 8.9, -17.2, 'Shipping belt');
+    add({ kind: 'desk' }, 4.3, -25.7, 4.3, -24.4, 'Dispatch desk');
+    add({ kind: 'shelf' }, -6.5, -26.2, -6.5, -25.0, 'Filament rack');
+    add({ kind: 'belt' }, 8.9, -26.4, 8.9, -25.2, 'Shipping belt');
     s.machines.forEach((m, i) => { const [x, z] = FP_BAYS[i]; add({ kind: 'bay', bay: i }, x, z, x, z + 1.85, PRINTERS[m.type].name); });
     if (s.machines.length < capacity(s)) { const [x, z] = FP_BAYS[s.machines.length]; add({ kind: 'pad' }, x, z, x, z + 1.4, 'Build pad'); }
-    if (!s.expanded) add({ kind: 'annex' }, 3.6, -7, 2.6, -7, 'Foundry annex');
+    if (!s.expanded) add({ kind: 'annex' }, 3.6, -15, 2.6, -15, 'Foundry annex');
     add({ kind: 'scan', id: 'market' }, -17, 14.1, -17, 12.6, 'Maker Row blueprints');
     add({ kind: 'scan', id: 'garage' }, 17, 14.1, 17, 12.6, 'Motor Works blueprints');
     add({ kind: 'boss' }, 0, 29.2, 0, 27.9, 'Chief Pontiac.EXE', 2.6);
@@ -1904,7 +1978,7 @@ export class FirstPerson {
     (this.npcs || []).forEach((n, i) => add({ kind: 'npc', id: i }, n.x, n.z, n.x, n.z, n.name, 1.9));
     for (const h of HOUSES) add({ kind: 'house', id: h.id }, h.door[0], h.door[1], h.ax, h.az, h.addr, 2.0);
     for (const sh of SHOPS) add({ kind: 'shop', id: sh.id }, sh.x, sh.z + sh.d / 2, sh.x - 0.95, sh.z + sh.d / 2, sh.name, 2.0);
-    add({ kind: 'depot' }, 18.75, -14.0, 18.75, -12.9, 'Delivery depot', 2.0);
+    add({ kind: 'depot' }, 18.75, -22.0, 18.75, -20.9, 'Delivery depot', 2.0);
     if (this.dog) add({ kind: 'dog' }, this.dog.x, this.dog.z, this.dog.x, this.dog.z, 'Biscuit the dog', 1.7);
     for (const e of this.eggSpots || []) add({ kind: 'egg', id: e.id }, e.x, e.z, e.ax, e.az, 'Something odd…', e.reach);
     return out;
@@ -1919,10 +1993,10 @@ export class FirstPerson {
     // The Dome hangs off Woodward Avenue: along the north sidewalk, over the east crosswalk, through the gate.
     if (from === 'dome' && to === 'dome') {
       const a = inStore(p.x, p.z), b = inStore(tx, tz);
-      return a === b ? [[tx, tz]] : [[-10, -43.8], [tx, tz]];
+      return a === b ? [[tx, tz]] : [[-10, -51.8], [tx, tz]];
     }
-    if (to === 'dome') return [...this.route(20, -20.95, p), [20, -36.5], [20, -40.4], ...(inStore(tx, tz) ? [[-10, -43.8]] : []), [tx, tz]];
-    if (from === 'dome') return [...(inStore(p.x, p.z) ? [[-10, -43.8]] : []), [20, -40.4], [20, -36.5], [20, -20.95], ...this.route(tx, tz, { x: 20, z: -20.95 })];
+    if (to === 'dome') return [...this.route(20, -28.95, p), [20, -44.5], [20, -48.4], ...(inStore(tx, tz) ? [[-10, -51.8]] : []), [tx, tz]];
+    if (from === 'dome') return [...(inStore(p.x, p.z) ? [[-10, -51.8]] : []), [20, -48.4], [20, -44.5], [20, -28.95], ...this.route(tx, tz, { x: 20, z: -28.95 })];
     if (from === 'sky' && to === 'sky') return [[tx, tz]];
     if (to === 'sky') return [...this.route(12.9, 41.5, p), [10.4, 41.6], [tx, tz]];
     if (from === 'sky') return [[10.4, 41.6], [12.9, 41.5], ...this.route(tx, tz, { x: 12.9, z: 41.5 })];
@@ -1947,62 +2021,87 @@ export class FirstPerson {
     pts.push([tx, tz]);
     return pts;
   }
+  // A 0.4 m walkability grid over the whole map: every solid is stamped in, grown by a player's radius plus a little
+  // elbow room. Rebuilt whenever the solids change (printers, the annex wall, …).
+  // A tighter grid (just the radius) is used to squeeze out of tight spots, like the gap behind the filament rack.
+  walkGrid(tight = false) {
+    const key = this.solids.length + ':' + this.sig, G = (this.wGrids ||= {}), k = tight ? 't' : 'n';
+    if (G[k]?.key === key) return G[k];
+    const C = 0.4, X0 = WORLD.x0, Z0 = WORLD.z0, W = Math.ceil((WORLD.x1 - X0) / C), H = Math.ceil((WORLD.z1 - Z0) / C), r = R + (tight ? 0.02 : 0.12);
+    const free = new Uint8Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C; free[j * W + i] = x - r < -27.2 || x + r > WORLD.x1 - 0.3 || z - r < WORLD.z0 + 0.6 || z + r > WORLD.z1 - 0.6 ? 0 : 1; }
+    for (const b of this.solids) {
+      const i0 = Math.max(0, Math.ceil((b.x0 - r - X0) / C - 0.5)), i1 = Math.min(W - 1, Math.floor((b.x1 + r - X0) / C - 0.5));
+      const j0 = Math.max(0, Math.ceil((b.z0 - r - Z0) / C - 0.5)), j1 = Math.min(H - 1, Math.floor((b.z1 + r - Z0) / C - 0.5));
+      for (let j = j0; j <= j1; j++) free.fill(0, j * W + i0, j * W + i1 + 1);
+    }
+    return (G[k] = { key, X0, Z0, C, W, H, free, tight });
+  }
   // True when a player-sized body (plus a little elbow room) can walk the straight line from a to b.
   clearLine(ax, az, bx, bz) {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2);
     for (let i = 1; i <= n; i++) if (this.collide(ax + (bx - ax) * i / n, az + (bz - az) * i / n, R + 0.12)) return false;
     return true;
   }
-  // Inside the Foundry the printer benches fill up row by row (and the annex wall splits the floor until it opens),
-  // so a straight line between two spots can run into a bench. Any blocked leg that starts or ends in the building
-  // is re-planned on a 0.4 m walkability grid (breadth-first), then pulled taut so the walk stays smooth.
-  foundryGrid() {
-    const key = this.solids.length + ':' + this.s.machines.length + ':' + !!this.s.expanded;
-    if (this.fGrid?.key === key) return this.fGrid;
-    const X0 = -12, Z0 = -20, C = 0.4, W = 60, H = 50, free = new Uint8Array(W * H);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) free[j * W + i] = this.collide(X0 + (i + 0.5) * C, Z0 + (j + 0.5) * C, R + 0.12) ? 0 : 1;
-    return (this.fGrid = { key, X0, Z0, C, W, H, free });
-  }
-  planFoundry(ax, az, bx, bz) {
-    const G = this.foundryGrid(), { X0, Z0, C, W, H, free } = G;
+  // Benches, walls, trees and fountains can stand between two waypoints, so a straight line between them may be
+  // blocked. Any blocked leg is re-planned on the walkability grid (breadth-first), then pulled taut so it stays smooth.
+  planPath(ax, az, bx, bz, tight = false) {
+    const G = this.walkGrid(tight), { X0, Z0, C, W, H, free } = G;
     const cell = (x, z) => {   // nearest walkable cell to a point (the point itself may sit against a bench)
       const ci = Math.floor((x - X0) / C), cj = Math.floor((z - Z0) / C);
-      let best = -1, bd = 1e9;
-      for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
+      const near = [];
+      for (let dj = -4; dj <= 4; dj++) for (let di = -4; di <= 4; di++) {
         const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= W || j >= H || !free[j * W + i]) continue;
-        const d = di * di + dj * dj; if (d < bd) { bd = d; best = j * W + i; }
+        near.push([di * di + dj * dj, j * W + i, X0 + (i + 0.5) * C, Z0 + (j + 0.5) * C]);
       }
-      return best;
+      near.sort((a, b) => a[0] - b[0]);
+      // Prefer the nearest cell a body can actually step to (not one on the far side of a shelf).
+      const reach = ([, , cx, cz]) => { const n = Math.ceil(Math.hypot(cx - x, cz - z) / 0.1); for (let k = 1; k <= n; k++) if (this.collide(x + (cx - x) * k / n, z + (cz - z) * k / n, R - 0.04)) return false; return true; };
+      return (near.find(reach) || [0, -1])[1];
     };
     const s0 = cell(ax, az), s1 = cell(bx, bz);
-    if (s0 < 0 || s1 < 0) return null;
-    const prev = new Int32Array(W * H).fill(-1), q = [s0]; prev[s0] = s0;
-    for (let h = 0; h < q.length && prev[s1] < 0; h++) {
-      const c = q[h], i = c % W, j = (c / W) | 0;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    if (s0 < 0 || s1 < 0) return tight ? null : this.planPath(ax, az, bx, bz, true);
+    const prev = (this.wPrev && this.wPrev.length === W * H) ? this.wPrev.fill(-1) : (this.wPrev = new Int32Array(W * H).fill(-1));
+    const q = this.wQ && this.wQ.length === W * H ? this.wQ : (this.wQ = new Int32Array(W * H));
+    let qh = 0, qt = 0; q[qt++] = s0; prev[s0] = s0;
+    const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    while (qh < qt && prev[s1] < 0) {
+      const c = q[qh++], i = c % W, j = (c / W) | 0;
+      for (const [di, dj] of N8) {
         const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
         const n = nj * W + ni;
         if (!free[n] || prev[n] >= 0 || (di && dj && (!free[j * W + ni] || !free[nj * W + i]))) continue;
-        prev[n] = c; q.push(n);
+        prev[n] = c; q[qt++] = n;
       }
     }
-    if (prev[s1] < 0) return null;
-    const cells = []; for (let c = s1; ; c = prev[c]) { cells.unshift([X0 + (c % W + 0.5) * C, Z0 + (((c / W) | 0) + 0.5) * C]); if (c === s0) break; }
-    cells.push([bx, bz]);
+    if (prev[s1] < 0) return tight ? null : this.planPath(ax, az, bx, bz, true);
+    const cells = []; for (let c = s1; ; c = prev[c]) { cells.push([X0 + (c % W + 0.5) * C, Z0 + (((c / W) | 0) + 0.5) * C]); if (c === s0) break; }
+    cells.reverse(); cells.push([bx, bz]);
     // String-pull: from each kept point, jump to the furthest point still in straight-line reach.
     const out = []; let cx = ax, cz = az, k = 0;
     while (k < cells.length - 1) {
-      let far = k; for (let m = cells.length - 1; m > k; m--) if (this.clearLine(cx, cz, cells[m][0], cells[m][1])) { far = m; break; }
-      if (far === k) far = k + 1;
+      let far = k + 1;
+      for (let m = cells.length - 1; m > k + 1; m--) if (this.gridClear(cx, cz, cells[m][0], cells[m][1], tight) && (tight || this.clearLine(cx, cz, cells[m][0], cells[m][1]))) { far = m; break; }
       [cx, cz] = cells[far]; out.push(cells[far]); k = far;
     }
     return out;
   }
+  // Straight-line check on the walkability grid (cheap). The first and last half metre are not checked: walk
+  // targets often sit right against a counter or a bench.
+  gridClear(ax, az, bx, bz, tight = false) {
+    const { X0, Z0, C, W, H, free } = this.walkGrid(tight), L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 0.2);
+    for (let i = 1; i < n; i++) {
+      const d = i * 0.2; if (d < 0.5 || L - d < 0.5) continue;
+      const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, ci = Math.floor((x - X0) / C), cj = Math.floor((z - Z0) / C);
+      if (ci < 0 || cj < 0 || ci >= W || cj >= H || !free[cj * W + ci]) return false;
+    }
+    return true;
+  }
   unblock(pts, p = this.pose) {
-    const out = [], inFoundry = (x, z) => x > -12 && x < 12 && z > -20 && z < 0;
+    const out = [];
     let cx = p.x, cz = p.z;
     for (const [x, z] of pts) {
-      const plan = (inFoundry(cx, cz) || inFoundry(x, z)) && !this.clearLine(cx, cz, x, z) && this.planFoundry(cx, cz, x, z);
+      const plan = !(this.gridClear(cx, cz, x, z) && this.clearLine(cx, cz, x, z)) && this.planPath(cx, cz, x, z);
       if (plan) out.push(...plan); else out.push([x, z]);
       cx = x; cz = z;
     }
@@ -2045,7 +2144,7 @@ export class FirstPerson {
     const g = new THREE.Group();
     const b = new THREE.Mesh(this.geo, this.mat('#c98d53')); b.scale.set(0.5, 0.36, 0.42); b.castShadow = true; g.add(b);
     const tape = new THREE.Mesh(this.geo, this.mat('#ffd27a')); tape.scale.set(0.08, 0.365, 0.425); g.add(tape);
-    g.position.set(6.9, 0.97, 18.4); this.scene.add(g);
+    g.position.set(6.9, 0.97, 26.4); this.scene.add(g);
     this.movers.push({ g, t: 0 });
     if (byClerk) this.clerk.wave = 1.2;
   }
@@ -2054,9 +2153,9 @@ export class FirstPerson {
     const P = this.pose;
     if ((kind === 'boss' || kind === 'franchise') && (this.night || 0) > 0.4) startFireworks(this, 25, 1.4);
     if (kind === 'level' || kind === 'boss') this.cheer(kind === 'boss' ? null : P.x, kind === 'boss' ? null : P.z, 16);
-    else if (kind === 'ship' && Math.random() < 0.35) this.cheer(x ?? 11, z ?? -18.4, 12);
+    else if (kind === 'ship' && Math.random() < 0.35) this.cheer(x ?? 11, z ?? -26.4, 12);
     else if (kind === 'relic') this.cheer(P.x, P.z, 10);
-    if (kind === 'ship') this.confetti.burst(x ?? 11, 1.4, z ?? -18.4, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9'], 50, 2.2, 3.4, 2.2);
+    if (kind === 'ship') this.confetti.burst(x ?? 11, 1.4, z ?? -26.4, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9'], 50, 2.2, 3.4, 2.2);
     if (kind === 'level') for (let i = 0; i < 4; i++) this.confetti.burst(P.x + Math.sin(P.yaw) * 2.2 + (i - 1.5) * 0.7, 2.6, P.z + Math.cos(P.yaw) * 2.2, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9', '#ffffff'], 60, 2.6, 2.6, 3);
     if (kind === 'ready' || kind === 'buy') this.sparks.burst(x, 1.9, z, kind === 'buy' ? ['#ffb05c', '#ffe1a8'] : ['#ffd166', '#ffb05c'], 50, 2.4, 3.2, 0.9);
     if (kind === 'relic' || kind === 'boss') this.sparks.burst(x ?? P.x, kind === 'boss' ? 6 : 0.6, z ?? P.z, ['#c77dff', '#ffd166', '#79e7db'], 120, 3.5, 4.5, 1.4);
@@ -2214,7 +2313,7 @@ export class FirstPerson {
         const step = Math.floor(this.stepDist / 0.8);
         if (step !== this.stepN && !this.airY) {
           this.stepN = step;
-          const inside = p.x > -12 && p.x < 12 && p.z > -20 && p.z < 0;
+          const inside = p.x > -12 && p.x < 12 && p.z > -28 && p.z < -8;
           this.game.onStep?.(inside ? 'floor' : WX.snow.value > 0.3 ? 'snow' : WX.wet.value > 0.3 ? 'wet' : 'street');
         }
         if (this.path.length && moved < top * dt * 0.15) {
@@ -2520,7 +2619,7 @@ export class FirstPerson {
     if (!s.district.patterns.includes('market')) push(-17, 2.4, 14.1, 'Scan blueprints', 'scan');
     if (!s.district.patterns.includes('garage')) push(17, 2.4, 14.1, 'Scan blueprints', 'scan');
     const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);
-    if (carried && !carried.town) push(8.9, 2.2, -18.4, 'Drop box here · +10%', 'ready');
+    if (carried && !carried.town) push(8.9, 2.2, -26.4, 'Drop box here · +10%', 'ready');
     // Oakwood: who is waiting for what, vans on the road, and the door to drop a carried box at.
     for (const o of s.orders) {
       if (!o.town) continue;

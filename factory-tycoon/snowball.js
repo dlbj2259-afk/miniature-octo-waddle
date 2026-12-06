@@ -9,7 +9,7 @@ const MAT = new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9 })
 const G = 9.8;
 
 export const canThrow = f => WX.snow.value > 0.3 && !inFoundry(f.pose);
-const inFoundry = p => p.x > -12 && p.x < 12 && p.z > -20 && p.z < 0;
+const inFoundry = p => p.x > -12 && p.x < 12 && p.z > -28 && p.z < -8;
 
 export function throwSnowball(f) {
   if (!canThrow(f)) return false;

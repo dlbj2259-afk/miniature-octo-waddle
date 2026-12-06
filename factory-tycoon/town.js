@@ -13,8 +13,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Lanes (right-hand traffic). Pike: eastbound z 0.85, westbound z 2.15.
 // Elm: northbound x 28.25, southbound x 26.75. Maple: eastbound z 40.75, westbound z 42.25.
 export const LANES = { pikeE: 0.85, pikeW: 2.15, elmN: 28.25, elmS: 26.75, mapleE: 40.75, mapleW: 42.25 };
-export const VAN_SLOTS = [21, 23.3, 25.6];      // x of each parking bay in front of the depot (z ≈ -12)
-const VAN_PARK_Z = -12;
+export const VAN_SLOTS = [21, 23.3, 25.6];      // x of each parking bay in front of the depot (z ≈ -20)
+const VAN_PARK_Z = -20;
 
 function textTex(lines, { w = 512, h = 128, bg = '#1d2a36', fg = '#ffffff', font = 'Inter, system-ui, sans-serif', border = '', sizes = [0.5, 0.24], weights = [900, 700] } = {}) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;

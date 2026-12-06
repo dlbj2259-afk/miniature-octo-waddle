@@ -2,7 +2,7 @@
 // buildEggs/updateEggs run inside the first-person view; createEggs is the game-side logic (rewards, journal).
 import * as THREE from './vendor/three.module.min.js';
 import { roundedBox } from './fp.js';
-import { EGGS, EGG_PAY, eggById, HOUSES } from './district.js';
+import { EGGS, EGG_PAY, eggById, HOUSES, sz } from './district.js';
 
 // [x, z, approach x, approach z]: checked against the walk grid so every spot can be reached.
 const GNOME_SPOTS = [[16.6, 51.0, 16.6, 50.0], [24.8, 45.1, 25.8, 45.1], [36.4, 56.8, 36.4, 55.8], [44.6, 38.6, 43.6, 39.2], [12.9, 33.6, 11.9, 33.6]];
@@ -16,7 +16,9 @@ function canvasTex(draw, w = 256, h = 128) {
 export function buildEggs(f) {
   const spots = f.eggSpots = [], fx = f.eggFx = {};
   const M = (c, o = {}) => f.mat(c, o.glow ? (o.e || c) : null, { rough: o.rough ?? 0.6, metal: o.metal ?? 0.05, glow: o.glow });
+  // Spots south of Pike Street are listed in the original layout: sz() moves them south with the scenery.
   const spot = (id, x, z, ax = x, az = z, reach = 2.0, y = 0) => {
+    z = sz(z); az = sz(az);
     const g = new THREE.Group(); g.position.set(x, y, -z); f.scene.add(g); f.cullable(g);
     const e = { id, x, z, ax, az, reach, g }; spots.push(e); return g;
   };

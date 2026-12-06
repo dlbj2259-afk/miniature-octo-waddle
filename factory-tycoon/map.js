@@ -1,6 +1,6 @@
 // The district map: a live, top-down drawing of Pontiac — roads, buildings, water, parks, Oakwood's houses,
 // vans and traffic on the move, neighbours, delivery pins and the player. Drawn on a HiDPI canvas.
-import { DISTRICTS, HOUSES, SHOPS, WORLD, houseById } from './district.js';
+import { DISTRICTS, HOUSES, SHOPS, WORLD, houseById, sz, PROMENADE } from './district.js';
 
 const X0 = WORLD.x0 - 0.5, X1 = WORLD.x1 + 0.5, Z0 = WORLD.z0 - 0.5, Z1 = WORLD.z1 + 0.5;
 export const MAP_W = 760, MAP_H = Math.round(MAP_W * (Z1 - Z0) / (X1 - X0));
@@ -30,51 +30,56 @@ function drawBase(W, H, dpr) {
   c.fillStyle = '#1b2a33'; c.fillRect(0, 0, W, H);
   fillRect(c, P, X0, Z0, X1 - X0, WORLD.zWest + 0.5 - Z0, '#c9c5bb');
   fillRect(c, P, X0, WORLD.zWest, X1 - X0, Z1 - WORLD.zWest, '#c9c5bb');
+  // The scenery below is listed in the original compact layout; Q moves anything south of Pike Street down
+  // to where it is now, past the promenade.
+  const Q = { ...P, y: z => P.y(sz(z)) };
+  fillRect(c, P, X0, PROMENADE.z0, X1 - X0, PROMENADE.z1 - PROMENADE.z0, '#ddd5c6');
+  for (let x = WORLD.x0 + 2.4; x < WORLD.x1 - 1.5; x += 6) if (!(x > -25.3 && x < -19.9) && !(x > -4.4 && x < 4.4) && !(x > 11.6 && x < 28.4)) { c.fillStyle = '#4f8a4a'; c.beginPath(); c.arc(P.x(x), P.y(-4.7), 0.9 * P.K, 0, Math.PI * 2); c.fill(); }
   // Parks and lawns
   const grass = '#8fbf6a', grass2 = '#7fb35e';
-  fillRect(c, P, -26.5, -19, 13.5, 17.5, grass);
-  for (const [x, z, w, d] of [[12.2, 24.2, 12.4, 14.4], [36.2, 24.2, 10.1, 14.4], [12.2, 44.4, 12.4, 13.8], [30.4, 44.4, 15.9, 13.8]]) fillRect(c, P, x, z, w, d, grass2);
+  fillRect(c, Q, -26.5, -19, 13.5, 17.5, grass);
+  for (const [x, z, w, d] of [[12.2, 24.2, 12.4, 14.4], [36.2, 24.2, 10.1, 14.4], [12.2, 44.4, 12.4, 13.8], [30.4, 44.4, 15.9, 13.8]]) fillRect(c, Q, x, z, w, d, grass2);
   // Water: the waterfront, the harbour basin and the Oakwood pond
   const water = '#3f8fbf';
-  fillRect(c, P, 27.6, -19.8, 18.8, 18.9, water);
-  fillRect(c, P, 38.5, 8, 6.2, 13.7, '#2f7aa8');
-  c.fillStyle = water; c.beginPath(); c.ellipse(P.x(41), P.y(28.9), 4.1 * P.K, 3.3 * P.K, 0, 0, Math.PI * 2); c.fill();
+  fillRect(c, Q, 27.6, -19.8, 18.8, 18.9, water);
+  fillRect(c, Q, 38.5, 8, 6.2, 13.7, '#2f7aa8');
+  c.fillStyle = water; c.beginPath(); c.ellipse(Q.x(41), Q.y(28.9), 4.1 * Q.K, 3.3 * Q.K, 0, 0, Math.PI * 2); c.fill();
   c.fillStyle = 'rgba(255,255,255,.18)';
-  for (let i = 0; i < 26; i++) { const x = 28.5 + (i * 7.3) % 17, z = -19 + (i * 5.1) % 17.5; c.fillRect(P.x(x), P.y(z), 6, 1.2); }
-  fillRect(c, P, 37.2, 51, 8.4, 6.8, '#3d6f8f');                                     // basketball court
-  fillRect(c, P, 13, -19.6, 13.6, 18.6, '#5d646c');                                  // parking lot
-  for (let x = 14; x < 26; x += 2.6) fillRect(c, P, x, -12.8, 0.12, 5, '#e8e4dc');
+  for (let i = 0; i < 26; i++) { const x = 28.5 + (i * 7.3) % 17, z = -19 + (i * 5.1) % 17.5; c.fillRect(Q.x(x), Q.y(z), 6, 1.2); }
+  fillRect(c, Q, 37.2, 51, 8.4, 6.8, '#3d6f8f');                                     // basketball court
+  fillRect(c, Q, 13, -19.6, 13.6, 18.6, '#5d646c');                                  // parking lot
+  for (let x = 14; x < 26; x += 2.6) fillRect(c, Q, x, -12.8, 0.12, 5, '#e8e4dc');
   // Roads
   const road = '#4a525b', line = '#eed198';
-  for (const [x, z, w, d] of [[-27, 0, 73.5, 3], [-2.5, 3, 5, 19], [26, 3, 3, 55.5], [12, 40, 34.5, 3], [4, 40.6, 8.2, 2.6]]) fillRect(c, P, x, z, w, d, road);
+  for (const [x, z, w, d] of [[-27, 0, 73.5, 3], [-2.5, 3, 5, 19], [26, 3, 3, 55.5], [12, 40, 34.5, 3], [4, 40.6, 8.2, 2.6]]) fillRect(c, Q, x, z, w, d, road);
   c.strokeStyle = line; c.lineWidth = 1.2; c.setLineDash([5, 5]); c.beginPath();
-  c.moveTo(P.x(-27), P.y(1.5)); c.lineTo(P.x(46.5), P.y(1.5));
-  c.moveTo(P.x(0), P.y(3)); c.lineTo(P.x(0), P.y(22));
-  c.moveTo(P.x(27.5), P.y(3)); c.lineTo(P.x(27.5), P.y(58.5));
-  c.moveTo(P.x(12), P.y(41.5)); c.lineTo(P.x(46.5), P.y(41.5));
+  c.moveTo(Q.x(-27), Q.y(1.5)); c.lineTo(Q.x(46.5), Q.y(1.5));
+  c.moveTo(Q.x(0), Q.y(3)); c.lineTo(Q.x(0), Q.y(22));
+  c.moveTo(Q.x(27.5), Q.y(3)); c.lineTo(Q.x(27.5), Q.y(58.5));
+  c.moveTo(Q.x(12), Q.y(41.5)); c.lineTo(Q.x(46.5), Q.y(41.5));
   c.stroke(); c.setLineDash([]);
   // Woodward Avenue: sidewalks, four lanes, a planted median and storefronts on the south side.
-  fillRect(c, P, -27.5, -38, 74, 17.5, '#b9b3a6');
-  fillRect(c, P, -27.5, -32.6, 74, 9.8, road);
-  fillRect(c, P, -27.5, -28.0, 74, 0.6, '#6f9a52');
-  for (let x = -27.2, i = 0; x < 42.5; i++) { const w = 7.6 + (i % 3) * 1.4; if (x + w > 17.4 && x < 22.6) { x = 22.6; i--; continue; } fillRect(c, P, x, -37.8, w - 0.3, 3, ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'][i % 8]); x += w; }
+  fillRect(c, Q, -27.5, -38, 74, 17.5, '#b9b3a6');
+  fillRect(c, Q, -27.5, -32.6, 74, 9.8, road);
+  fillRect(c, Q, -27.5, -28.0, 74, 0.6, '#6f9a52');
+  for (let x = -27.2, i = 0; x < 42.5; i++) { const w = 7.6 + (i % 3) * 1.4; if (x + w > 17.4 && x < 22.6) { x = 22.6; i--; continue; } fillRect(c, Q, x, -37.8, w - 0.3, 3, ['#c98d53', '#8b93a8', '#e6e2d8', '#a49c92', '#b5543c', '#7f8ba0', '#d9c8ff', '#f3e3c3'][i % 8]); x += w; }
   c.strokeStyle = '#f4f0e4'; c.lineWidth = 1; c.setLineDash([4, 5]); c.beginPath();
-  for (const z of [-25.3, -30.2]) { c.moveTo(P.x(-27.5), P.y(z)); c.lineTo(P.x(46.5), P.y(z)); }
+  for (const z of [-25.3, -30.2]) { c.moveTo(Q.x(-27.5), Q.y(z)); c.lineTo(Q.x(46.5), Q.y(z)); }
   c.stroke(); c.setLineDash([]);
-  fillRect(c, P, -23.4, -20.6, 1.6, 7, '#d9d2c2');
+  fillRect(c, Q, -23.4, -20.6, 1.6, 7, '#d9d2c2');
   // Pontiac Dome: plaza, stadium, Woogz Store, parking and the gate from Woodward Avenue.
-  fillRect(c, P, -27.5, -72, 74, 34, '#cfc8ba');
-  fillRect(c, P, -27.5, -72, 4, 30, grass);
-  fillRect(c, P, 32.5, -70.5, 13.6, 29.5, '#5d646c');
-  for (let z = -69; z < -42; z += 3) { fillRect(c, P, 33, z, 4.6, 0.12, '#e8e4dc'); fillRect(c, P, 41.4, z, 4.6, 0.12, '#e8e4dc'); }
-  fillRect(c, P, 17.6, -46, 4.8, 8, '#e3dccd'); fillRect(c, P, -16, -45.2, 33.6, 3.2, '#e3dccd');
-  c.fillStyle = '#f4f6f8'; c.beginPath(); c.arc(P.x(18), P.y(-58), 12.4 * P.K, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = '#aeb7c2'; c.lineWidth = 2; for (const r of [12.4, 9.8, 6.6]) { c.beginPath(); c.arc(P.x(18), P.y(-58), r * P.K, 0, Math.PI * 2); c.stroke(); }
-  c.strokeStyle = '#ffd166'; c.lineWidth = 2.5; c.beginPath(); c.arc(P.x(18), P.y(-58), 6.6 * P.K, 0, Math.PI * 2); c.stroke();
-  fillRect(c, P, -16, -54, 12, 9, '#ff9b54'); fillRect(c, P, -15.6, -53.6, 11.2, 8.2, '#c98d53');
-  fillRect(c, P, 1, -44.6, 6, 2, '#1d2a36');
-  fillRect(c, P, 25.6, -41, 3.8, 2, '#e04f5f');
-  fillRect(c, P, 17.6, -38.3, 4.8, 0.3, '#ffd166');
+  fillRect(c, Q, -27.5, -72, 74, 34, '#cfc8ba');
+  fillRect(c, Q, -27.5, -72, 4, 30, grass);
+  fillRect(c, Q, 32.5, -70.5, 13.6, 29.5, '#5d646c');
+  for (let z = -69; z < -42; z += 3) { fillRect(c, Q, 33, z, 4.6, 0.12, '#e8e4dc'); fillRect(c, Q, 41.4, z, 4.6, 0.12, '#e8e4dc'); }
+  fillRect(c, Q, 17.6, -46, 4.8, 8, '#e3dccd'); fillRect(c, Q, -16, -45.2, 33.6, 3.2, '#e3dccd');
+  c.fillStyle = '#f4f6f8'; c.beginPath(); c.arc(Q.x(18), Q.y(-58), 12.4 * Q.K, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#aeb7c2'; c.lineWidth = 2; for (const r of [12.4, 9.8, 6.6]) { c.beginPath(); c.arc(Q.x(18), Q.y(-58), r * Q.K, 0, Math.PI * 2); c.stroke(); }
+  c.strokeStyle = '#ffd166'; c.lineWidth = 2.5; c.beginPath(); c.arc(Q.x(18), Q.y(-58), 6.6 * Q.K, 0, Math.PI * 2); c.stroke();
+  fillRect(c, Q, -16, -54, 12, 9, '#ff9b54'); fillRect(c, Q, -15.6, -53.6, 11.2, 8.2, '#c98d53');
+  fillRect(c, Q, 1, -44.6, 6, 2, '#1d2a36');
+  fillRect(c, Q, 25.6, -41, 3.8, 2, '#e04f5f');
+  fillRect(c, Q, 17.6, -38.3, 4.8, 0.3, '#ffd166');
   // Districts: floor colour, walls and a name
   for (const a of DISTRICTS) {
     if (a.id === 'town' || a.id === 'blvd' || a.id === 'dome') continue;
@@ -83,7 +88,7 @@ function drawBase(W, H, dpr) {
   }
   // Foundry printer floor hints, harbour containers, vault core
   c.fillStyle = 'rgba(40,28,18,.35)';
-  for (const [x, z] of [[-5, -13.5], [-8.8, -13.5], [-5, -9], [-8.8, -9], [-5, -4.5], [-8.8, -4.5], [5.5, -11], [9, -11], [5.5, -6.8], [9, -6.8], [5.5, -2.8], [9, -2.8]]) c.fillRect(P.x(x - 0.9), P.y(z + 0.9), 1.8 * P.K, 1.8 * P.K);
+  for (const [x, z] of [[-5, -13.5], [-8.8, -13.5], [-5, -9], [-8.8, -9], [-5, -4.5], [-8.8, -4.5], [5.5, -11], [9, -11], [5.5, -6.8], [9, -6.8], [5.5, -2.8], [9, -2.8]]) c.fillRect(Q.x(x - 0.9), Q.y(z + 0.9), 1.8 * Q.K, 1.8 * Q.K);
   for (const [z, col] of [[20.2, '#e04f5f'], [18.5, '#3fc4ad'], [16.8, '#f0a830']]) fillRect(c, P, 29.4, z, 3.6, 1.5, col);
   c.fillStyle = '#7a3fa8'; c.beginPath(); c.arc(P.x(0), P.y(32), 2.2 * P.K, 0, Math.PI * 2); c.fill();
   // Skyport: hangar, lab, launch control, pad
@@ -91,8 +96,8 @@ function drawBase(W, H, dpr) {
   c.fillStyle = '#9aa1a8'; c.beginPath(); c.arc(P.x(-20.5), P.y(52.5), 4.2 * P.K, 0, Math.PI * 2); c.fill();
   c.strokeStyle = '#f7c948'; c.lineWidth = 2; c.beginPath(); c.arc(P.x(-1.5), P.y(45.2), 1.6 * P.K, 0, Math.PI * 2); c.stroke();
   // Depot and truck
-  fillRect(c, P, 19.2, -19.4, 7.2, 4.8, '#24456e');
-  fillRect(c, P, 12.4, -19.5, 5.7, 2.2, '#eef0f2');
+  fillRect(c, Q, 19.2, -19.4, 7.2, 4.8, '#24456e');
+  fillRect(c, Q, 12.4, -19.5, 5.7, 2.2, '#eef0f2');
   // Oakwood: houses with roofs, shops with awnings, gazebo, garden
   for (const h of HOUSES) {
     fillRect(c, P, h.x - 0.25, h.z - 0.25, h.w + 0.5, h.d + 0.5, 'rgba(0,0,0,.18)');
@@ -109,20 +114,21 @@ function drawBase(W, H, dpr) {
   // Trees as dots
   c.fillStyle = '#4f8a4a';
   for (const [x, z] of [[-24.5, -16], [-16, -15.5], [-24, -9], [-15.5, -8.5], [-24.5, -3.5], [-16.5, -3], [-5.5, 6], [-5.5, 12], [-5.5, 18], [5.5, 6], [5.5, 12], [5.5, 18], [-24, 26], [-13, 25], [-24, 36],
-    [24.0, 26.4], [24.0, 32.2], [13.0, 32.6], [21.4, 24.9], [24.2, 50.0], [45.4, 50.0], [36.6, 50.1], [18.6, 49.9], [12.9, 39.0], [45.6, 39.0], [36.4, 39.1]]) { c.beginPath(); c.arc(P.x(x), P.y(z), 1.1 * P.K, 0, Math.PI * 2); c.fill(); }
+    [24.0, 26.4], [24.0, 32.2], [13.0, 32.6], [21.4, 24.9], [24.2, 50.0], [45.4, 50.0], [36.6, 50.1], [18.6, 49.9], [12.9, 39.0], [45.6, 39.0], [36.4, 39.1]]) { c.beginPath(); c.arc(Q.x(x), Q.y(z), 1.1 * Q.K, 0, Math.PI * 2); c.fill(); }
   // Labels
   for (const a of DISTRICTS) {
     if (a.id === 'town') { label(c, 'OAKWOOD', P.x(37.5), P.y(55.6), { size: 13, color: '#e9ffd8' }); continue; }
-    if (a.id === 'blvd') { label(c, 'WOODWARD AVE', P.x(9.5), P.y(-27.7), { size: 13, color: '#ffe7b0' }); continue; }
-    if (a.id === 'dome') { label(c, 'PONTIAC DOME', P.x(18), P.y(-58), { size: 13, color: '#1d2a36', halo: 'rgba(255,255,255,.85)' }); label(c, 'Woogz Store', P.x(-10), P.y(-49.5), { size: 10 }); label(c, 'Parking', P.x(39.3), P.y(-56), { size: 9, color: '#dff0ff' }); continue; }
+    if (a.id === 'blvd') { label(c, 'WOODWARD AVE', Q.x(9.5), Q.y(-27.7), { size: 13, color: '#ffe7b0' }); continue; }
+    if (a.id === 'dome') { label(c, 'PONTIAC DOME', Q.x(18), Q.y(-58), { size: 13, color: '#1d2a36', halo: 'rgba(255,255,255,.85)' }); label(c, 'Woogz Store', Q.x(-10), Q.y(-49.5), { size: 10 }); label(c, 'Parking', Q.x(39.3), Q.y(-56), { size: 9, color: '#dff0ff' }); continue; }
     label(c, a.short.toUpperCase(), P.x(a.x + a.w / 2), P.y(a.z + a.d / 2), { size: 13 });
   }
   label(c, 'PIKE ST', P.x(-21), P.y(1.5), { size: 9, color: '#ffe7b0' });
+  label(c, 'Promenade', P.x(8), P.y(-2.4), { size: 8, color: '#6b5a40', halo: 'rgba(255,255,255,.6)' });
   label(c, 'ELM ST', P.x(27.5), P.y(12), { size: 9, color: '#ffe7b0' });
   label(c, 'MAPLE AVE', P.x(19), P.y(41.5), { size: 9, color: '#ffe7b0' });
-  label(c, 'Park', P.x(-20), P.y(-12.5), { size: 10, color: '#effbe2' });
-  label(c, 'Waterfront', P.x(37), P.y(-12), { size: 10, color: '#dff4ff' });
-  label(c, 'Depot', P.x(22.8), P.y(-17), { size: 9, color: '#dff0ff' });
+  label(c, 'Park', Q.x(-20), Q.y(-12.5), { size: 10, color: '#effbe2' });
+  label(c, 'Waterfront', Q.x(37), Q.y(-12), { size: 10, color: '#dff4ff' });
+  label(c, 'Depot', Q.x(22.8), Q.y(-17), { size: 9, color: '#dff0ff' });
   label(c, 'Oakwood Green', P.x(17.5), P.y(25.2), { size: 9, color: '#effbe2' });
   label(c, 'Pond', P.x(41), P.y(28.9), { size: 9, color: '#dff4ff' });
   label(c, 'Post office', P.x(33.1), P.y(36.3), { size: 8, color: '#fff' });
@@ -160,7 +166,7 @@ export function drawMap(cv, s, fp, t) {
   poi(11.3, 17, '🏁'); poi(-22.9, 11.2, '🛍️');
   poi(-20.5, 52.5, s.district.boss4Won ? '🛰️' : '🚀', 15); poi(-12, 44.7, '🔬'); poi(-5, 50.6, '🎛️', 11);
   for (const [id, x, z] of [['market', -17, 14.1], ['garage', 17, 14.1], ['harbor', 32.4, 13.6], ['sky', 6.4, 48]]) if (!s.district.patterns.includes(id)) poi(x, z, '📐', 12);
-  poi(4.3, -17.7, '🧾', 11); poi(8.9, -18.4, '📦', 11);
+  poi(4.3, -25.7, '🧾', 11); poi(8.9, -26.4, '📦', 11);
   // Oakwood: requests, orders in the shop and the door to carry a box to
   const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);
   for (const tOff of s.townOffers || []) { const h = houseById(tOff.house); if (h) pin(c, P, h, '#ffd166', '📮', 0.6 + pulse * 0.4); }
@@ -168,7 +174,7 @@ export function drawMap(cv, s, fp, t) {
   // Vans (from the save, so they're right even when the 3D view is off) and traffic
   for (const v of fp?.vans || []) {
     if (!v.g.visible) continue;
-    const x = v.where ? v.where.x : v.x, z = v.where ? v.where.z : -12, head = v.where ? v.head || 0 : 0;
+    const x = v.where ? v.where.x : v.x, z = v.where ? v.where.z : -20, head = v.where ? v.head || 0 : 0;
     vehicle(c, P, x, z, head, '#f4f6f8', '#24456e', 1.9, 4.2);
     if (v.where?.going) { c.strokeStyle = 'rgba(95,200,232,.7)'; c.lineWidth = 1.5; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(P.x(x), P.y(z)); c.lineTo(P.x(v.where.h.door[0]), P.y(v.where.h.door[1])); c.stroke(); c.setLineDash([]); }
   }

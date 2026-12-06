@@ -24,7 +24,7 @@ export function buildHoliday(f) {
   for (let z = 4; z < 21; z += 4) string([-2.6, 4.4, -z], [2.6, 4.4, -z - 2], 9, 0.4);
 
   // The tree, in the park south of the fountain
-  const T = new THREE.Group(); T.position.set(-20.4, 0, 14.6); f.scene.add(T);
+  const T = new THREE.Group(); T.position.set(-20.4, 0, 22.6); f.scene.add(T);
   const green = f.mat('#1f6b3a', null, { rough: 0.8 }), green2 = f.mat('#2a8048', null, { rough: 0.8 });
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.8, 10), f.mat('#5a3b24', null, { rough: 0.9 })); trunk.position.y = 0.4; T.add(trunk);
   const tiers = [[1.5, 1.7, 0.6], [1.2, 1.5, 1.6], [0.9, 1.3, 2.5], [0.6, 1.1, 3.3]];
@@ -38,12 +38,12 @@ export function buildHoliday(f) {
     const r1 = new THREE.Mesh(new THREE.BoxGeometry(s + 0.01, s * 0.8 + 0.01, 0.06), f.mat(rib, null, { rough: 0.4 })); r1.position.copy(b.position); r1.rotation.y = i; T.add(r1);
   });
   T.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-  f.solids.push({ x0: -21.9, z0: -16.1, x1: -18.9, z1: -13.1 });
+  f.solids.push({ x0: -21.9, z0: -24.1, x1: -18.9, z1: -21.1 });
   // Ornaments and lights spiral round the tree
   const orn = [];
   for (let i = 0; i < 70; i++) {
     const t = i / 70, y = 0.75 + t * 3.6, r = 1.48 * (1 - t * 0.82) + 0.04, a = t * Math.PI * 13;
-    const wp = [-20.4 + Math.cos(a) * r, y, 14.6 + Math.sin(a) * r];
+    const wp = [-20.4 + Math.cos(a) * r, y, 22.6 + Math.sin(a) * r];
     if (i % 3 === 0) orn.push({ p: wp, c: ['#d8343f', '#ffd24a', '#c9d3dc'][(i / 3) % 3 | 0] });
     else bulbs.push({ p: wp, c: BULBS[i % BULBS.length] });
   }
