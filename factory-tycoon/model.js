@@ -98,11 +98,12 @@ export const bulkKey = f => (f === 'pla' ? 'bulk' : f + 'Bulk');
 export const spoolKey = f => (f === 'pla' ? 'spool' : f);
 
 export const UPGRADES = {
-  staff:  { name: 'Production assistant', cost: 1500,  summary: 'Keeps 4 bays busy: starts queued jobs and re-runs each bay’s last product. Up to 3, each pricier than the last.' },
+  staff:  { name: 'Production assistant', cost: 1500,  summary: 'Keeps 4 bays busy: starts queued jobs and re-runs each bay’s last product. Up to 3 (5 with the Loft), each pricier than the last.' },
   boost:  { name: 'High-flow kit',        cost: 40000, summary: 'New runs print 1.35× faster on every machine.' },
   clerk:  { name: 'Shipping clerk',       cost: 4000,  summary: 'Ships finished boxes from the desk 4 s after they’re ready — even while you’re away.' },
   supply: { name: 'Supply contract',      cost: 2500,  summary: 'Auto-orders a bulk box of any filament type you use whenever it drops below 1,500 g.' },
   expand: { name: 'Foundry annex',        cost: 60000, summary: 'Opens six more printer bays on the floor.' },
+  loft:   { name: 'Foundry Loft',         cost: 180000, summary: 'Builds a second floor above the Foundry: a staircase, six more printer bays and room for two more assistants.' },
   delivery: { name: 'Oakwood delivery van', cost: 4500, summary: 'Opens the Oakwood delivery route: families post orders for their homes, tips up to ×1.8 and +30% when the van arrives on time.' },
   van:    { name: 'Extra delivery van',   cost: 7000,  summary: 'Another van on the Oakwood route, so more deliveries run at once (up to 3). More vans also bring more town orders.' },
 };
@@ -192,6 +193,7 @@ export const MISSIONS = [
   { id: 'skyport', name: 'Cleared for takeoff', desc: 'Scan the Skyport blueprints in the hangar (level 6).', goal: 1, read: s => Number(s.district.patterns.includes('sky')), prize: 3000 },
   { id: 'lab', name: 'Mad scientist', desc: 'Finish 5 research projects in the Skyport lab.', goal: 5, read: s => s.lab?.done.length || 0, prize: 6000 },
   { id: 'liftoff', name: 'Liftoff!', desc: 'Reach orbit on Launch Day at the Skyport.', goal: 1, read: s => Number(!!s.district.boss4Won), prize: 10000 },
+  { id: 'loft', name: 'Moving on up', desc: 'Build the Foundry Loft and run 13 printers.', goal: 13, read: s => s.loft ? s.machines.length : Math.min(12, s.machines.length), prize: 9000 },
   { id: 'forge', name: 'Forged in fire', desc: 'Install a Woogz Forge printer.', goal: 1, read: s => Number(s.machines.some(m => m.type === 'forge')), prize: 8000 },
   { id: 'skyline', name: 'The sky’s the limit', desc: 'Ship every Skyport product at least once.', goal: SKY.length, read: s => SKY.filter(c => s.collection[c.key] > 0).length, prize: 15000 },
   { id: 'rated', name: 'Five-star shop', desc: 'Reach a 5★ customer rating.', goal: 5, read: s => Math.floor(s.rep || 0), prize: 6000 },
@@ -200,6 +202,8 @@ export const MISSIONS = [
 ];
 
 export const MAX_ORDERS = 12;
+// The order board grows with the floor so every bay (Loft included) can run with a couple of spares.
+export const maxOrders = s => Math.max(MAX_ORDERS, capacity(s) + 2);
 export const RUSH_BONUS = 0.30;
 export const HAND_BONUS = 0.10;
 
@@ -209,7 +213,9 @@ export const level = s => { let L = 1; while (L < 999 && xpFor(L + 1) <= s.xp) L
 export const xpNeed = s => 25 * level(s) * (level(s) + 3);
 export const xpInLevel = s => s.xp - xpFor(level(s));
 export const xpPct = s => Math.min(100, (xpInLevel(s) / xpNeed(s)) * 100);
-export const capacity = s => (s.expanded ? 12 : 6);
+export const capacity = s => (s.expanded ? (s.loft ? 18 : 12) : 6);
+export const LOFT_LEVEL = 7;
+export const maxStaff = s => (s.loft ? 5 : 3);
 export const rank = s => {
   const l = level(s);
   return l >= 15 ? 'Michigan manufacturer' : l >= 8 ? 'Production hub' : l >= 4 ? 'Studio owner' : l >= 2 ? 'Print specialist' : 'Workshop operator';
@@ -222,7 +228,7 @@ export const product = o => contract(o.key);
 export function fresh() {
   return {
     v: 4, district: freshDistrict(), cash: 800, material: 2500, xp: 0, revenue: 0, completed: 0, tunes: 0, rushes: 0,
-    staff: 0, boost: 1, expanded: 0, clerk: 0, supply: 0, nextId: 1,
+    staff: 0, boost: 1, expanded: 0, loft: 0, clerk: 0, supply: 0, nextId: 1,
     stars: 0, franchises: 0, runRevenue: 0, hotShipped: 0, hot: [], hotNext: 0, lastSeen: 0, offline: null,
     machines: [{ type: 'a1', job: null, lvl: 1, last: null }],
     orders: [], log: [], collection: {}, claimed: [],
@@ -258,7 +264,9 @@ export function load(storage, now = Date.now()) {
     s.xp = Math.round(xpFor(L) + Math.min(0.99, Math.max(0, frac)) * 25 * L * (L + 3));
     s.v = 4;
   }
-  s.machines = raw.machines.filter(m => PRINTERS[m?.type]).slice(0, 12)
+  s.expanded = raw.expanded ? 1 : 0; s.loft = s.expanded && raw.loft ? 1 : 0;
+  s.staff = Math.min(maxStaff(s), Math.max(0, raw.staff | 0));
+  s.machines = raw.machines.filter(m => PRINTERS[m?.type]).slice(0, s.loft ? 18 : 12)
     .map(m => ({ type: m.type, job: m.job || null, lvl: Math.min(MAX_LVL, Math.max(1, m.lvl | 0 || 1)), last: contract(m.last) ? m.last : null, jam: 0 }));
   if (!s.machines.length) s.machines = [{ type: 'a1', job: null, lvl: 1, last: null }];
   if (s.boost > 1) s.boost = BOOST;
@@ -292,7 +300,7 @@ export function load(storage, now = Date.now()) {
     run: dr.run && Number.isFinite(dr.run.until) && Array.isArray(dr.run.feat) ? dr.run : null };
   if (!Number.isFinite(raw.runRevenue)) s.runRevenue = s.revenue || 0;
   s.hot = Array.isArray(raw.hot) ? raw.hot.filter(h => contract(h?.key) && Number.isFinite(h.until)) : [];
-  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp)) && (!o.town || houseById(o.town))).slice(0, MAX_ORDERS);
+  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp)) && (!o.town || houseById(o.town))).slice(0, maxOrders(s));
   s.claimed = (raw.claimed || []).filter(id => MISSIONS.some(m => m.id === id));
   if (s.carrying !== null && !s.orders.some(o => o.id === s.carrying && o.status === 'Ready')) s.carrying = null;
   // Any job whose order vanished is dropped; finished jobs resolve in the first tick.
@@ -468,7 +476,7 @@ export function startJob(s, id, now = Date.now(), bay = idleBay(s)) {
 
 export function accept(s, key, rush = false, now = Date.now(), bay = -1, mult = 1, crit = false) {
   const c = contract(key);
-  if (!c || designLock(s, c) || s.orders.length >= MAX_ORDERS) return null;
+  if (!c || designLock(s, c) || s.orders.length >= maxOrders(s)) return null;
   const o = { id: s.nextId++, key, status: 'Queued', rush, deadline: 0, tune: '', bay: -1, mult, readyAt: 0, crit: !!crit, combo: 0 };
   s.orders.push(o);
   const target = s.machines[bay] && !s.machines[bay].job ? bay : idleBay(s);
@@ -554,8 +562,9 @@ export function tick(s, now = Date.now()) {
     if (m.job) continue;
     const q = s.orders.find(o => o.status === 'Queued' && canAfford(s, product(o)));
     if (q) { if (startJob(s, q.id, now, b)) started++; continue; }
-    if (m.last && s.orders.length < MAX_ORDERS && !s.orders.some(o => o.bay === b && o.status === 'Ready')) {
-      const c = sci(s, 'smartq') ? bestDesign(s) || contract(m.last) : contract(m.last);
+    // A bay with no history (just installed) gets the best-paying design the shop can afford.
+    if (s.orders.length < maxOrders(s) && !s.orders.some(o => o.bay === b && o.status === 'Ready')) {
+      const c = sci(s, 'smartq') || !m.last ? bestDesign(s) || contract(m.last) : contract(m.last);
       if (c && !c.part && !designLock(s, c) && canAfford(s, c)) {
         const o = accept(s, c.key, false, now, b);
         if (o?.status === 'Printing') started++;
@@ -705,8 +714,11 @@ export function blocker(s, key) {
   if (!item) return 'Unavailable';
   if (key === 'forge' && !sci(s, 'forge')) return 'Research at the Skyport';
   if ((key === 'cf' || key === 'cfBulk') && !sci(s, 'carbon')) return 'Research at the Skyport';
-  if (PRINTERS[key] && s.machines.length >= capacity(s)) return s.expanded ? 'All bays full' : 'Need annex';
-  if (key === 'staff' && s.staff >= 3) return 'Crew full';
+  if (PRINTERS[key] && s.machines.length >= capacity(s)) return !s.expanded ? 'Need annex' : !s.loft ? 'Need the Loft' : 'All bays full';
+  if (key === 'staff' && s.staff >= maxStaff(s)) return s.loft ? 'Crew full' : 'Crew full · Loft adds 2';
+  if (key === 'loft' && s.loft) return 'Installed';
+  if (key === 'loft' && !s.expanded) return 'Needs the annex';
+  if (key === 'loft' && level(s) < LOFT_LEVEL) return 'Level ' + LOFT_LEVEL;
   if (key === 'delivery' && s.delivery) return 'Installed';
   if (key === 'delivery' && level(s) < DELIVERY_LEVEL) return 'Level ' + DELIVERY_LEVEL;
   if (key === 'van' && !s.delivery) return 'Needs the delivery van';
@@ -726,6 +738,7 @@ export function buy(s, key) {
   else if (key === 'staff') s.staff++;
   else if (key === 'boost') s.boost = BOOST;
   else if (key === 'expand') s.expanded = 1;
+  else if (key === 'loft') s.loft = 1;
   else if (key === 'clerk') s.clerk = 1;
   else if (key === 'supply') s.supply = 1;
   else if (key === 'delivery') { s.delivery = 1; s.vans = Math.max(1, s.vans || 0); s.townNext = 0; }
@@ -824,7 +837,7 @@ export function asmBlocker(s, i) {
   const off = s.asmOffers[i];
   if (!off) return 'Gone';
   if (s.groups.length >= MAX_GROUPS) return 'Two assemblies already running';
-  if (s.orders.length + ASSEMBLIES[off.kind].parts.length > MAX_ORDERS) return 'Order board too full';
+  if (s.orders.length + ASSEMBLIES[off.kind].parts.length > maxOrders(s)) return 'Order board too full';
   return '';
 }
 export function acceptAssembly(s, i, now = Date.now(), rnd = Math.random) {

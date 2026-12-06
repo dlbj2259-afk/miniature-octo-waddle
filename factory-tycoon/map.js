@@ -67,6 +67,7 @@ function drawBase(W, H, dpr) {
   for (const z of [-25.3, -30.2]) { c.moveTo(Q.x(-27.5), Q.y(z)); c.lineTo(Q.x(46.5), Q.y(z)); }
   c.stroke(); c.setLineDash([]);
   fillRect(c, Q, -23.4, -20.6, 1.6, 7, '#d9d2c2');
+  fillRect(c, Q, -1.4, -20.55, 2.8, 0.9, '#ff9b54');                                // the Foundry's back door
   // Pontiac Dome: plaza, stadium, Woogz Store, parking and the gate from Woodward Avenue.
   fillRect(c, Q, -27.5, -72, 74, 34, '#cfc8ba');
   fillRect(c, Q, -27.5, -72, 4, 30, grass);

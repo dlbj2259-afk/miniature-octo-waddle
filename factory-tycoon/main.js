@@ -95,7 +95,7 @@ const NPC_GIFTS = {
   Benny: { what: 'a drawing of your van (+$75)', line: 'That’s your van and that’s me waving!', give: () => { state.cash += 75; } },
   Ollie: { what: 'a crayon drawing of your factory (+$50, priceless)', line: 'I drew you! That’s you, and that’s a robot.', give: () => { state.cash += 50; } },
 };
-const lc1 = t => t[0].toLowerCase() + t.slice(1);
+const lc1 = t => (/^[A-Z]{2}/.test(t) ? t : t[0].toLowerCase() + t.slice(1));   // keep acronyms (NFC, LED)
 function chatter(n) {
   const s = state, now = Date.now(), pool = [];
   if (n.role === 'kid' && Math.random() < 0.5) return NPC_AMBIENT.kid[Math.floor(Math.random() * 3)];
@@ -176,7 +176,7 @@ function flash(id) { const el = $(id).closest('.vital'); el.classList.remove('fl
 function viewportCenter() { const r = document.querySelector('.viewport').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.45]; }
 function originOf(kind, bay) {
   if (isFirst()) {
-    const pt = kind === 'bay' ? [FPB[bay][0], 1.6, FPB[bay][1]] : { belt: [8.9, 1.2, -26.4], desk: [4.3, 1.3, -25.7] }[kind];
+    const pt = kind === 'bay' ? [FPB[bay][0], 1.6 + (FPB[bay][2] || 0), FPB[bay][1]] : { belt: [8.9, 1.2, -26.4], desk: [4.3, 1.3, -25.7] }[kind];
     const sp = pt && fp.screenPos(...pt);
     if (sp) return sp;
   } else {
@@ -306,7 +306,7 @@ function snapPhoto() {
 }
 function startPrint(key, bay = ui.bay, rush = ui.express) {
   const c = contract(key);
-  if (state.orders.length >= M.MAX_ORDERS) { sfx.error(); return toast('Order board is full (12 active).', 'warn'); }
+  if (state.orders.length >= M.maxOrders(state)) { sfx.error(); return toast(`Order board is full (${M.maxOrders(state)} active).`, 'warn'); }
   const o = M.accept(state, key, rush, Date.now(), bay, 1, rollCrit());
   if (!o) { sfx.error(); return toast('That contract is locked.', 'warn'); }
   afterAccept(o, c, rush);
@@ -328,7 +328,7 @@ function afterAccept(o, c, rush) {
 function acceptHot(key) {
   const i = state.hot.findIndex(h => h.key === key);
   if (i < 0) { sfx.error(); return toast('That hot order just expired.', 'warn'); }
-  if (state.orders.length >= M.MAX_ORDERS) { sfx.error(); return toast('Order board is full (12 active).', 'warn'); }
+  if (state.orders.length >= M.maxOrders(state)) { sfx.error(); return toast(`Order board is full (${M.maxOrders(state)} active).`, 'warn'); }
   const mult = state.hot[i].mult;
   const o = M.acceptHot(state, i, Date.now(), -1, rollCrit());
   if (!o) { sfx.error(); return toast('That hot order just expired.', 'warn'); }
@@ -398,14 +398,15 @@ function buy(key) {
   sfx.buy(); flash('cash');
   if (key === 'delivery') { toast('🚐 Your first van is parked at the depot by the Foundry. Oakwood orders will turn up in the Orders tab!', 'good', 5000); M.refreshTown(state, Date.now()); queueScene(() => playScene('delivery', SCENES.delivery())); }
   if (key === 'van') toast(`🚐 Van ${state.vans} joins the fleet.`, 'good');
+  if (key === 'loft') { toast('🏗️ The Foundry Loft is open! Take the stairs in the middle of the Foundry: six new bays wait upstairs, and you can hire two more assistants.', 'good', 7000); queueScene(() => playScene('loft', SCENES.loft())); }
   refreshTownModal();
   const name = (PRINTERS[key] || SUPPLIES[key] || UPGRADES[key]).name;
   if (PRINTERS[key]) {
     ui.bay = state.machines.length - 1; toast(`${name} installed in ${bayName(ui.bay)}.`, 'good');
     const [x, y] = baySpot(ui.bay); world.burst(x, y, '#ffb05c');
-    if (isFirst()) setTimeout(() => fp.celebrate('buy', FPB[ui.bay][0], FPB[ui.bay][1]), 50);
+    if (isFirst()) setTimeout(() => fp.celebrate('buy', FPB[ui.bay][0], FPB[ui.bay][1], FPB[ui.bay][2]), 50);
   } else if (SUPPLIES[key]) { const f = SUPPLIES[key].fil || 'pla'; flash('material'); toast(`${name} stocked · ${grams(M.stock(state, f))} of ${M.FILAMENTS[f].name} on hand.`, 'good'); }
-  else toast(`${name} ready.${key === 'clerk' ? ' Boxes now ship themselves.' : key === 'supply' ? ' Filament restocks automatically.' : ''}`, 'good');
+  else if (key !== 'loft') toast(`${name} ready.${key === 'clerk' ? ' Boxes now ship themselves.' : key === 'supply' ? ' Filament restocks automatically.' : ''}`, 'good');
   commit();
 }
 function upgradeBay(i) {
@@ -415,7 +416,7 @@ function upgradeBay(i) {
   const m = state.machines[i];
   sfx.upgrade(); flash('cash');
   toast(`⬆ ${bayName(i)} is now level ${m.lvl} · ${speedOf(m).toFixed(2)}× speed`, 'good');
-  if (isFirst()) fp.celebrate('buy', FPB[i][0], FPB[i][1]); else { const [x, y] = baySpot(i); world.burst(x, y, '#5fe39a', 'LV ' + m.lvl); }
+  if (isFirst()) fp.celebrate('buy', FPB[i][0], FPB[i][1], FPB[i][2]); else { const [x, y] = baySpot(i); world.burst(x, y, '#5fe39a', 'LV ' + m.lvl); }
   commit();
 }
 function claim(id) {
@@ -496,6 +497,11 @@ function useStation(st) {
   if (st.kind === 'pad') { openTab('build', 'printers'); sfx.click(); return; }
   if (st.kind === 'shelf') { openTab('build', 'supplies'); sfx.click(); return; }
   if (st.kind === 'annex') { openTab('build', 'upgrades'); sfx.click(); return toast('Buy the Foundry annex to open six more bays here.'); }
+  if (st.kind === 'loft') {
+    const why = M.blocker(state, 'loft');
+    if (!why) return buy('loft');
+    openTab('build', 'upgrades'); sfx.click(); return toast(`Foundry Loft · ${money(M.costOf(state, 'loft'))}: ${why}.`, 'warn');
+  }
   if (st.kind === 'scan') {
     const r = D.scanBlueprint(state, st.id, level(state));
     if (!r) { sfx.click(); return toast('Blueprints already scanned here.'); }
@@ -603,11 +609,16 @@ function nextStep() {
   if (s.carrying !== null) return { icon: '🚚', text: 'Carry the box to the shipping belt', st: { kind: 'belt' } };
   const crit = s.orders.find(o => o.status === 'Printing' && o.crit && !o.tune);
   if (crit) return { icon: '⚠️', text: `Tune the critical job at ${bayName(crit.bay)}!`, st: { kind: 'bay', bay: crit.bay }, urgent: true };
-  if (DM.storeOpen(s) && DM.halfReady(s, now)) return { icon: '🎽', text: 'Game Day! Fire the T-shirt cannon at the Dome', st: { kind: 'halftime' } };
+  // After the first MVP the cannon only gets a guide nudge every third game (the HUD chip still shows each one).
+  if (DM.storeOpen(s) && DM.halfReady(s, now) && (!s.district.boss5Won || DM.gameDay(now).id - s.dome.lastHalf >= 3)) return { icon: '🎽', text: 'Game Day! Fire the T-shirt cannon at the Dome', st: { kind: 'halftime' } };
   // Growing the shop beats another lap of the print-and-ship loop once the money is clearly there.
   if (s.completed >= 2 && s.machines.length < M.capacity(s) && s.cash >= M.costOf(s, 'a1') * (s.machines.length < 2 ? 1 : 1.5))
     return { icon: '🔧', text: s.machines.length < 2 ? 'Build a second printer on the pad' : 'Install another printer', st: { kind: 'pad' } };
+  if (!s.expanded && s.machines.length >= 6 && !M.blocker(s, 'expand') && s.cash >= M.costOf(s, 'expand') * 1.2) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
+  if (s.expanded && !s.loft && s.machines.length >= 12 && !M.blocker(s, 'loft') && s.cash >= M.costOf(s, 'loft') * 1.1) return { icon: '🏗️', text: 'Build the Foundry Loft upstairs', st: { kind: 'loft' } };
   if (!s.staff && s.machines.length >= 2 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
+  // Loft bays past what the crew covers would otherwise need a hand-started print every cycle.
+  if (s.loft && s.staff < M.maxStaff(s) && s.machines.length > s.staff * 4 && s.cash >= M.costOf(s, 'staff') * 1.2) return { icon: '👷', text: 'Hire an assistant for the Loft', tab: ['build', 'upgrades'] };
   if (stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' }, urgent: true };
   // One-time unlocks jump ahead of the print-and-ship loop: with several bays there is always a box to start or ship,
   // and without this the guide would never mention Oakwood, the Dome or the Skyport.
@@ -620,7 +631,8 @@ function nextStep() {
   if (townReady && !s.clerk) return M.vansFree(s) > 0 ? { icon: '🚐', text: `Send a van to ${D.houseById(townReady.town).addr}`, act: 'van', id: townReady.id }
     : { icon: '🚪', text: `Carry the box at ${bayName(townReady.bay)} to ${D.houseById(townReady.town).addr}`, st: { kind: 'bay', bay: townReady.bay } };
   // An empty Woogz Store earns nothing on Game Day, and with a clerk boxes leave in seconds: offer the shelf first.
-  if (DM.storeOpen(s) && DM.storeCount(s.dome) < 10 && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
+  const gd = DM.gameDay(now);
+  if (DM.storeOpen(s) && !s.dome.auto && DM.storeCount(s.dome) < (gd.on || gd.next < 60000 ? 10 : 3) && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
   const ready = s.orders.find(o => o.status === 'Ready' && !o.town);
   const readyAll = s.orders.filter(o => o.status === 'Ready' && !o.town);
   if (readyAll.length >= 2 && !s.clerk && (s.handShips || 0) >= 3) return { icon: '📦', text: `Ship all ${readyAll.length} finished boxes`, act: 'shipall' };
@@ -628,7 +640,7 @@ function nextStep() {
     : { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
   const late = s.groups.find(g => g.due > now && g.due - now < 40000);
   if (late) { const o = s.orders.find(o => o.grp === late.gid && o.status === 'Queued'); if (o) return { icon: '⏱️', text: `${M.ASSEMBLIES[late.kind].name} due in ${Math.ceil((late.due - now) / 1000)} s — free a bay for its parts`, tab: ['orders'] }; }
-  const idle = s.machines.findIndex((m, i) => !m.job && !s.orders.some(o => o.bay === i && o.status === 'Ready') && !(i < s.staff * 4 && m.last));
+  const idle = s.machines.findIndex((m, i) => !m.job && !s.orders.some(o => o.bay === i && o.status === 'Ready') && !(i < s.staff * 4));
   if ((idle >= 0 && unlocked().every(c => !M.canAfford(s, c))) || stalled()) return { icon: '🧵', text: `Out of ${M.FILAMENTS[restockType()].name} — restock (R)`, act: 'restock', st: { kind: 'shelf' } };
   if (idle >= 0) return { icon: '▶', text: `Start a print at ${bayName(idle)}`, st: { kind: 'bay', bay: idle } };
   // One-time trips (meet a neighbour, scan blueprints) come before optional tuning, or they never surface.
@@ -649,8 +661,10 @@ function nextStep() {
   if (tuneStep && (s.tunes || 0) < 3) return tuneStep;
   if (s.machines.length < 2 && s.cash >= M.costOf(s, 'a1')) return { icon: '🔧', text: 'Build a second printer on the pad', st: { kind: 'pad' } };
   const hot = s.hot.find(h => h.mult >= 1.75 && h.until - now > 15000);
-  if (hot && M.idleBay(s) >= 0) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'] };
-  if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0)) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'] };
+  // Tab-only steps the player looked at and passed on snooze for a few minutes, so the guide moves on.
+  const snoozed = k => now - (ui.snooze?.[k] || 0) < 180000;
+  if (hot && M.idleBay(s) >= 0 && !snoozed('hot' + hot.key)) return { icon: '🔥', text: `Take the ×${hot.mult} hot order`, tab: ['orders'], snooze: 'hot' + hot.key };
+  if (!s.groups.length && s.asmOffers.length && !M.asmBlocker(s, 0) && !snoozed('asm')) return { icon: M.ASSEMBLIES[s.asmOffers[0].kind].icon, text: `Take the ${M.ASSEMBLIES[s.asmOffers[0].kind].name.toLowerCase()} assembly`, tab: ['orders'], snooze: 'asm' };
   if (level(s) >= 2 && !M.dailyOn(s, now) && s.daily.lastKey !== M.dayKey(now)) return { icon: '📅', text: 'Play today’s daily rush', act: 'daily' };
   if (!s.staff && s.cash >= M.costOf(s, 'staff')) return { icon: '👷', text: 'Hire a production assistant', tab: ['build', 'upgrades'] };
   const offer = s.delivery && s.townOffers.find(t => t.until - now > 15000);
@@ -662,6 +676,8 @@ function nextStep() {
   if (up >= 0 && s.machines.length >= 2) return { icon: '⬆', text: `Upgrade ${bayName(up)} to level ${(s.machines[up].lvl || 1) + 1}`, act: 'upgrade', bay: up };
   if (s.delivery && s.vans < M.MAX_VANS && (s.delivered || 0) >= 4 * s.vans && s.cash >= M.costOf(s, 'van') * 1.3) return { icon: '🚐', text: 'Add another delivery van', tab: ['build', 'upgrades'] };
   if (!s.expanded && s.cash >= M.costOf(s, 'expand')) return { icon: '🏗️', text: 'Open the Foundry annex', tab: ['build', 'upgrades'] };
+  if (s.expanded && !s.loft && s.machines.length >= 12 && !M.blocker(s, 'loft')) return { icon: '🏗️', text: 'Build the Foundry Loft upstairs', st: { kind: 'loft' } };
+  if (s.loft && s.staff < M.maxStaff(s) && s.machines.length > s.staff * 4 && s.cash >= M.costOf(s, 'staff') * 1.5) return { icon: '👷', text: 'Hire an assistant for the Loft', tab: ['build', 'upgrades'] };
   if (SP.labOpen(s)) {
     const r = SP.RESEARCH.find(r => !SP.researchBlocker(s, r.id));
     if (r && (s.lab.done.length < 2 || s.cash > r.cash * 2.5)) return { icon: r.icon, text: `Research ${r.name} at the Skyport lab`, st: { kind: 'lab' } };
@@ -685,6 +701,7 @@ function nextStep() {
 function followStep() {
   const g = ui.step; if (!g) return;
   sfx.click();
+  if (g.snooze) (ui.snooze ||= {})[g.snooze] = Date.now();
   if (g.act === 'mission') { const m = M.nextMission(state); if (m) claim(m.id); return; }
   if (g.act === 'upgrade') { ui.bay = g.bay; setTab('floor'); return upgradeBay(g.bay); }
   if (g.act === 'journal') return openJournal();
@@ -998,6 +1015,10 @@ const SCENES = {
     ];
     return shot ? [{ from: shot[0], to: shot[1], look: shot[2], dur: 3.8, sfx: 'chime', cap: ['New district', d.name, d.detail] }] : null;
   },
+  loft: () => [
+    { from: [0, 1.7, -7.2], to: [0, 2.4, -9.6], look: [0, 3.2, -16], lookTo: [0, 6.4, -20], dur: 3.4, sfx: 'chime', cap: ['Foundry Loft', 'A whole second floor', 'Take the stairs in the middle of the Foundry.'] },
+    { from: [-9.5, 7.4, -10.2], to: [8.5, 7.6, -10.6], look: [-2, 5.9, -22], lookTo: [4, 5.9, -22], dur: 4.2, ease: 'inout', cap: ['Upstairs', 'Six new printer bays', 'Two more assistants can work up here, too.'] },
+  ],
   delivery: () => [
     { from: [16, 4.5, -14], to: [21, 3.2, -16.5], look: [23.3, 1.2, -20], lookTo: [21, 1.2, -20], dur: 3.2, sfx: 'chime', cap: ['Woogz Delivery', 'Your first van', 'Parked at the depot beside the Foundry, ready for Oakwood.'] },
     { from: [24, 10, 6], to: [27.5, 13, 18], look: [27.5, 0, 26], lookTo: [27.5, 0, 42], dur: 3.4, ease: 'inout', cap: ['Elm Street', 'The route to Oakwood', 'Send the van, or carry the box to the door yourself for +25%.'] },
@@ -1754,7 +1775,7 @@ function openTune(id) {
     if (band !== 'miss') {
       const [x, y] = baySpot(o.bay); world.burst(x, y, band === 'perfect' ? '#5fe39a' : '#c9e86a', band === 'perfect' ? 'PERFECT' : 'GOOD');
       if (band === 'perfect') { const rr = r.getBoundingClientRect(); confetti(rr.left + rr.width / 2, rr.top, 40, 0.7); }
-      if (isFirst()) fp.celebrate('ready', FPB[o.bay][0], FPB[o.bay][1]);
+      if (isFirst()) fp.celebrate('ready', FPB[o.bay][0], FPB[o.bay][1], FPB[o.bay][2]);
     }
     commit();
     setTimeout(closeModal, 1100);
@@ -2229,7 +2250,7 @@ function assemblySection() {
   return html;
 }
 function ordersPanel() {
-  let html = `<div class="ph"><h2>Order board</h2><span class="meta">${state.orders.length} / ${M.MAX_ORDERS} active</span></div>`;
+  let html = `<div class="ph"><h2>Order board</h2><span class="meta">${state.orders.length} / ${M.maxOrders(state)} active</span></div>`;
   if (state.hot.length) {
     html += `<div class="sec">🔥 Hot orders <span class="meta">Premium pay · limited time</span></div><div class="list">`;
     for (const h of state.hot) {
@@ -2307,7 +2328,7 @@ function openTown(where = 'Oakwood Post Office') {
 }
 const refreshTownModal = () => { if (ui.townModal && $('modal').classList.contains('open')) openTown(ui.townModal); };
 function acceptTownOrder(i) {
-  if (state.orders.length >= M.MAX_ORDERS) { sfx.error(); return toast('Order board is full (12 active).', 'warn'); }
+  if (state.orders.length >= M.maxOrders(state)) { sfx.error(); return toast(`Order board is full (${M.maxOrders(state)} active).`, 'warn'); }
   const t = state.townOffers[i];
   const o = t && M.acceptTown(state, i, Date.now(), -1);
   if (!o) { sfx.error(); return toast('That request was just withdrawn.', 'warn'); }
@@ -2352,7 +2373,7 @@ function buildPanel() {
       html += `<div class="item"><span class="ic sm">🖨️</span><span class="tx"><b>${bayName(i)} · ${PRINTERS[m.type].name}</b><span><span class="pips sm">${Array.from({ length: M.MAX_LVL }, (_, j) => `<i class="${j < lvl ? 'on' : ''}"></i>`).join('')}</span> Lv ${lvl} · ${speedOf(m).toFixed(2)}×</span></span>
         ${lvl >= M.MAX_LVL ? '<span class="pill ready">MAX</span>' : `<button class="buy" data-act="upgrade" data-bay="${i}" ${b ? 'disabled' : ''}>${b ? b : '⬆ ' + money(M.upgradeCost(m))}</button>`}</div>`;
     });
-    html += `</div><p class="note">Each printer runs its own batch. Tap a machine on the floor to use that bay.${state.expanded ? '' : ' Buy the <b>Foundry annex</b> under Upgrades for six more bays.'}</p>`;
+    html += `</div><p class="note">Each printer runs its own batch. Tap a machine on the floor to use that bay.${!state.expanded ? ' Buy the <b>Foundry annex</b> under Upgrades for six more bays.' : !state.loft ? ' The <b>Foundry Loft</b> (Upgrades) adds a second floor with six more bays.' : ''}</p>`;
   } else if (ui.sub === 'supplies') {
     const used = M.filamentsInUse(state);
     for (const f of M.FIL_KEYS) {
@@ -2365,7 +2386,7 @@ function buildPanel() {
     }
     html += `</div><p class="note">Each product prints in one filament type; special types cost more and pay more. <kbd>R</kbd> restocks whichever type is holding a job up.${state.supply ? ' Your supply contract tops up each ticked type below 1,500 g.' : ' A <b>supply contract</b> (Upgrades) restocks automatically.'}${M.twist(state).fil ? ' 🧵 Supplier glut: filament is half price.' : ''}</p>`;
   } else {
-    for (const [k, p] of Object.entries(UPGRADES)) html += row(k, p, p.summary + (k === 'staff' ? ` (${state.staff}/3 hired)` : ''));
+    for (const [k, p] of Object.entries(UPGRADES)) html += row(k, p, p.summary + (k === 'staff' ? ` (${state.staff}/${M.maxStaff(state)} hired)` : ''));
     html += '</div>';
   }
   return html;
@@ -2876,7 +2897,7 @@ function frame(t) {
       sfx.ready();
       for (const o of r.ready) {
         const [x, y] = baySpot(o.bay); world.burst(x, y, '#ffb05c', 'READY');
-        if (isFirst()) fp.celebrate('ready', FPB[o.bay][0], FPB[o.bay][1]);
+        if (isFirst()) fp.celebrate('ready', FPB[o.bay][0], FPB[o.bay][1], FPB[o.bay][2]);
         if (!state.clerk) toast(`${bayName(o.bay)} finished ${product(o).name.toLowerCase()}.`, 'gold');
       }
       world.near = null; commit();
@@ -2897,9 +2918,9 @@ function frame(t) {
     if (now - (ui.domeAt || 0) >= 500) { ui.domeAt = now; domeTick(now); }
     for (const x of r.delivered || []) delivered(x);
     for (const d of r.dispatched || []) { toast(`🧾 The clerk sent van ${d.van + 1} to ${D.houseById(d.town).addr}.`); commit(); }
-    if (clerkAcc && now - clerkAcc.at > 2500) { toast(`🧾 Clerk shipped ${clerkAcc.n > 1 ? clerkAcc.n + ' orders' : clerkAcc.name} · +${money(clerkAcc.total)}`, 'good'); clerkAcc = null; }
+    if (clerkAcc && now - clerkAcc.at > (now - (ui.clerkToastAt || 0) > 60000 ? 2500 : 20000)) { ui.clerkToastAt = now; toast(`🧾 Clerk shipped ${clerkAcc.n > 1 ? clerkAcc.n + ' orders' : clerkAcc.name} · +${money(clerkAcc.total)}`, 'good'); clerkAcc = null; }
     if (r.rescued) { flash('material'); toast('🧵 Out of filament and cash: your supplier fronted you a free 1,000 g spool.', 'gold', 4200); commit(); }
-    if (r.bought) { flash('material'); toast(`🚚 Supply contract delivered ${r.bought} bulk box${r.bought > 1 ? 'es' : ''} of filament.`); commit(); }
+    if (r.bought) { flash('material'); ui.supplyN = (ui.supplyN || 0) + r.bought; if (now - (ui.supplyAt || 0) > 120000) { toast(`🚚 Supply contract delivered ${ui.supplyN} bulk box${ui.supplyN > 1 ? 'es' : ''} of filament.`); ui.supplyAt = now; ui.supplyN = 0; } commit(); }
     for (const g of r.expired || []) { sfx.error(); toast(`😞 The ${M.ASSEMBLIES[g.kind].name.toLowerCase()} customer gave up waiting. Parts scrapped, rating ${stars(state.rep)}.`, 'warn', 5000); commit(); }
   }
   if (hotAcc > 1) {
@@ -2907,7 +2928,7 @@ function frame(t) {
     const before = new Set(state.hot.map(h => h.key + h.until)), n0 = state.hot.length;
     M.refreshHot(state, now);
     const t0 = state.townOffers.length;
-    if (M.refreshTown(state, now) || state.townOffers.length !== t0 || state.deliveries.length) { dirty = true; if (state.townOffers.length > t0) { const t = state.townOffers[state.townOffers.length - 1]; toast(`📮 New Oakwood request: ${D.houseById(t.house).who} want ${lc1(contract(t.key).name)} · tip ×${t.tip}`, 'gold', 3600); } }
+    if (M.refreshTown(state, now) || state.townOffers.length !== t0 || state.deliveries.length) { dirty = true; if (state.townOffers.length > t0) { const t = state.townOffers[state.townOffers.length - 1]; const who = D.houseById(t.house).who; if (now - (ui.townToastAt || 0) > 90000 && state.townOffers.length <= 3) { ui.townToastAt = now; toast(`📮 New Oakwood request: ${who} ${/^the |&/.test(who) ? 'want' : 'wants'} ${lc1(contract(t.key).name)} · tip ×${t.tip}`, 'gold', 3600); } } }
     const fresh = state.hot.filter(h => !before.has(h.key + h.until));
     if (fresh.length || state.hot.length !== n0) dirty = true;
     for (const h of fresh) if (h.mult >= 2) toast(`🔥 2× hot order: ${contract(h.key).name.toLowerCase()} · ${h.client}`, 'gold', 3600);

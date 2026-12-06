@@ -3,11 +3,13 @@
 import { PRINTERS, capacity, costOf, progress, product, money } from './model.js';
 
 const TW = 64, TH = 32, ZH = 30;          // tile width/height and one unit of height, in px
-const BASE = { w: 11, d: 9 }, ANNEX = { w: 14, d: 11.5 };
+const BASE = { w: 11, d: 9 }, ANNEX = { w: 14, d: 11.5 }, LOFT = { w: 14, d: 14.2 };
 
 export const BAY_SLOTS = [
   [5.0, 1.4], [7.2, 1.4], [9.3, 1.4], [5.0, 3.9], [7.2, 3.9], [9.3, 3.9],
   [11.8, 1.4], [11.8, 3.9], [11.8, 6.4], [11.8, 8.9], [9.2, 9.7], [6.8, 9.7],
+  // The Loft (drawn as an extra strip of floor in this overview)
+  [0.6, 12.3], [2.8, 12.3], [5.0, 12.3], [7.2, 12.3], [9.4, 12.3], [11.6, 12.3],
 ];
 const DESK = { x: 0.7, y: 2.6, w: 1.7, d: 1.0 };
 const SHELF = { x: 1.6, y: 0.25, w: 2.2, d: 0.7 };
@@ -46,7 +48,7 @@ export class FactoryFloor {
   }
 
   get s() { return this.game.state; }
-  get size() { return this.s.expanded ? ANNEX : BASE; }
+  get size() { return this.s.loft ? LOFT : this.s.expanded ? ANNEX : BASE; }
 
   makeSkyline() {
     const r = rand(7), out = [];
@@ -337,7 +339,8 @@ export class FactoryFloor {
     });
     if (this.s.expanded) {
       this.onTop(0, 0, 0.001, c => {
-        c.fillStyle = 'rgba(120,220,200,.06)'; c.fillRect(10.8, 0, w - 10.8, d); c.fillRect(0, 9, 10.8, d - 9);
+        c.fillStyle = 'rgba(120,220,200,.06)'; c.fillRect(10.8, 0, w - 10.8, Math.min(d, 11.5)); c.fillRect(0, 9, 10.8, Math.min(d, 11.5) - 9);
+        if (this.s.loft) { c.fillStyle = 'rgba(188,156,252,.12)'; c.fillRect(0, 11.6, w, d - 11.6); }
       });
     }
     // Bollards along the front edge
@@ -568,6 +571,8 @@ export class FactoryFloor {
       this.tag(x + 0.6, y + 0.6, 1.0, 'BUILD BAY · ' + money(costOf(s, 'a1')), { border: '#7ff0a0' });
     } else if (!s.expanded) {
       this.tag(8.0, 9.0, 0.3, 'ANNEX · BUILD SHOP', { border: '#bc9cfc' });
+    } else if (!s.loft) {
+      this.tag(7.0, 10.4, 0.3, 'LOFT · BUILD SHOP', { border: '#bc9cfc' });
     }
     this.tag(BELT.x + BELT.w / 2, BELT.y + BELT.d / 2, 1.3, s.carrying !== null ? 'DROP BOX HERE · +10%' : 'SHIPPING', { border: s.carrying !== null ? '#ffb05c' : '#5be0c6' });
     if (this.near) {

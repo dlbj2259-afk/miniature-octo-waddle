@@ -404,10 +404,10 @@ export function meanwhile(f, s) {
       ] };
     }
     case 'printer': {
-      const busy = s.machines.map((m, i) => i).filter(i => s.machines[i].job), i = busy.length ? pick(busy) : Math.floor(Math.random() * s.machines.length), [bx, bz] = FP_BAYS[i] || [0, -18];
+      const busy = s.machines.map((m, i) => i).filter(i => s.machines[i].job), i = busy.length ? pick(busy) : Math.floor(Math.random() * s.machines.length), [bx, bz, by = 0] = FP_BAYS[i] || [0, -18];
       return { style: Math.random() < 0.6 ? 'documentary' : null, shots: [
-        { orbit: { c: [bx, 1.1, bz], r: 2.4, h: 0.5, a0: Math.PI - 0.9, a1: Math.PI + 0.9 }, dur: 4.4, cap: [pick(['Meanwhile, on the factory floor…', ...MW]), `Bay ${String(i + 1).padStart(2, '0')} ${s.machines[i]?.job ? 'is printing its heart out' : 'is waiting patiently'}`, pick(DOCO)] },
-        { from: [bx, 1.3, bz + 1.4], to: [bx, 1.05, bz + 0.8], look: [bx, 1.0, bz], dur: 2.2, fov: [60, 28], cap: ['', 'Layer by layer.', 'Dream by dream.'] },
+        { orbit: { c: [bx, 1.1 + by, bz], r: 2.4, h: 0.5, a0: Math.PI - 0.9, a1: Math.PI + 0.9 }, dur: 4.4, cap: [pick(['Meanwhile, on the factory floor…', ...MW]), `Bay ${String(i + 1).padStart(2, '0')} ${s.machines[i]?.job ? 'is printing its heart out' : 'is waiting patiently'}`, pick(DOCO)] },
+        { from: [bx, 1.3 + by, bz + 1.4], to: [bx, 1.05 + by, bz + 0.8], look: [bx, 1.0 + by, bz], dur: 2.2, fov: [60, 28], cap: ['', 'Layer by layer.', 'Dream by dream.'] },
       ] };
     }
     case 'chief': return { shots: [

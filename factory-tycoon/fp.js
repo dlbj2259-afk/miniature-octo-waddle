@@ -16,14 +16,26 @@ import { buildSkyport, updateSkyport, SKY_SPOTS, launchRocket as fireRocket, roc
 import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
-import { plantTrees, WIND, clump, personGeos, lamp, bench, binGeo, hydrantGeo, put, tower, truckModel, stallGeo, displayGeo, toolChestGeo, tyreGeo, liftGeo, palletGeo, forkliftGeo, fountainGeo, containerGeo, mooringBollardGeo, boatGeo, dogGeos, gloveGeo, carModel, counterGeo, knitGeos, DETAIL } from './models.js';
+import { plantTrees, WIND, clump, personGeos, lamp, bench, bushGeo, binGeo, hydrantGeo, put, tower, truckModel, stallGeo, displayGeo, toolChestGeo, tyreGeo, liftGeo, palletGeo, forkliftGeo, fountainGeo, containerGeo, mooringBollardGeo, boatGeo, dogGeos, gloveGeo, carModel, counterGeo, knitGeos, DETAIL } from './models.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
 export const FP_BAYS = [
   [-5, -21.5], [-8.8, -21.5], [-5, -17], [-8.8, -17], [-5, -12.5], [-8.8, -12.5],
   [5.5, -19], [9, -19], [5.5, -14.8], [9, -14.8], [5.5, -10.8], [9, -10.8],
+  // Upstairs in the Loft (the third number is the floor height).
+  [-8.8, -22.5, 5.5], [-5, -22.5, 5.5], [5.5, -22.5, 5.5], [9, -22.5, 5.5], [-8.8, -14, 5.5], [-5, -14, 5.5],
 ];
+// The Foundry Loft: a second floor over the whole Foundry, reached by a straight stair up the middle aisle.
+export const LOFT = {
+  y: 5.5, x0: -11.7, x1: 11.7, z0: -27.7, z1: -8.75,
+  hole: { x0: -0.95, x1: 0.95, z0: -18.6, z1: -10.6 },
+  stair: { x0: -0.7, x1: 0.7, bot: -10.8, top: -18.6 },
+  foot: [0, -9.9], head: [0, -19.4],
+};
+export const bayLv = i => (FP_BAYS[i]?.[2] ? 1 : 0);
+// The Foundry's back door (old-layout x range; walk points in the new layout).
+export const BACK_DOOR = { x0: -1.4, x1: 1.4, in: [0, -26.6], out: [0, -29.7] };
 const GATES = {
   foundry: { in: [0, -9.6], out: [0, 1.5] },
   market: { in: [-17, 4.6], out: [-17, 1.5] },
@@ -430,7 +442,7 @@ export class FirstPerson {
     return g;
   }
   // Box with world-min-corner (x,z), size w×d, base y, height h.
-  box(x, z, w, d, y, h, color, { solid = false, parent = this.scene, glow = null, station = null, mat = null, tex = null, tile = 1, keep = false, shadow = true, sharp = false, r = null } = {}) {
+  box(x, z, w, d, y, h, color, { solid = false, parent = this.scene, glow = null, station = null, mat = null, tex = null, tile = 1, keep = false, shadow = true, sharp = false, r = null, lv = 0 } = {}) {
     const lo = Math.min(w, h, d), round = !tex && !sharp && this.roundOK && lo > 0.02 && (r != null || Math.max(w, h, d) <= 4.6);
     const geo = tex ? this.uvBox(w, h, d, tile) : round ? roundedBox(w, h, d, r ?? Math.min(lo * 0.22, 0.07), r ? 2 : 1) : this.geo;
     const m = new THREE.Mesh(geo, mat || (tex ? this.texMat(tex, color) : this.mat(color, glow)));
@@ -438,7 +450,7 @@ export class FirstPerson {
     m.position.set(x + w / 2, y + h / 2, -(z + d / 2));
     m.castShadow = shadow && h > 0.05; m.receiveShadow = true;
     parent.add(m);
-    if (solid) this.solids.push({ x0: x, z0: z, x1: x + w, z1: z + d, dyn: parent !== this.scene });
+    if (solid) this.solids.push({ x0: x, z0: z, x1: x + w, z1: z + d, dyn: parent !== this.scene, lv });
     if (station) { m.userData.station = station; this.pickables.push(m); }
     else if (parent === this.scene && !keep) m.userData.bake = true;
     return m;
@@ -466,7 +478,7 @@ export class FirstPerson {
   }
   wallBox(x0, z0, x1, z1, h, color, o = {}) { this.box(Math.min(x0, x1), Math.min(z0, z1), Math.abs(x1 - x0) || 0.3, Math.abs(z1 - z0) || 0.3, 0, h, color, { solid: true, ...o }); }
   // Rectangle enclosure with a gate on one side.
-  enclosure(a, gateSide, gx0, gx1, h, color, tex = null, tile = 1) {
+  enclosure(a, gateSide, gx0, gx1, h, color, tex = null, tile = 1, back = null) {
     const { x, z, w, d } = a, t = 0.3, o = { solid: true, tex, tile };
     const side = (s, from, to) => {
       if (s === 'south') this.box(from, z, to - from, t, 0, h, color, o);
@@ -474,6 +486,7 @@ export class FirstPerson {
     };
     for (const s of ['south', 'north']) {
       if (s === gateSide) { side(s, x, gx0); side(s, gx1, x + w); this.box(gx0, s === 'south' ? z : z + d - t, gx1 - gx0, t, h - 0.9, 0.9, color, { tex, tile }); }
+      else if (s === 'south' && back) { const [b0, b1, bh] = back; side(s, x, b0); side(s, b1, x + w); this.box(b0, z, b1 - b0, t, bh, h - bh, color, { tex, tile }); }
       else side(s, x, x + w);
     }
     this.box(x, z, t, d, 0, h, color, o);
@@ -696,7 +709,7 @@ export class FirstPerson {
     const E = WORLD.x1;
     const N = WORLD.z1, W = WORLD.zWest, X = WORLD.xTown;
     const S = WORLD.z0;
-    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, -24.2, -20.2], [-21, -20.5, E, -20.2], [-27.5, S, E, S + 0.3], [-27.5, W - 0.3, X, W], [X - 0.3, 43.2, X, N], [-27.5, N - 0.3, E, N], [-27.8, S, -27.5, N], [E, S, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
+    for (const [x0, z0, x1, z1] of [[-27.5, -20.5, -24.2, -20.2], [-21, -20.5, BACK_DOOR.x0 - 0.1, -20.2], [BACK_DOOR.x1 + 0.1, -20.5, E, -20.2], [-27.5, S, E, S + 0.3], [-27.5, W - 0.3, X, W], [X - 0.3, 43.2, X, N], [-27.5, N - 0.3, E, N], [-27.8, S, -27.5, N], [E, S, E + 0.3, N]]) this.wallBox(x0, z0, x1, z1, 1.2, '#c9ccd2', { tex: T.concrete, tile: 2 });
     // Oakwood's edges get a hedge on top of the wall.
     for (const [x0, z0, w, d] of [[X - 0.45, 43.2, 0.6, N - 43.2], [X, N - 0.45, E - X, 0.6], [E - 0.15, 22, 0.6, N - 22]]) this.box(x0, z0, w, d, 1.2, 0.7, '#3f7a3e', { mat: this.mat('#3f7a3e', null, { rough: 0.95 }) });
     this.buildSkyline();
@@ -880,7 +893,17 @@ export class FirstPerson {
     this.box(a.x, a.z, a.w, a.d, -0.05, 0.07, '#b4b6b8', { tex: T.concrete, mat: this.texMat(T.concrete, '#b4b6b8', { rough: 0.55, metal: 0.05 }), tile: 2, shadow: false });
     this.box(-2.1, -19.6, 0.14, 19.6, 0.03, 0.01, '#f2c14e', { shadow: false }); this.box(1.96, -19.6, 0.14, 19.6, 0.03, 0.01, '#f2c14e', { shadow: false });
     for (let z = -19; z < 0; z += 1.6) this.box(-0.12, z, 0.24, 0.8, 0.03, 0.01, '#f4f0d8', { shadow: false });
-    this.enclosure(a, 'north', -3, 3, 5.2, '#ffffff', T.brick, 1.6);
+    this.enclosure(a, 'north', -3, 3, 5.2, '#ffffff', T.brick, 1.6, [BACK_DOOR.x0, BACK_DOOR.x1, 3.0]);
+    // Back door: a roll-up shutter at the end of the centre aisle, straight out onto Woodward Avenue (and the Dome).
+    {
+      const [b0, b1] = [BACK_DOOR.x0, BACK_DOOR.x1], orange = '#ff9b54';
+      for (const x of [b0 - 0.16, b1]) this.box(x, a.z - 0.06, 0.16, 0.42, 0, 3.05, orange);
+      this.box(b0 - 0.16, a.z - 0.06, b1 - b0 + 0.32, 0.42, 2.9, 0.16, orange);
+      this.box(b0, a.z + 0.02, b1 - b0, 0.26, 2.55, 0.34, '#8a96a1', { mat: this.mat('#8a96a1', null, { rough: 0.35, metal: 0.7 }) });
+      for (let i = 0; i < 7; i++) this.box(b0 + i * (b1 - b0) / 7, a.z - 0.5, (b1 - b0) / 14, 1.0, 0, 0.012, i % 2 ? '#1d2a36' : '#f2c14e', { shadow: false });
+      this.sign(0, a.z + 0.34, 2.9, 0.5, 3.4, signTexture('WOODWARD AVE · THE DOME ↓', { bg: orange, fg: '#1d2a36', h: 120, w: 700 }), 'north');
+      this.sign(0, a.z - 0.04, 2.9, 0.5, 3.4, signTexture('WOOGZMADEIT · BACK DOOR', { bg: '#1d2a36', fg: '#ffb05c', h: 120, w: 700 }), 'south');
+    }
     // Windows on side walls
     const glass = this.mat('#3a5566', '#1a3040', { rough: 0.05, metal: 0.8, glow: 0.35 }); glass.userData.envBoost = 2.2;
     for (let z = -18; z < -1; z += 4) {
@@ -1244,7 +1267,7 @@ export class FirstPerson {
     p.g.rotation.x = 0; p.g.rotation.z = Math.sin(t * 0.9 + p.phase) * 0.022 * (1 - W);
     // Breathing, plus a little hop when someone celebrates.
     p.torso.scale.y = 1 + Math.sin(t * 2.2 + p.phase) * 0.014;
-    p.g.position.y = Math.abs(s) * 0.05 * G.bounce * W + p.lift;
+    p.g.position.y = Math.abs(s) * 0.05 * G.bounce * W + p.lift + (p.base || 0);
     // Face: blink every few seconds, chatter while speaking, brows up when surprised.
     p.blinkT -= dt;
     if (p.blinkT < -0.13) p.blinkT = 1.5 + Math.random() * 4.5 - (Math.random() < 0.15 ? 1.3 : 0);
@@ -1556,8 +1579,9 @@ export class FirstPerson {
     const s = this.s;
     while (this.workers.length < s.staff) {
       const k = this.workers.length;
-      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33', style: 'long', seed: 300 + k }), x: 2 + k * 0.8, z: -23.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
+      this.workers.push({ p: this.person({ shirt: '#3b4652', pants: '#24304a', skin: SKINS[(k + 1) % SKINS.length], vest: '#d8ff3c', hat: '#ffcc33', style: 'long', seed: 300 + k }), x: k >= 3 ? 2.2 + (k - 3) * 0.8 : 2 + k * 0.8, z: k >= 3 ? -17 : -23.5, yaw: Math.PI, path: [], wait: 0.5 + k, bay: -1, name: ['Sam', 'Ana', 'Kofi'][k] || 'Crew', say: '', sayT: 0, cheer: 0 });
       this.santaHat(this.workers.at(-1).p);
+      if (k >= 3) this.workers.at(-1).p.base = LOFT.y;   // assistants 4 and 5 work upstairs
     }
     while (this.workers.length > s.staff) this.scene.remove(this.workers.pop().p.g);
     this.workers.forEach((w, k) => {
@@ -1608,7 +1632,7 @@ export class FirstPerson {
       const [bx, bz] = FP_BAYS[b];
       tx = bx + (k % 2 ? 0.6 : -0.6); tz = bz + 1.15; face = Math.PI; w.bay = b;
     } else {
-      const spots = [[-6.5, -24.9, Math.PI], [1.6, -24.2, Math.PI / 2], [-8.6, -11.6, 0]];
+      const spots = k >= 3 ? [[-3, -25.5, Math.PI], [3, -16.5, Math.PI / 2], [6.2, -12.4, 0]] : [[-6.5, -24.9, Math.PI], [1.6, -24.2, Math.PI / 2], [-8.6, -11.6, 0]];
       const sp = spots[Math.floor(Math.random() * spots.length)];
       [tx, tz, face] = sp; w.bay = -1;
     }
@@ -1621,7 +1645,7 @@ export class FirstPerson {
   // ---------- dynamic: printers, pad, relics ----------
   refresh() {
     const s = this.s;
-    const sig = [s.machines.map(m => m.type + m.lvl).join('/'), s.expanded, s.district.relics.join('/'), s.district.patterns.join('/'), s.district.bossWon, s.supply, s.clerk, s.boost, s.staff].join('|');
+    const sig = [s.machines.map(m => m.type + m.lvl).join('/'), s.expanded, s.district.relics.join('/'), s.district.patterns.join('/'), s.district.bossWon, s.supply, s.clerk, s.boost, s.staff, s.loft].join('|');
     if (sig === this.sig) return;
     this.sig = sig;
     this.dyn.clear();
@@ -1633,11 +1657,11 @@ export class FirstPerson {
     const shell = c => this.mat(c, null, { rough: 0.45, metal: 0.35 });
     s.machines.forEach((m, i) => this.bays.push(this.buildPrinter(m, i)));
     if (s.machines.length < capacity(s)) {
-      const [cx, cz] = FP_BAYS[s.machines.length];
+      const [cx, cz, cy = 0] = FP_BAYS[s.machines.length];
       const st = { kind: 'pad' };
-      D(cx - 1.1, cz - 0.9, 2.2, 1.8, 0, 0.06, '#55c77c', { mat: this.mat('#6be895', '#2f8f52', { glow: 0.8 }), station: st, shadow: false });
-      D(cx - 0.35, cz - 0.08, 0.7, 0.16, 0.06, 0.04, '#1f4d32'); D(cx - 0.08, cz - 0.35, 0.16, 0.7, 0.06, 0.04, '#1f4d32');
-      const sg = this.sign(cx, cz - 0.9, 2.2, 0.5, 2.2, signTexture('BUILD ' + money(costOf(s, 'a1')), { bg: '#163c2a', fg: '#9ff7bf', h: 150, stripe: '#5fd48f' }), 'north', this.dyn);
+      D(cx - 1.1, cz - 0.9, 2.2, 1.8, cy, 0.06, '#55c77c', { mat: this.mat('#6be895', '#2f8f52', { glow: 0.8 }), station: st, shadow: false });
+      D(cx - 0.35, cz - 0.08, 0.7, 0.16, cy + 0.06, 0.04, '#1f4d32'); D(cx - 0.08, cz - 0.35, 0.16, 0.7, cy + 0.06, 0.04, '#1f4d32');
+      const sg = this.sign(cx, cz - 0.9, 2.2, 0.5, cy + 2.2, signTexture('BUILD ' + money(costOf(s, 'a1')), { bg: '#163c2a', fg: '#9ff7bf', h: 150, stripe: '#5fd48f' }), 'north', this.dyn);
       sg.userData.station = st; sg.userData.dyn = true; this.pickables.push(sg);
     }
     if (!s.expanded) {
@@ -1646,6 +1670,17 @@ export class FirstPerson {
       for (let z = -21; z < -9; z += 1.2) D(3.55, z, 0.22, 0.6, 0.3, 0.5, '#2b333a');
       const sg = this.sign(3.5, -15, 3.2, 0.6, 1.6, signTexture('ANNEX · ' + money(UPGRADES.expand.cost), { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'west', this.dyn);
       sg.userData.station = st; sg.userData.dyn = true; this.pickables.push(sg);
+    }
+    if (s.loft) this.buildLoft(D);
+    else if (s.expanded) {
+      // The Loft for sale: a taped-off stairwell with a sign in the middle aisle.
+      const st = { kind: 'loft' };
+      for (const [x, z, w, d] of [[-0.95, -18.6, 1.9, 0.08], [-0.95, -10.68, 1.9, 0.08], [-0.95, -18.6, 0.08, 8], [0.87, -18.6, 0.08, 8]]) D(x, z, w, d, 0.02, 0.012, '#f2c14e', { shadow: false });
+      D(-0.06, -15.06, 0.12, 0.12, 0, 1.5, '#3a3f4a', { solid: true });
+      const sg = this.sign(0, -15.12, 2.6, 0.62, 1.7, signTexture('LOFT · ' + money(UPGRADES.loft.cost), { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'north', this.dyn);
+      sg.userData.station = st; sg.userData.dyn = true; this.pickables.push(sg);
+      const sg2 = this.sign(0, -15.0, 2.6, 0.62, 1.7, signTexture('LOFT · COMING SOON', { bg: '#2a2540', fg: '#d9c4ff', h: 150, stripe: '#bc9cfc' }), 'south', this.dyn);
+      sg2.userData.station = st; sg2.userData.dyn = true; this.pickables.push(sg2);
     }
     this.buildAutomation(D);
     this.relicMeshes = [];
@@ -1657,12 +1692,78 @@ export class FirstPerson {
     }
   }
 
+  // ---------- the Foundry Loft ----------
+  buildLoft(D) {
+    const T = this.tex, L = LOFT, Y = L.y, H = L.hole, S = L.stair;
+    const steel = this.mat('#5c6873', null, { rough: 0.5, metal: 0.6 }), rail = this.mat('#2b333a', null, { rough: 0.4, metal: 0.6 });
+    const floor = this.texMat(T.concrete, '#c4c2bc', { rough: 0.6, metal: 0.05 });
+    const lv1 = { lv: 1 };
+    // Floor slab (with the stairwell left open) and a steel edge under it.
+    for (const [x0, z0, x1, z1] of [[-12, -28, H.x0, L.z1], [H.x1, -28, 12, L.z1], [H.x0, -28, H.x1, H.z0], [H.x0, H.z1, H.x1, L.z1]]) {
+      D(x0, z0, x1 - x0, z1 - z0, Y - 0.15, 0.15, '#c4c2bc', { mat: floor, shadow: true });
+    }
+    D(-12, L.z1 - 0.05, 24, 0.1, Y - 0.4, 0.3, '#5c6873', { mat: steel });
+    for (const [x, z, w, d] of [[H.x0 - 0.05, H.z0, 0.1, H.z1 - H.z0], [H.x1 - 0.05, H.z0, 0.1, H.z1 - H.z0], [H.x0, H.z1 - 0.05, H.x1 - H.x0, 0.1]]) D(x, z, w, d, Y - 0.4, 0.3, '#5c6873', { mat: steel });
+    // Painted walkway lines upstairs.
+    for (const x of [-3.1, 2.96]) D(x, -27.4, 0.14, 18.4, Y + 0.005, 0.01, '#f2c14e', { shadow: false });
+    // Upper walls, with a row of windows, up to 9 m; trusses and light panels under the open top.
+    const wallM = this.texMat(T.brick, '#ffffff');
+    for (const [x, z, w, d] of [[-12, -28, 0.3, 20], [11.7, -28, 0.3, 20], [-12, -28, 24, 0.3], [-12, -8.3, 24, 0.3]]) D(x, z, w, d, 5.2, 3.8, '#ffffff', { tex: T.brick, tile: 1.6, mat: wallM });
+    const glass = this.mat('#3a5566', '#1a3040', { rough: 0.05, metal: 0.8, glow: 0.35 }); glass.userData.envBoost = 2.2;
+    for (let z = -26; z < -9; z += 4) for (const x of [-11.69, 11.64]) D(x, z, 0.05, 2.4, 6.4, 1.5, '#fff', { mat: glass });
+    for (let x = -9; x < 10; x += 6) D(x, -8.33, 2.4, 0.05, 6.4, 1.5, '#fff', { mat: glass });
+    const panel = this.mat('#fff3d0', '#ffe6b0', { glow: 2.2 });
+    for (let z = -26; z < -9; z += 4.5) {
+      D(-12, z, 24, 0.3, 8.75, 0.3, '#5c6873', { mat: steel });
+      for (const x of [-7, 7]) D(x - 1.2, z - 0.2, 2.4, 0.6, 8.4, 0.1, '#fff', { mat: panel, shadow: false });
+    }
+    // Railings: around the stairwell and along the open edge by the north wall.
+    const railRun = (x0, z0, x1, z1) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 1.2));
+      for (let i = 0; i <= n; i++) D(x0 + (x1 - x0) * i / n - 0.03, z0 + (z1 - z0) * i / n - 0.03, 0.06, 0.06, Y, 1.0, '#2b333a', { mat: rail, shadow: false });
+      D(Math.min(x0, x1) - 0.04, Math.min(z0, z1) - 0.04, Math.abs(x1 - x0) + 0.08, Math.abs(z1 - z0) + 0.08, Y + 1.0, 0.05, '#ffad63', { mat: this.mat('#ffad63', null, { rough: 0.4, metal: 0.3 }), shadow: false });
+    };
+    railRun(H.x0 - 0.04, H.z0, H.x0 - 0.04, H.z1); railRun(H.x1 + 0.04, H.z0, H.x1 + 0.04, H.z1); railRun(H.x0, H.z1 + 0.04, H.x1, H.z1 + 0.04);
+    railRun(-11.7, L.z1 + 0.02, 11.7, L.z1 + 0.02);
+    // The stair: open treads on two steel stringers, with handrails.
+    const N = 28, run = (S.bot - S.top) / N, rise = Y / N, tread = this.mat('#8a8f96', null, { rough: 0.45, metal: 0.5 });
+    for (let i = 0; i < N; i++) D(S.x0, S.bot - (i + 1) * run, S.x1 - S.x0, run + 0.02, (i + 1) * rise - 0.05, 0.05, '#8a8f96', { mat: tread });
+    const ang = Math.atan2(Y, S.bot - S.top), len = Math.hypot(Y, S.bot - S.top);
+    for (const x of [S.x0 - 0.05, S.x1 + 0.05]) {
+      for (const [h, yOff, m] of [[0.28, -0.12, steel], [0.05, 0.95, this.mat('#ffad63', null, { rough: 0.4, metal: 0.3 })]]) {
+        const q = new THREE.Mesh(this.geo, m); q.scale.set(0.08, h, len); q.rotation.x = -ang;
+        q.position.set(x, Y / 2 + yOff, -(S.bot + S.top) / 2); q.castShadow = true; this.dyn.add(q);
+      }
+    }
+    D(S.x0 - 0.1, S.top - 0.3, S.x1 - S.x0 + 0.2, 0.3, 0, Y - 0.15, '#5c6873', { mat: steel });
+    // Collision: rails along the stair at ground level, the stair's back wall, and the stairwell railings upstairs.
+    this.solids.push(
+      { x0: H.x0, z0: S.top, x1: S.x0, z1: S.bot, dyn: true }, { x0: S.x1, z0: S.top, x1: H.x1, z1: S.bot, dyn: true },
+      { x0: H.x0, z0: S.top - 0.3, x1: H.x1, z1: S.top, dyn: true },
+      { x0: H.x0, z0: S.top, x1: S.x0, z1: H.z1, dyn: true, ...lv1 }, { x0: S.x1, z0: S.top, x1: H.x1, z1: H.z1, dyn: true, ...lv1 },
+      { x0: H.x0, z0: S.bot, x1: H.x1, z1: H.z1, dyn: true, ...lv1 },
+      // The planners must not route under the stair or through the stairwell: they use it only on purpose.
+      { x0: H.x0, z0: S.top - 0.3, x1: H.x1, z1: S.bot, dyn: true, grid: true },
+      { x0: H.x0, z0: S.top, x1: H.x1, z1: H.z1, dyn: true, grid: true, ...lv1 },
+    );
+    // A lounge in the east half: sofa, a coffee table, plants and a neon sign.
+    const sofa = this.mat('#3f6b77', null, { rough: 0.85 }), wood = this.texMat(T.wood || T.concrete, '#c98d53', { rough: 0.5 });
+    D(8.2, -11.4, 3.2, 0.9, Y, 0.45, '#3f6b77', { mat: sofa, solid: true, ...lv1 });
+    D(8.2, -10.62, 3.2, 0.22, Y + 0.45, 0.5, '#3f6b77', { mat: sofa });
+    for (const x of [8.2, 11.2]) D(x, -11.4, 0.2, 1.0, Y + 0.45, 0.25, '#3f6b77', { mat: sofa });
+    D(8.9, -13.4, 1.8, 0.9, Y, 0.42, '#c98d53', { mat: wood, solid: true, ...lv1 });
+    for (const [x, z] of [[4.6, -9.6], [11.1, -15.6]]) { put(this, bushGeo(Math.abs(Math.round(x * 3)) % 3 + 1), this.vcMat(0.8, 0), x, z, Y, 0, { bake: false, parent: this.dyn }); this.solids.push({ x0: x - 0.4, z0: z - 0.4, x1: x + 0.4, z1: z + 0.4, dyn: true, ...lv1 }); }
+    this.sign(11.66, -12.6, 3.4, 0.9, Y + 2.2, signTexture('THE LOFT', { sub: 'WOOGZMADEIT · UPSTAIRS', bg: '#2a2540', fg: '#ffd166', stripe: '#bc9cfc', h: 260 }), 'west', this.dyn);
+    // Street side: the Loft gets its own sign above the gate.
+    this.sign(0, -7.96, 9, 1.4, 7.4, signTexture('WOOGZMADEIT · THE LOFT', { sub: 'PRINT WORKS · SECOND FLOOR', bg: '#1d2a36', fg: '#ffad63', stripe: '#bc9cfc' }), 'north', this.dyn);
+  }
+
   // ---------- printers ----------
   // A detailed printer on a steel workbench. Static parts are merged per material so each bay costs only a few
   // draw calls; the bed, gantry, toolhead, spools and the print itself stay separate so they can move.
   buildPrinter(m, i) {
-    const [cx, cz] = FP_BAYS[i], t = PRINTERS[m.type], st = { kind: 'bay', bay: i }, type = m.type;
-    const root = new THREE.Group(); root.position.set(cx, 0, -cz); this.dyn.add(root);
+    const [cx, cz, cy = 0] = FP_BAYS[i], t = PRINTERS[m.type], st = { kind: 'bay', bay: i }, type = m.type;
+    const root = new THREE.Group(); root.position.set(cx, cy, -cz); this.dyn.add(root);
     const statics = [];
     const mk = (geoW, geoH, geoD, r, mat, seg = 1) => this.roundOK && r > 0 ? new THREE.Mesh(roundedBox(geoW, geoH, geoD, r, seg), mat) : (() => { const q = new THREE.Mesh(this.geo, mat); q.scale.set(geoW, geoH, geoD); return q; })();
     // P: a part centred at local (x, z), bottom at y (game-style coords: +z is the front of the bay)
@@ -1804,7 +1905,7 @@ export class FirstPerson {
       this.dyn.add(merged); this.cullable(merged, false, { x: cx, z: -cz, r: 30, dyn: true });
     }
     for (const q of [b.bed, b.arm]) q.traverse(o => { if (o.isMesh) { o.userData.station = st; o.userData.dyn = true; this.pickables.push(o); } });
-    this.solids.push({ x0: cx - 0.9, z0: cz - 0.7, x1: cx + 0.9, z1: cz + 0.7, dyn: true });
+    this.solids.push({ x0: cx - 0.9, z0: cz - 0.7, x1: cx + 0.9, z1: cz + 0.7, dyn: true, lv: cy ? 1 : 0 });
     this.cullable(root, false, { r: 30, dyn: true });
     b.print = { visible: false };   // kept for older callers
     return b;
@@ -1906,15 +2007,15 @@ export class FirstPerson {
     // Bays at level 4+ get a pick-and-place arm on the base; level 5 arms are gold.
     s.machines.forEach((m, i) => {
       if ((m.lvl || 1) < 4) return;
-      const [cx, cz] = FP_BAYS[i];
-      const arm = this.robotArm(cx + 0.78, cz + 0.52, 0.9, m.lvl >= MAX_LVL ? '#ffd166' : '#79bdff', 0.55);
+      const [cx, cz, cy = 0] = FP_BAYS[i];
+      const arm = this.robotArm(cx + 0.78, cz + 0.52, 0.9 + cy, m.lvl >= MAX_LVL ? '#ffd166' : '#79bdff', 0.55);
       arm.bay = i; this.auto.arms.push(arm);
     });
     // High-flow kit: glowing coolant lines over every occupied bay row.
     if (s.boost > 1) {
       const glow = this.mat('#5be0c6', '#2fd0b0', { glow: 1.6 });
-      const rows = new Set(s.machines.map((_, i) => FP_BAYS[i][1] + ':' + (FP_BAYS[i][0] < 0 ? 'w' : 'e')));
-      for (const r of rows) { const [z, side] = r.split(':'); D(side === 'w' ? -10 : 4.2, +z - 0.9, 6.4, 0.1, 3.1, 0.1, '#5be0c6', { mat: glow, shadow: false }); }
+      const rows = new Set(s.machines.map((_, i) => FP_BAYS[i][1] + ':' + (FP_BAYS[i][0] < 0 ? 'w' : 'e') + ':' + (FP_BAYS[i][2] || 0)));
+      for (const r of rows) { const [z, side, y] = r.split(':'); D(side === 'w' ? -10 : 4.2, +z - 0.9, 6.4, 0.1, 3.1 + +y, 0.1, '#5be0c6', { mat: glow, shadow: false }); }
     }
   }
   robotArm(x, z, y, col, size = 1) {
@@ -1961,8 +2062,9 @@ export class FirstPerson {
     add({ kind: 'desk' }, 4.3, -25.7, 4.3, -24.4, 'Dispatch desk');
     add({ kind: 'shelf' }, -6.5, -26.2, -6.5, -25.0, 'Filament rack');
     add({ kind: 'belt' }, 8.9, -26.4, 8.9, -25.2, 'Shipping belt');
-    s.machines.forEach((m, i) => { const [x, z] = FP_BAYS[i]; add({ kind: 'bay', bay: i }, x, z, x, z + 1.85, PRINTERS[m.type].name); });
-    if (s.machines.length < capacity(s)) { const [x, z] = FP_BAYS[s.machines.length]; add({ kind: 'pad' }, x, z, x, z + 1.4, 'Build pad'); }
+    s.machines.forEach((m, i) => { const [x, z] = FP_BAYS[i]; add({ kind: 'bay', bay: i, lv: bayLv(i) }, x, z, x, z + 1.85, PRINTERS[m.type].name); });
+    if (s.machines.length < capacity(s)) { const [x, z] = FP_BAYS[s.machines.length]; add({ kind: 'pad', lv: bayLv(s.machines.length) }, x, z, x, z + 1.4, 'Build pad'); }
+    if (s.expanded && !s.loft) add({ kind: 'loft' }, 0, -15.1, 0, -13.6, 'Foundry Loft');
     if (!s.expanded) add({ kind: 'annex' }, 3.6, -15, 2.6, -15, 'Foundry annex');
     add({ kind: 'scan', id: 'market' }, -17, 14.1, -17, 12.6, 'Maker Row blueprints');
     add({ kind: 'scan', id: 'garage' }, 17, 14.1, 17, 12.6, 'Motor Works blueprints');
@@ -1991,6 +2093,10 @@ export class FirstPerson {
     const from = districtAt(p.x, p.z).id, to = districtAt(tx, tz).id;
     // The Skyport hangs off the west end of Maple Avenue: route through Oakwood and the gate.
     // The Dome hangs off Woodward Avenue: along the north sidewalk, over the east crosswalk, through the gate.
+    // Between the Foundry and anything south of it (Woodward Avenue, the Dome): the back door.
+    const B = BACK_DOOR, south = z => z < -28.3;
+    if (from === 'foundry' && south(tz)) return [B.in, B.out, ...this.route(tx, tz, { x: B.out[0], z: B.out[1] })];
+    if (to === 'foundry' && south(p.z)) return [...this.route(B.out[0], B.out[1], p), B.in, [tx, tz]];
     if (from === 'dome' && to === 'dome') {
       const a = inStore(p.x, p.z), b = inStore(tx, tz);
       return a === b ? [[tx, tz]] : [[-10, -51.8], [tx, tz]];
@@ -2024,13 +2130,17 @@ export class FirstPerson {
   // A 0.4 m walkability grid over the whole map: every solid is stamped in, grown by a player's radius plus a little
   // elbow room. Rebuilt whenever the solids change (printers, the annex wall, …).
   // A tighter grid (just the radius) is used to squeeze out of tight spots, like the gap behind the filament rack.
-  walkGrid(tight = false) {
-    const key = this.solids.length + ':' + this.sig, G = (this.wGrids ||= {}), k = tight ? 't' : 'n';
+  walkGrid(tight = false, lv = 0) {
+    const key = this.solids.length + ':' + this.sig, G = (this.wGrids ||= {}), k = (tight ? 't' : 'n') + lv;
     if (G[k]?.key === key) return G[k];
     const C = 0.4, X0 = WORLD.x0, Z0 = WORLD.z0, W = Math.ceil((WORLD.x1 - X0) / C), H = Math.ceil((WORLD.z1 - Z0) / C), r = R + (tight ? 0.02 : 0.12);
     const free = new Uint8Array(W * H);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C; free[j * W + i] = x - r < -27.2 || x + r > WORLD.x1 - 0.3 || z - r < WORLD.z0 + 0.6 || z + r > WORLD.z1 - 0.6 ? 0 : 1; }
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C;
+      free[j * W + i] = x - r < -27.2 || x + r > WORLD.x1 - 0.3 || z - r < WORLD.z0 + 0.6 || z + r > WORLD.z1 - 0.6 || (lv && (x - r < LOFT.x0 || x + r > LOFT.x1 || z - r < LOFT.z0 || z + r > LOFT.z1)) ? 0 : 1;
+    }
     for (const b of this.solids) {
+      if ((b.lv || 0) !== lv) continue;
       const i0 = Math.max(0, Math.ceil((b.x0 - r - X0) / C - 0.5)), i1 = Math.min(W - 1, Math.floor((b.x1 + r - X0) / C - 0.5));
       const j0 = Math.max(0, Math.ceil((b.z0 - r - Z0) / C - 0.5)), j1 = Math.min(H - 1, Math.floor((b.z1 + r - Z0) / C - 0.5));
       for (let j = j0; j <= j1; j++) free.fill(0, j * W + i0, j * W + i1 + 1);
@@ -2038,15 +2148,15 @@ export class FirstPerson {
     return (G[k] = { key, X0, Z0, C, W, H, free, tight });
   }
   // True when a player-sized body (plus a little elbow room) can walk the straight line from a to b.
-  clearLine(ax, az, bx, bz) {
+  clearLine(ax, az, bx, bz, lv = this.pose.lv || 0) {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2);
-    for (let i = 1; i <= n; i++) if (this.collide(ax + (bx - ax) * i / n, az + (bz - az) * i / n, R + 0.12)) return false;
+    for (let i = 1; i <= n; i++) if (this.collide(ax + (bx - ax) * i / n, az + (bz - az) * i / n, R + 0.12, lv)) return false;
     return true;
   }
   // Benches, walls, trees and fountains can stand between two waypoints, so a straight line between them may be
   // blocked. Any blocked leg is re-planned on the walkability grid (breadth-first), then pulled taut so it stays smooth.
-  planPath(ax, az, bx, bz, tight = false) {
-    const G = this.walkGrid(tight), { X0, Z0, C, W, H, free } = G;
+  planPath(ax, az, bx, bz, tight = false, lv = 0) {
+    const G = this.walkGrid(tight, lv), { X0, Z0, C, W, H, free } = G;
     const cell = (x, z) => {   // nearest walkable cell to a point (the point itself may sit against a bench)
       const ci = Math.floor((x - X0) / C), cj = Math.floor((z - Z0) / C);
       const near = [];
@@ -2056,11 +2166,11 @@ export class FirstPerson {
       }
       near.sort((a, b) => a[0] - b[0]);
       // Prefer the nearest cell a body can actually step to (not one on the far side of a shelf).
-      const reach = ([, , cx, cz]) => { const n = Math.ceil(Math.hypot(cx - x, cz - z) / 0.1); for (let k = 1; k <= n; k++) if (this.collide(x + (cx - x) * k / n, z + (cz - z) * k / n, R - 0.04)) return false; return true; };
+      const reach = ([, , cx, cz]) => { const n = Math.ceil(Math.hypot(cx - x, cz - z) / 0.1); for (let k = 1; k <= n; k++) if (this.collide(x + (cx - x) * k / n, z + (cz - z) * k / n, R - 0.04, lv)) return false; return true; };
       return (near.find(reach) || [0, -1])[1];
     };
     const s0 = cell(ax, az), s1 = cell(bx, bz);
-    if (s0 < 0 || s1 < 0) return tight ? null : this.planPath(ax, az, bx, bz, true);
+    if (s0 < 0 || s1 < 0) return tight ? null : this.planPath(ax, az, bx, bz, true, lv);
     const prev = (this.wPrev && this.wPrev.length === W * H) ? this.wPrev.fill(-1) : (this.wPrev = new Int32Array(W * H).fill(-1));
     const q = this.wQ && this.wQ.length === W * H ? this.wQ : (this.wQ = new Int32Array(W * H));
     let qh = 0, qt = 0; q[qt++] = s0; prev[s0] = s0;
@@ -2074,22 +2184,22 @@ export class FirstPerson {
         prev[n] = c; q[qt++] = n;
       }
     }
-    if (prev[s1] < 0) return tight ? null : this.planPath(ax, az, bx, bz, true);
+    if (prev[s1] < 0) return tight ? null : this.planPath(ax, az, bx, bz, true, lv);
     const cells = []; for (let c = s1; ; c = prev[c]) { cells.push([X0 + (c % W + 0.5) * C, Z0 + (((c / W) | 0) + 0.5) * C]); if (c === s0) break; }
     cells.reverse(); cells.push([bx, bz]);
     // String-pull: from each kept point, jump to the furthest point still in straight-line reach.
     const out = []; let cx = ax, cz = az, k = 0;
     while (k < cells.length - 1) {
       let far = k + 1;
-      for (let m = cells.length - 1; m > k + 1; m--) if (this.gridClear(cx, cz, cells[m][0], cells[m][1], tight) && (tight || this.clearLine(cx, cz, cells[m][0], cells[m][1]))) { far = m; break; }
+      for (let m = cells.length - 1; m > k + 1; m--) if (this.gridClear(cx, cz, cells[m][0], cells[m][1], tight, lv) && (tight || this.clearLine(cx, cz, cells[m][0], cells[m][1], lv))) { far = m; break; }
       [cx, cz] = cells[far]; out.push(cells[far]); k = far;
     }
     return out;
   }
   // Straight-line check on the walkability grid (cheap). The first and last half metre are not checked: walk
   // targets often sit right against a counter or a bench.
-  gridClear(ax, az, bx, bz, tight = false) {
-    const { X0, Z0, C, W, H, free } = this.walkGrid(tight), L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 0.2);
+  gridClear(ax, az, bx, bz, tight = false, lv = 0) {
+    const { X0, Z0, C, W, H, free } = this.walkGrid(tight, lv), L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 0.2);
     for (let i = 1; i < n; i++) {
       const d = i * 0.2; if (d < 0.5 || L - d < 0.5) continue;
       const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, ci = Math.floor((x - X0) / C), cj = Math.floor((z - Z0) / C);
@@ -2097,11 +2207,20 @@ export class FirstPerson {
     }
     return true;
   }
+  // Waypoints to a station on either floor: via the stair when it is on the other one. A waypoint may carry the
+  // floor it is on as a third number: the leg to it is the stair itself and is walked straight.
+  levelRoute(full) {
+    const p = this.pose, want = full.lv || 0, cur = p.lv || 0, [fx, fz] = LOFT.foot, [hx, hz] = LOFT.head;
+    if (want === cur || !this.s.loft) return this.route(full.ax, full.az);
+    if (want === 1) return [...this.route(fx, fz), [hx, hz, 1], [full.ax, full.az]];
+    return [[hx, hz], [fx, fz, 0], ...this.route(full.ax, full.az, { x: fx, z: fz })];
+  }
   unblock(pts, p = this.pose) {
     const out = [];
-    let cx = p.x, cz = p.z;
-    for (const [x, z] of pts) {
-      const plan = !(this.gridClear(cx, cz, x, z) && this.clearLine(cx, cz, x, z)) && this.planPath(cx, cz, x, z);
+    let cx = p.x, cz = p.z, lv = p.lv || 0;
+    for (const [x, z, to] of pts) {
+      if (to != null && to !== lv) { out.push([x, z]); cx = x; cz = z; lv = to; continue; }
+      const plan = !(this.gridClear(cx, cz, x, z, false, lv) && this.clearLine(cx, cz, x, z, lv)) && this.planPath(cx, cz, x, z, false, lv);
       if (plan) out.push(...plan); else out.push([x, z]);
       cx = x; cz = z;
     }
@@ -2109,7 +2228,7 @@ export class FirstPerson {
   }
   goTo(st) {
     const full = this.stationFor(st); if (!full) return false;
-    this.path = this.unblock(this.route(full.ax, full.az)).map(([x, z]) => ({ x, z }));
+    this.path = this.unblock(this.levelRoute(full)).map(([x, z]) => ({ x, z }));
     this.pathStation = full; this.stuck = 0; this.prog = null;
     return true;
   }
@@ -2118,7 +2237,7 @@ export class FirstPerson {
     const full = this.stationFor(st); if (!full) return null;
     const p = this.pose, key = full.kind + full.bay + full.id, C = this.cmpCache;
     // Re-plan the guide arrow's route a few times a second, not every frame.
-    const pts = C && C.key === key && this.t - C.t < 0.4 ? C.pts : (this.cmpCache = { key, t: this.t, pts: this.unblock(this.route(full.ax, full.az)) }).pts;
+    const pts = C && C.key === key && this.t - C.t < 0.4 ? C.pts : (this.cmpCache = { key, t: this.t, pts: this.unblock(this.levelRoute(full)) }).pts;
     const head = pts.find(([x, z]) => Math.hypot(x - p.x, z - p.z) > 1.2) || pts[pts.length - 1];
     const ang = Math.atan2(head[0] - p.x, head[1] - p.z) - p.yaw;
     return { angle: Math.atan2(Math.sin(ang), Math.cos(ang)), dist: Math.hypot(full.x - p.x, full.z - p.z), full };
@@ -2128,7 +2247,7 @@ export class FirstPerson {
   rocketPos() { return rocketPos(this); }
   teleport(id) {
     const d = DISTRICTS.find(a => a.id === id);
-    Object.assign(this.pose, { x: d.spawn.x, z: d.spawn.z, yaw: d.spawn.yaw, pitch: 0 });
+    Object.assign(this.pose, { x: d.spawn.x, z: d.spawn.z, yaw: d.spawn.yaw, pitch: 0, lv: 0 });
     this.path = [];
   }
   // Screen position (client px) of a world point, or null when off-screen.
@@ -2149,7 +2268,7 @@ export class FirstPerson {
     if (byClerk) this.clerk.wave = 1.2;
   }
   fireworks(seconds = 20, rate = 1) { startFireworks(this, seconds, rate); }
-  celebrate(kind, x, z) {
+  celebrate(kind, x, z, y = 0) {
     const P = this.pose;
     if ((kind === 'boss' || kind === 'franchise') && (this.night || 0) > 0.4) startFireworks(this, 25, 1.4);
     if (kind === 'level' || kind === 'boss') this.cheer(kind === 'boss' ? null : P.x, kind === 'boss' ? null : P.z, 16);
@@ -2157,7 +2276,7 @@ export class FirstPerson {
     else if (kind === 'relic') this.cheer(P.x, P.z, 10);
     if (kind === 'ship') this.confetti.burst(x ?? 11, 1.4, z ?? -26.4, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9'], 50, 2.2, 3.4, 2.2);
     if (kind === 'level') for (let i = 0; i < 4; i++) this.confetti.burst(P.x + Math.sin(P.yaw) * 2.2 + (i - 1.5) * 0.7, 2.6, P.z + Math.cos(P.yaw) * 2.2, ['#ffd166', '#5fe39a', '#ff9b54', '#79bdff', '#ed93c9', '#ffffff'], 60, 2.6, 2.6, 3);
-    if (kind === 'ready' || kind === 'buy') this.sparks.burst(x, 1.9, z, kind === 'buy' ? ['#ffb05c', '#ffe1a8'] : ['#ffd166', '#ffb05c'], 50, 2.4, 3.2, 0.9);
+    if (kind === 'ready' || kind === 'buy') this.sparks.burst(x, 1.9 + y, z, kind === 'buy' ? ['#ffb05c', '#ffe1a8'] : ['#ffd166', '#ffb05c'], 50, 2.4, 3.2, 0.9);
     if (kind === 'relic' || kind === 'boss') this.sparks.burst(x ?? P.x, kind === 'boss' ? 6 : 0.6, z ?? P.z, ['#c77dff', '#ffd166', '#79e7db'], 120, 3.5, 4.5, 1.4);
   }
   flash(ch, ms = 380) { this.flashCh = ch; this.flashUntil = performance.now() + ms; }
@@ -2167,7 +2286,7 @@ export class FirstPerson {
     this.bossMode = which || null; this.rage = which ? 0.4 : 0; this.batk = null; this.bossNext = 2.2;
     // Stand in the arena, facing the boss, so its attacks come straight at you.
     const A = arena && ARENAS[which];
-    if (A) { const [lx, ly, lz] = A.look; this.path = []; Object.assign(this.pose, { x: A.x, z: A.z, yaw: Math.atan2(lx - A.x, lz - A.z), pitch: Math.atan2(ly - 1.62, Math.hypot(lx - A.x, lz - A.z)) - 0.26 }); if (this.vel) this.vel.x = this.vel.z = 0; }
+    if (A) { const [lx, ly, lz] = A.look; this.path = []; Object.assign(this.pose, { lv: 0, x: A.x, z: A.z, yaw: Math.atan2(lx - A.x, lz - A.z), pitch: Math.atan2(ly - 1.62, Math.hypot(lx - A.x, lz - A.z)) - 0.26 }); if (this.vel) this.vel.x = this.vel.z = 0; }
   }
   bossAttack(kind) { bossAttack(this, kind); }
   bossHurt(power) { bossHurt(this, power); }
@@ -2223,7 +2342,7 @@ export class FirstPerson {
     this.ray = this.ray || new THREE.Raycaster();
     this.ray.setFromCamera({ x: nx, y: ny }, this.camera);
     const hits = this.ray.intersectObjects(this.pickables, false);
-    for (const h of hits) { if (h.distance > 40) break; return this.stationFor(h.object.userData.station); }
+    for (const h of hits) { if (h.distance > 40) break; const st = this.stationFor(h.object.userData.station); if (st && (st.lv || 0) !== (this.pose.lv || 0)) return null; return st; }
     return null;
   }
   // A little hop on Space: purely for fun (and for peeking over market stalls).
@@ -2242,15 +2361,25 @@ export class FirstPerson {
   activate(st) {
     this.reachT = 0.32;
     const p = this.pose, d = Math.hypot(st.x - p.x, st.z - p.z), da = Math.hypot(st.ax - p.x, st.az - p.z);
-    if (d < st.reach + 0.6 || da < 0.6) { this.path = []; this.game.onUse(st); }
+    if ((st.lv || 0) === (p.lv || 0) && (d < st.reach + 0.6 || da < 0.6)) { this.path = []; this.game.onUse(st); }
     else this.goTo(st);
   }
 
   // ---------- update ----------
-  collide(x, z, r = R) {
+  // Solids belong to a floor: lv 0 is the street and the Foundry's ground floor, lv 1 the Loft (which also has walls
+  // all round its edge). Solids marked grid only steer the route planners.
+  collide(x, z, r = R, lv = this.pose.lv || 0) {
     if (x < -27.2 || x > WORLD.x1 - 0.3 || z < WORLD.z0 + 0.6 || z > WORLD.z1 - 0.6) return true;
-    for (const b of this.solids) if (x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) return true;
+    if (lv && (x - r < LOFT.x0 || x + r > LOFT.x1 || z - r < LOFT.z0 || z + r > LOFT.z1)) return true;
+    for (const b of this.solids) if ((b.lv || 0) === lv && !b.grid && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) return true;
     return false;
+  }
+  // Height of the floor under a point: the stair ramps between the two floors.
+  floorY(x, z, lv = this.pose.lv || 0) {
+    if (!this.s.loft) return 0;
+    const S = LOFT.stair;
+    if (x > S.x0 - 0.05 && x < S.x1 + 0.05 && z < S.bot && z > S.top) return clamp((S.bot - z) / (S.bot - S.top), 0, 1) * LOFT.y;
+    return lv ? LOFT.y : 0;
   }
   update(dt) {
     this.t += dt; WIND.value = this.t;
@@ -2322,6 +2451,10 @@ export class FirstPerson {
         } else this.stuck = 0;
       }
     } else { this.moving = false; this.sprint = false; if (this.vel) this.vel.x = this.vel.z = 0; }
+    // Which floor: on the stair, past halfway counts as upstairs.
+    if (!this.s.loft) p.lv = 0;
+    else { const S = LOFT.stair; if (p.x > S.x0 - 0.05 && p.x < S.x1 + 0.05 && p.z < S.bot && p.z > S.top) p.lv = (S.bot - p.z) / (S.bot - S.top) > 0.5 ? 1 : 0; }
+    this.floorH = this.floorY(p.x, p.z, p.lv);
     this.updateJump(dt);
     this.updateScene();
     const zone = districtAt(p.x, p.z).id;
@@ -2336,7 +2469,7 @@ export class FirstPerson {
     if (aim && Math.hypot(aim.x - p.x, aim.z - p.z) < 14) focus = aim;
     if (!focus || Math.hypot(focus.x - p.x, focus.z - p.z) > focus.reach + 0.6) {
       let best = null, bd = 1e9;
-      for (const st of this.stations()) { const d = Math.hypot(st.ax - p.x, st.az - p.z); if (d < st.reach && d < bd) { bd = d; best = st; } }
+      for (const st of this.stations()) { if ((st.lv || 0) !== (p.lv || 0)) continue; const d = Math.hypot(st.ax - p.x, st.az - p.z); if (d < st.reach && d < bd) { bd = d; best = st; } }
       if (best) focus = best;
     }
     const near = focus ? Math.hypot(focus.x - p.x, focus.z - p.z) < focus.reach + 0.6 : false;
@@ -2404,7 +2537,7 @@ export class FirstPerson {
     this.keys.clear(); this.axis.x = this.axis.z = 0;
     this.nextShot();
   }
-  eyeLook() { const p = this.pose; return [p.x + Math.sin(p.yaw) * Math.cos(p.pitch) * 5, EYE + Math.sin(p.pitch) * 5, p.z + Math.cos(p.yaw) * Math.cos(p.pitch) * 5]; }
+  eyeLook() { const p = this.pose; return [p.x + Math.sin(p.yaw) * Math.cos(p.pitch) * 5, EYE + (this.floorH || 0) + Math.sin(p.pitch) * 5, p.z + Math.cos(p.yaw) * Math.cos(p.pitch) * 5]; }
   nextShot() {
     const c = this.cine;
     const cur = c.shots[c.i];
@@ -2412,7 +2545,7 @@ export class FirstPerson {
     c.i++; c.t = 0;
     const sh = c.shots[c.i];
     if (!sh) return this.endScene();
-    const eye = [this.pose.x, EYE, this.pose.z], el = this.eyeLook();
+    const eye = [this.pose.x, EYE + (this.floorH || 0), this.pose.z], el = this.eyeLook();
     const res = (v, prev, e) => v === 'prev' ? (prev || e) : v === 'eye' ? e : v;
     if (sh.orbit) {   // circle around a point: from/to are worked out from the orbit
       const O = sh.orbit, at = a => [O.c[0] + Math.sin(a) * O.r, O.c[1] + (O.h ?? 1.5), O.c[2] + Math.cos(a) * O.r];
@@ -2507,7 +2640,7 @@ export class FirstPerson {
     const air = this.airY || 0, dip = calm ? 0 : -Math.sin(Math.min(1, this.land || 0) * Math.PI) * 0.09 * (this.land > 0 ? 1 : 0);
     this.rage = Math.max(this.bossMode ? 0.15 : 0, (this.rage || 0) - fdt * 1.2);
     const shake = calm ? 0 : this.rage * 0.07;
-    cam.position.set(p.x + Math.cos(p.yaw) * sway + (Math.random() - 0.5) * shake, EYE + bob + air + dip + (Math.random() - 0.5) * shake, -(p.z - Math.sin(p.yaw) * sway));
+    cam.position.set(p.x + Math.cos(p.yaw) * sway + (Math.random() - 0.5) * shake, EYE + (this.floorH || 0) + bob + air + dip + (Math.random() - 0.5) * shake, -(p.z - Math.sin(p.yaw) * sway));
     const powerOut = s.power > Date.now();
     this.renderer.toneMappingExposure = powerOut ? 0.5 : 1.0;
     this.rollT = Math.max(0, (this.rollT || 0) - fdt);
@@ -2593,16 +2726,19 @@ export class FirstPerson {
   drawTags(now) {
     if (this.cine) { if (this.tagsHTML !== '') { this.tagsEl.innerHTML = ''; this.tagsHTML = ''; } return; }
     const s = this.s, out = [], v = new THREE.Vector3(), w = this.root.clientWidth, h = this.root.clientHeight;
-    const push = (x, y, z, text, cls = '') => {
+    const push0 = (x, y, z, text, cls = '') => {
       v.set(x, y, -z).project(this.camera);
       if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return;
       const dist = Math.hypot(x - this.pose.x, z - this.pose.z); if (dist > (w < 600 ? 9 : 22)) return;
       out.push(`<span class="fp-tag ${cls}" style="transform:translate(${((v.x + 1) / 2 * w).toFixed(0)}px,${((1 - v.y) / 2 * h).toFixed(0)}px) translate(-50%,-100%)">${text}</span>`);
     };
+    const push = push0;
     const inFoundry = districtAt(this.pose.x, this.pose.z).id === 'foundry';
     s.machines.forEach((m, i) => {
       if (!inFoundry) return;   // bay labels would otherwise float through the Foundry's walls
-      const [x, z] = FP_BAYS[i], name = PRINTERS[m.type].name, lv = `<em>Lv ${m.lvl || 1}</em>`;
+      if (bayLv(i) !== (this.pose.lv || 0)) return;   // the other floor's bays are hidden by the slab
+      const [x, z, y0 = 0] = FP_BAYS[i], name = PRINTERS[m.type].name, lv = `<em>Lv ${m.lvl || 1}</em>`;
+      const push = (x, y, z, ...r) => push0(x, y + y0, z, ...r);
       const ready = s.orders.find(o => o.bay === i && o.status === 'Ready' && s.carrying !== o.id);
       const o = m.job && s.orders.find(o => o.id === m.job.id);
       if (m.jam > now) push(x, 3.0, z, `🔧 JAMMED · Bay ${String(i + 1).padStart(2, '0')}`, 'alert');
