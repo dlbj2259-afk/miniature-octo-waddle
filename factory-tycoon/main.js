@@ -5,7 +5,7 @@ import { art } from './art.js';
 import * as D from './district.js';
 import * as SP from './skyport.js';
 import * as DM from './dome.js';
-import { drawMap, drawMini, mapper, MAP_W, MAP_H } from './map.js';
+import { drawMini, drawWorld, viewFns, mapReady, WORLD_BOX } from './map.js';
 import { createEggs, eggJournal } from './eggs.js';
 import { weatherIcon, weatherName, WEATHER_KINDS } from './weather.js';
 import { canThrow } from './snowball.js';
@@ -932,42 +932,173 @@ function scan() {
   sfx.tone(880, 0.07, 'sine', 0, 0.3); sfx.tone(880, 0.07, 'sine', 0.12, 0.3);
   toast(`📡 ${best.t.what[0].toUpperCase() + best.t.what.slice(1)}: ${Math.round(best.b.dist)} m ${best.b.side}${here.length ? '' : ' · in ' + D.districtById(best.t.zone).name}.`, 'gold', 3600);
 }
+// ---------- District map (Map 2.0) ----------
+// A full-screen, zoomable satellite map of the real 3D world with live people, traffic, pins and your route.
+// Drag to pan, scroll or pinch to zoom, tap anything for details, then walk there, fast travel or drop a waypoint.
+const MAP_LAYERS = [['people', '👥', 'People'], ['traffic', '🚗', 'Traffic'], ['poi', '📍', 'Places'], ['pins', '📦', 'Deliveries'], ['labels', '🏷️', 'Labels']];
+const placeStatus = a => {
+  const d = state.district;
+  return a.id === 'foundry' ? `${state.machines.length} printer${state.machines.length === 1 ? '' : 's'} · ${state.orders.filter(o => o.status === 'Ready').length} boxes ready` : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
+    : a.id === 'town' ? (state.delivery ? `${state.delivered || 0} delivered · ${state.townOffers.length} request${state.townOffers.length === 1 ? '' : 's'}` : `Delivery route · level ${M.DELIVERY_LEVEL}`)
+    : a.id === 'dome' ? (!DM.domeOpen(state, level(state)) ? `🔒 Level ${DM.DOME_LEVEL}` : DM.storeOpen(state) ? `${DM.storeCount(state.dome)} on the shelves · ${DM.gameDay().on ? 'GAME DAY' : 'next game ' + mmss(Math.ceil(DM.gameDay().next / 1000))}` : 'Scan the box office blueprints')
+    : a.id === 'blvd' ? 'Shops, traffic and the Dome gate'
+    : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : a.id === 'sky' && !D.skyOpen(state, level(state)) ? `🔒 Level ${SP.SKY_LEVEL}` : a.id === 'sky' && SP.labOpen(state) ? `${state.lab.done.length} / ${SP.RESEARCH.length} researched · ${Math.floor(state.lab.rp)} RP` : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
+};
+const guideTarget = () => {
+  const st = ui.step?.st, full = st && fp?.stationFor(st);
+  return full ? { x: full.x, z: full.z, label: full.label, text: ui.step.text } : null;
+};
+const routeLen = pts => { let L = 0, x = state.district.pose.x, z = state.district.pose.z; for (const [a, b] of pts) { L += Math.hypot(a - x, b - z); x = a; z = b; } return L; };
+function mapRouteTo(sel) {
+  if (!fp || !isFirst()) return null;
+  try {
+    if (sel.st) { const full = fp.stationFor(sel.st); return full ? fp.unblock(fp.levelRoute(full)) : null; }
+    return fp.unblock(fp.route(sel.x, sel.z));
+  } catch { return null; }
+}
 function openMap() {
   const d = state.district;
-  openModal(`<div class="kicker">Pontiac, Michigan</div><h2>District map</h2>${isFirst() ? '<p class="note">Tap anywhere on the map to walk there.</p>' : ''}
-    <div class="mapwrap"><canvas class="mapcv" id="mapcv" style="aspect-ratio:${MAP_W}/${MAP_H}"></canvas></div>
-    <div class="maplegend"><span><i style="background:#ffed98"></i>You</span><span><i style="background:#f4f0e4;border-radius:50%"></i>Neighbour</span><span><i style="background:#f4f6f8;outline:2px solid #24456e"></i>Delivery van</span>
-      <span>📮 Town request</span><span>📦 Town order</span><span>🚪 Your drop-off</span><span>📐 Blueprints</span></div>
-    <div class="dest">${D.DISTRICTS.map(a => {
-      const status = a.id === 'foundry' ? 'Production floor' : a.id === 'vault' ? (d.bossWon ? 'Boss defeated' : ['market', 'garage'].filter(k => d.patterns.includes(k)).length + ' / 2 access signals')
-        : a.id === 'town' ? (state.delivery ? `${state.delivered || 0} delivered · ${state.townOffers.length} request${state.townOffers.length === 1 ? '' : 's'}` : `Delivery route · level ${M.DELIVERY_LEVEL}`)
-        : a.id === 'dome' ? (!DM.domeOpen(state, level(state)) ? `🔒 Level ${DM.DOME_LEVEL}` : DM.storeOpen(state) ? `${DM.storeCount(state.dome)} on the shelves · ${DM.gameDay().on ? 'GAME DAY' : 'next game ' + mmss(Math.ceil(DM.gameDay().next / 1000))}` : 'Scan the box office blueprints')
-        : a.id === 'harbor' && !D.harborOpen(state) ? '🔒 Franchise owners only' : a.id === 'sky' && !D.skyOpen(state, level(state)) ? `🔒 Level ${SP.SKY_LEVEL}` : a.id === 'sky' && SP.labOpen(state) ? `${state.lab.done.length} / ${SP.RESEARCH.length} researched · ${Math.floor(state.lab.rp)} RP` : (d.patterns.includes(a.id) ? 'Blueprints scanned' : 'Blueprint counter');
-      return `<button data-act="travel" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' · new'}</b><small>${status}</small></button>`;
-    }).join('')}</div>
-    <div class="row2"><button class="cta alt" data-act="race" style="font-size:14px">${activityTag('race')}</button><button class="cta alt" data-act="stall" style="font-size:14px">${activityTag('stall')}</button></div>
-    <div class="row2"><button class="cta alt" data-act="bossmenu" style="font-size:14px">🤖 Chief Pontiac.EXE</button><button class="cta alt" data-act="serpentmenu" style="font-size:14px">🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}</button></div>
-    <div class="row2"><button class="cta alt" data-act="krakenmenu" style="font-size:14px">🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="townmenu" style="font-size:14px">🚐 Town deliveries</button></div>
-    <div class="row2"><button class="cta alt" data-act="labmenu" style="font-size:14px">🔬 R&D lab${SP.labOpen(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="launchmenu" style="font-size:14px">🚀 Launch Day${SP.sci(state, 'rocketry') ? '' : ' 🔒'}</button></div>
-    <div class="row2"><button class="cta alt" data-act="storemenu" style="font-size:14px">🛍️ Woogz Store${DM.storeOpen(state) ? '' : ' 🔒'}</button><button class="cta alt" data-act="halfmenu" style="font-size:14px">🎽 Halftime Show${DM.storeOpen(state) ? '' : ' 🔒'}</button></div>
-    <div class="row2"><button class="cta alt" data-act="journal" style="font-size:14px">⭐ Field journal · ${d.relics.length} / ${D.RELICS.length}</button><button class="cta alt" data-act="secrets" style="font-size:14px">🥚 Easter eggs · ${state.eggs.length} / ${D.EGGS.length}</button></div>`);
-  const cv = $('mapcv');
-  // Tap the map to walk there: snaps to a station (bay, door, desk, shop) when you tap close to one.
-  if (isFirst()) cv.onclick = e => {
-    const b = cv.getBoundingClientRect(), P = mapper(MAP_W), k = MAP_W / b.width;
-    const x = P.ix((e.clientX - b.left) * k), z = P.iz((e.clientY - b.top) * k);
-    let best = null, bd = 2.6;
-    for (const st of fp.stations()) { const dd = Math.hypot(st.x - x, st.z - z); if (dd < bd) { bd = dd; best = st; } }
-    if (best) fp.goTo(best);
-    else if (!fp.collide(x, z)) { fp.path = fp.route(x, z).map(([x, z]) => ({ x, z })); fp.pathStation = null; fp.stuck = 0; }
-    else { toast('Can’t walk there. Tap a street, a door or a station.'); sfx.click(); return; }
-    closeModal(); sfx.click();
-    toast(best ? `🚶 Walking to ${best.kind === 'bay' ? bayName(best.bay) : best.label || 'there'}. Move to take over.` : '🚶 Walking there. Move to take over.');
+  const MV = ui.mv = { layers: ui.mapLayers ||= {}, hits: [], hover: null, sel: null, route: null, goal: null, ptrs: new Map(), moved: 0 };
+  const acts = [['race', activityTag('race')], ['stall', activityTag('stall')], ['bossmenu', '🤖 Chief Pontiac.EXE'], ['serpentmenu', `🐍 Spool Serpent${D.canSerpent(state) ? '' : ' 🔒'}`],
+    ['krakenmenu', `🐙 Tidewater Kraken${D.canKraken(state) ? '' : ' 🔒'}`], ['townmenu', '🚐 Town deliveries'], ['labmenu', `🔬 R&D lab${SP.labOpen(state) ? '' : ' 🔒'}`], ['launchmenu', `🚀 Launch Day${SP.sci(state, 'rocketry') ? '' : ' 🔒'}`],
+    ['storemenu', `🛍️ Woogz Store${DM.storeOpen(state) ? '' : ' 🔒'}`], ['halfmenu', `🎽 Halftime Show${DM.storeOpen(state) ? '' : ' 🔒'}`], ['journal', `⭐ Field journal · ${d.relics.length} / ${D.RELICS.length}`], ['secrets', `🥚 Easter eggs · ${state.eggs.length} / ${D.EGGS.length}`]];
+  openModal(`<div class="mv" id="mv">
+    <canvas id="mapcv" class="mv-cv" aria-label="District map. Drag to pan, scroll to zoom, tap a place for details."></canvas>
+    <div class="mv-top">
+      <div class="mv-title"><small>Pontiac, Michigan</small><b>District map</b><span class="mv-sat" id="mvSat">${mapReady() ? '🛰️ Live satellite' : '🛰️ Developing satellite photo…'}</span></div>
+      <div class="mv-layers">${MAP_LAYERS.map(([k, i, n]) => `<button class="mv-chip ${MV.layers[k] === false ? '' : 'on'}" data-act="maplayer" data-id="${k}" title="Show or hide ${n.toLowerCase()}">${i}<span>${n}</span></button>`).join('')}</div>
+    </div>
+    <aside class="mv-side">
+      <div class="mv-h">Places</div>
+      <div class="mv-places">${D.DISTRICTS.map(a => `<button data-act="mapplace" data-id="${a.id}" style="--c:${a.color}"><b>${a.name}${d.visited.includes(a.id) ? '' : ' <em>new</em>'}</b><small>${esc(placeStatus(a))}</small></button>`).join('')}</div>
+      <details class="mv-acts"><summary>Activities &amp; collections</summary><div>${acts.map(([a, t]) => `<button class="cta alt" data-act="${a}">${t}</button>`).join('')}</div></details>
+    </aside>
+    <div class="mv-card" id="mvCard" hidden></div>
+    <div class="mv-zoom"><button data-act="mapzoom" data-id="in" title="Zoom in (+)">＋</button><button data-act="mapzoom" data-id="out" title="Zoom out (−)">－</button><button data-act="mapzoom" data-id="me" title="Centre on you (C)">◎</button><button data-act="mapzoom" data-id="fit" title="Whole city (F)">⤢</button></div>
+    <div class="mv-legend"><span><i class="me"></i>You</span><span><i style="background:#f4f0e4"></i>New face</span><span><i style="background:#7cf0a6"></i>Friend</span><span><i style="background:#ffd166"></i>Good friend</span><span><i style="background:#ff5d7a"></i>Best friend</span><span><i class="rt"></i>Route</span>${ui.waypoint ? '<span><i style="background:#c08bff"></i>Waypoint</span>' : ''}</div>
+    <div class="mv-tip" id="mvTip" hidden></div>
+  </div>`);
+  $('sheet').classList.add('mapmode');
+  const cv = $('mapcv'), ctx = cv.getContext('2d');
+  const size = () => { const r = cv.getBoundingClientRect(); return [Math.max(1, r.width), Math.max(1, r.height)]; };
+  const box = WORLD_BOX, fitSc = () => { const [W, H] = size(); return Math.min(W / (box.x1 - box.x0), H / (box.z1 - box.z0)) * 0.98; };
+  const clampV = V => { const [W, H] = size(); V.sc = Math.min(42, Math.max(fitSc() * 0.9, V.sc)); const hw = W / 2 / V.sc, hh = H / 2 / V.sc;
+    V.cx = Math.min(box.x1 + hw * 0.4, Math.max(box.x0 - hw * 0.4, V.cx)); V.cz = Math.min(box.z1 + hh * 0.4, Math.max(box.z0 - hh * 0.4, V.cz)); };
+  const p0 = isFirst() ? d.pose : D.DISTRICTS[0].spawn;
+  MV.V = { cx: p0.x, cz: p0.z, sc: 9, rot: 0 };
+  const fly = (cx, cz, sc) => { MV.goal = { cx, cz, sc: sc ?? MV.V.sc }; };
+  const zoomAt = (k, px, py) => { const [W, H] = size(), V = MV.V, F = viewFns(W, H, V), wx = F.wx(px, py), wz = F.wz(px, py); V.sc *= k; clampV(V); V.cx = wx - (px - W / 2) / V.sc; V.cz = wz + (py - H / 2) / V.sc; clampV(V); MV.goal = null; };
+  MV.zoom = id => { const [W, H] = size(), V = MV.V;
+    if (id === 'in') fly(V.cx, V.cz, Math.min(42, V.sc * 1.5)); else if (id === 'out') fly(V.cx, V.cz, Math.max(fitSc() * 0.9, V.sc / 1.5));
+    else if (id === 'me') { const p = isFirst() ? state.district.pose : D.DISTRICTS[0].spawn; fly(p.x, p.z, Math.max(V.sc, 12)); }
+    else fly((box.x0 + box.x1) / 2, (box.z0 + box.z1) / 2, fitSc()); void W; void H; };
+  const select = sel => {
+    MV.sel = sel; MV.route = null;
+    const card = $('mvCard');
+    if (!sel) { card.hidden = true; return; }
+    const r = sel.type !== 'district' || isFirst() ? mapRouteTo(sel.type === 'district' ? { x: sel.spawn.x, z: sel.spawn.z } : sel) : null;
+    MV.route = r;
+    const L = r ? routeLen(r) : 0, eta = L ? ` · ${Math.round(L)} m · ${Math.max(1, Math.round(L / 4.2))} s walk` : '';
+    let kick = '', title = '', body = '', btns = '';
+    const walk = isFirst() ? `<button class="cta" data-act="mapgo">🚶 Walk there</button>` : '';
+    const wp = `<button class="cta alt" data-act="mapwp">📍 ${ui.waypoint && Math.hypot(ui.waypoint.x - sel.x, ui.waypoint.z - sel.z) < 0.5 ? 'Clear waypoint' : 'Set waypoint'}</button>`;
+    if (sel.type === 'district') {
+      const a = D.DISTRICTS.find(q => q.id === sel.id);
+      kick = 'District'; title = a.name; body = `<p>${esc(a.detail || '')}</p><p class="mv-st">${esc(placeStatus(a))}</p>`;
+      btns = `<button class="cta green" data-act="travel" data-id="${a.id}">⚡ Fast travel</button>${walk}${wp}`;
+    } else if (sel.type === 'npc') {
+      const n = sel.npc, h = Math.min(10, state.friends[n.name] || 0);
+      kick = n.extra ? 'Townsfolk' : (ROLE_NAME[n.role] || 'Neighbour') + ' · ' + tierOf(h); title = n.name;
+      body = n.extra ? '<p>Out and about in Pontiac.</p>' : `<div class="heartline">${heartRow(h)}</div>${state.npcFav[n.name] && !state.npcFav[n.name].taken ? '<p class="mv-st">🙏 Has a favour to ask</p>' : npcNews(n) ? '<p class="mv-st">❗ Has news for you</p>' : ''}${n.goal ? `<p>Heading to: ${esc({ sit: 'a bench', browse: 'the shop windows', fountain: 'the fountain', peek: 'the Foundry gate', snack: 'Maker Row for a snack', cheer: 'the Dome', shop: 'the Woogz Store', gaze: 'the waterfront', home: 'home', back: 'their usual spot' }[n.goal.kind] || 'somewhere')}</p>` : ''}`;
+      btns = `${isFirst() ? `<button class="cta" data-act="mapgo">🚶 Go talk to ${esc(n.name.split(' ')[0])}</button>` : ''}`;
+    } else if (sel.type === 'house') {
+      const hh = sel.h, o = state.orders.find(q => q.town === hh.id), off = state.townOffers.find(q => q.house === hh.id);
+      kick = 'Oakwood'; title = hh.addr; body = `<p>${esc(hh.who)}</p>${o ? `<p class="mv-st">📦 ${esc(contract(o.key).name)} · ${o.status}</p>` : off ? `<p class="mv-st">📮 Wants ${esc(lc1(contract(off.key).name))}</p>` : ''}`;
+      btns = walk + wp;
+    } else if (sel.type === 'station') {
+      kick = 'Place'; title = sel.name; body = sel.sub ? `<p class="mv-st">${esc(sel.sub)}</p>` : '';
+      btns = walk + wp;
+    } else if (sel.type === 'me') { kick = 'You'; title = state.style.name; body = `<p>${esc(D.districtAt(state.district.pose.x, state.district.pose.z).name)}</p>`; }
+    else { kick = 'Street'; title = D.districtAt(sel.x, sel.z).name; body = `<p class="mv-st">${sel.walkable ? 'Open ground' : 'Can’t walk here'}</p>`; btns = (sel.walkable ? walk : '') + wp; }
+    card.innerHTML = `<button class="mv-cx" data-act="mapdesel" aria-label="Close">✕</button><small>${esc(kick)}</small><b>${esc(title)}</b>${body}${r ? `<p class="mv-eta">${eta.slice(3)}</p>` : ''}<div class="mv-btns">${btns}</div>`;
+    card.hidden = false;
   };
-  // The map is taller than the window: open it scrolled to where you stand.
-  requestAnimationFrame(() => { const w = cv.parentElement, P = mapper(MAP_W), pz = d.view === 'first' ? d.pose.z : D.DISTRICTS[0].spawn.z; if (w && cv.clientWidth) w.scrollTop = P.y(pz) * cv.clientWidth / MAP_W - w.clientHeight / 2; });
-  const loop = t => { if (!cv.isConnected) return; drawMap(cv, state, fp, t); requestAnimationFrame(loop); };
+  MV.select = select;
+  const hitAt = (px, py) => { let best = null, bd = 1e9; for (const h of MV.hits) { const dd = Math.hypot(h.x - px, h.y - py); if (dd <= h.r + 3 && (h.item.type !== 'district' ? dd - 30 : dd) < bd) { bd = h.item.type !== 'district' ? dd - 30 : dd; best = h.item; } } return best; };
+  const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); MV.ptrs.set(e.pointerId, local(e)); MV.moved = 0; MV.goal = null; if (MV.ptrs.size === 2) MV.pinch = null; };
+  cv.onpointermove = e => {
+    const [x, y] = local(e), prev = MV.ptrs.get(e.pointerId);
+    if (!prev) { const h = hitAt(x, y); MV.hover = h && h.type !== 'district' ? h : null; cv.style.cursor = h ? 'pointer' : 'grab';
+      const tip = $('mvTip'); if (MV.hover && MV.hover.name) { tip.hidden = false; tip.textContent = MV.hover.name; tip.style.left = x + 14 + 'px'; tip.style.top = y + 10 + 'px'; } else tip.hidden = true; return; }
+    MV.ptrs.set(e.pointerId, [x, y]);
+    if (MV.ptrs.size === 1) { const V = MV.V; V.cx -= (x - prev[0]) / V.sc; V.cz += (y - prev[1]) / V.sc; clampV(V); MV.moved += Math.hypot(x - prev[0], y - prev[1]); cv.style.cursor = 'grabbing'; }
+    else if (MV.ptrs.size === 2) { const [a, b] = [...MV.ptrs.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]); if (MV.pinch) zoomAt(dist / MV.pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); MV.pinch = dist; MV.moved += 10; }
+  };
+  cv.onpointerup = cv.onpointercancel = e => {
+    const had = MV.ptrs.delete(e.pointerId); if (MV.ptrs.size < 2) MV.pinch = null;
+    if (!had || MV.moved > 6 || e.type === 'pointercancel') return;
+    const [x, y] = local(e), h = hitAt(x, y);
+    sfx.click();
+    if (h) { if (h.type === 'district') { const a = D.DISTRICTS.find(q => q.id === h.id); select({ ...h, spawn: a.spawn, x: a.spawn.x, z: a.spawn.z }); } else select({ ...h, x: h.st ? fp?.stationFor(h.st)?.x ?? h.x : h.npc ? h.npc.x : h.h ? h.h.door[0] : 0, z: h.st ? fp?.stationFor(h.st)?.z ?? h.z : h.npc ? h.npc.z : h.h ? h.h.door[1] : 0 }); return; }
+    const [W, H] = size(), F = viewFns(W, H, MV.V), wx = F.wx(x, y), wz = F.wz(x, y);
+    // A tap close to a station snaps to it; anywhere else is a spot on the ground.
+    let best = null, bd = 2.2;
+    for (const st of fp?.stations() || []) { if (st.kind === 'egg' || st.kind === 'relic') continue; const dd = Math.hypot(st.x - wx, st.z - wz); if (dd < bd) { bd = dd; best = st; } }
+    if (best) select({ type: best.kind === 'npc' ? 'npc' : 'station', st: best, npc: best.kind === 'npc' ? fp.npcs[best.id] : null, name: best.label, x: best.x, z: best.z });
+    else select({ type: 'ground', x: wx, z: wz, walkable: !!fp && !fp.collide(wx, wz) });
+  };
+  cv.onpointerleave = () => { MV.hover = null; $('mvTip').hidden = true; };
+  cv.onwheel = e => { e.preventDefault(); const [x, y] = local(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), x, y); };
+  cv.ondblclick = e => { const [x, y] = local(e); zoomAt(1.8, x, y); };
+  ui.keys = e => {
+    const k = e.key.toLowerCase(), V = MV.V, st = 60 / V.sc;
+    if (k === 'm' && !e.repeat) { closeModal(); return true; }
+    if (k === '+' || k === '=') { MV.zoom('in'); return true; } if (k === '-' || k === '_') { MV.zoom('out'); return true; }
+    if (k === 'c') { MV.zoom('me'); return true; } if (k === 'f') { MV.zoom('fit'); return true; }
+    const pan = { arrowleft: [-st, 0], a: [-st, 0], arrowright: [st, 0], d: [st, 0], arrowup: [0, st], w: [0, st], arrowdown: [0, -st], s: [0, -st] }[k];
+    if (pan) { e.preventDefault(); fly(V.cx + pan[0], V.cz + pan[1]); return true; }
+    return false;
+  };
+  let last = 0;
+  const loop = t => {
+    if (!cv.isConnected) { ui.mv = null; return; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1), [W, H] = size();
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (!last) { MV.V.sc = Math.max(fitSc(), Math.min(14, 9 * Math.max(1, W / 900))); clampV(MV.V); } }
+    if (MV.goal) { const G = MV.goal, V = MV.V, k = Math.min(1, (t - (last || t)) / 1000 * 7); V.cx += (G.cx - V.cx) * k; V.cz += (G.cz - V.cz) * k; V.sc += (G.sc - V.sc) * k; clampV(V); if (Math.abs(G.cx - V.cx) + Math.abs(G.cz - V.cz) < 0.02 && Math.abs(G.sc - V.sc) < 0.01) MV.goal = null; }
+    last = t;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    MV.hits = [];
+    // A neighbour you picked keeps their card's route fresh as they walk about.
+    if (MV.sel?.type === 'npc' && (t - (MV.rt || 0)) > 1200) { MV.rt = t; MV.sel.x = MV.sel.npc.x; MV.sel.z = MV.sel.npc.z; MV.route = mapRouteTo({ x: MV.sel.npc.x, z: MV.sel.npc.z }); }
+    drawWorld(ctx, W, H, MV.V, state, fp, t, { layers: MV.layers, hits: MV.hits, hover: MV.hover ? { st: MV.hover.st, npc: MV.hover.npc } : null, sel: MV.sel ? { st: MV.sel.st, npc: MV.sel.npc, district: MV.sel.type === 'district' ? MV.sel.id : null } : null,
+      route: MV.route, waypoint: ui.waypoint, guide: guideTarget(), news: npcNews });
+    const sat = $('mvSat'); if (sat && mapReady() && !sat.dataset.ok) { sat.dataset.ok = 1; sat.textContent = '🛰️ Live satellite'; }
+    requestAnimationFrame(loop);
+  };
   requestAnimationFrame(loop);
+}
+function mapAct(act, id) {
+  const MV = ui.mv; if (!MV) return;
+  if (act === 'maplayer') { MV.layers[id] = MV.layers[id] === false; document.querySelector(`.mv-chip[data-id="${id}"]`)?.classList.toggle('on', MV.layers[id] !== false); sfx.click(); }
+  else if (act === 'mapzoom') { MV.zoom(id); sfx.click(); }
+  else if (act === 'mapdesel') MV.select(null);
+  else if (act === 'mapplace') { const a = D.DISTRICTS.find(q => q.id === id); MV.goal = { cx: a.x + a.w / 2, cz: a.z + a.d / 2, sc: Math.max(MV.V.sc, 10) }; MV.select({ type: 'district', id, spawn: a.spawn, x: a.spawn.x, z: a.spawn.z }); sfx.click(); }
+  else if (act === 'mapwp') {
+    const S = MV.sel; if (!S) return;
+    if (ui.waypoint && Math.hypot(ui.waypoint.x - S.x, ui.waypoint.z - S.z) < 0.5) { ui.waypoint = null; toast('📍 Waypoint cleared.'); }
+    else { ui.waypoint = { x: S.x, z: S.z, label: S.name || (S.type === 'district' ? D.DISTRICTS.find(q => q.id === S.id).name : S.h?.addr || 'Waypoint') }; toast(`📍 Waypoint set: ${ui.waypoint.label}. Follow the purple arrow on your minimap.`, 'gold', 3200); }
+    sfx.click(); MV.select(S);
+  } else if (act === 'mapgo') {
+    const S = MV.sel; if (!S || !fp) return;
+    if (!isFirst()) setView('first');
+    if (S.st) fp.goTo(S.st);
+    else if (S.npc) fp.goTo({ kind: 'npc', id: S.npc.id });
+    else if (S.h) fp.goTo({ kind: 'house', id: S.h.id });
+    else { const r = MV.route || fp.unblock(fp.route(S.x, S.z)); fp.path = r.map(([x, z]) => ({ x, z })); fp.pathStation = null; fp.stuck = 0; fp.prog = null; }
+    closeModal(); sfx.click();
+    toast(`🚶 Walking to ${S.name || (S.type === 'district' ? D.DISTRICTS.find(q => q.id === S.id).name : 'there')}. Move to take over.`);
+  }
 }
 function openJournal() {
   openModal(`<div class="kicker">District discoveries</div><h2>Field journal</h2>
@@ -2101,7 +2232,7 @@ function openModal(html, closable = true) {
   if (cine) interruptScene();
   if (ui.duelOpen) abandonFight();
   ui.keys = null; clearDuelTimers();
-  $('sheet').classList.remove('overclock');
+  $('sheet').classList.remove('overclock', 'mapmode');
   $('sheet').innerHTML = (closable ? '<button class="x" data-act="close" aria-label="Close">✕</button>' : '') + html;
   if (!$('modal').classList.contains('open')) sfx.ui('open', 0.4);
   $('modal').classList.add('open');
@@ -2110,7 +2241,7 @@ function openModal(html, closable = true) {
 function closeModal() {
   ui.townModal = null;
   if ($('modal').classList.contains('open')) sfx.ui('close', 0.35);
-  $('modal').classList.remove('open', 'hurt'); cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
+  $('modal').classList.remove('open', 'hurt'); $('sheet').classList.remove('mapmode'); ui.mv = null; cancelAnimationFrame(tuneLoop); ui.lock = null; ui.keys = null; clearDuelTimers();
   if (ui.duelOpen) abandonFight();
   duel = null; song = null; race = null; stall = null; kraken = null;
   if (launch && !launch.L.done) toast('🚀 Launch scrubbed. The crew will reset the pad.', '', 2400);
@@ -2898,6 +3029,7 @@ document.addEventListener('click', e => {
     case 'settings': openSettings(); break;
     case 'help': openHelp(); break;
     case 'close': closeModal(); break;
+    case 'maplayer': case 'mapzoom': case 'mapdesel': case 'mapplace': case 'mapwp': case 'mapgo': mapAct(act, d.id); break;
     case 'npcchat': case 'npctip': case 'npcstory': case 'npcfav': case 'npcnofav': case 'npcgift': talkAct(d.act); break;
     case 'walknpc': { const co = state.orders.find(o => o.id === state.carrying), n = co?.npc && npcBy(co.npc); if (n) { if (!isFirst()) setView('first'); fp?.goTo({ kind: 'npc', id: n.id }); closeModal(); } break; }
     case 'cineskip': skipScene(); break;
@@ -3049,7 +3181,7 @@ function frame(t) {
   if (sceneQueue.length && !cine && !$('modal').classList.contains('open')) sceneQueue.shift()();
   const now = Date.now();
   tickAcc += dt; hotAcc += dt;
-  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t); const th = $('fpThrow'), ok = canThrow(fp); if (th.hidden === ok) { th.hidden = !ok; $('fpSnowman').hidden = !ok; } }
+  if (isFirst() && !cine && (miniAcc += dt) > 0.08) { miniAcc = 0; drawMini($('minimap'), state, fp, t, { guide: guideTarget(), waypoint: ui.waypoint, news: npcNews }); if (ui.waypoint && Math.hypot(ui.waypoint.x - state.district.pose.x, ui.waypoint.z - state.district.pose.z) < 3) { toast(`📍 You reached ${ui.waypoint.label}.`, 'good'); ui.waypoint = null; } const th = $('fpThrow'), ok = canThrow(fp); if (th.hidden === ok) { th.hidden = !ok; $('fpSnowman').hidden = !ok; } }
   if (tickAcc > 0.1) {
     tickAcc = 0;
     const r = M.tick(state, now);
@@ -3149,6 +3281,7 @@ if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holi
 // What's new: returning players get one card per update listing the features they haven't seen yet.
 const NEWS_ID = 'news-2026-12i';
 const NEWS = [
+  ['🛰️', 'A brand-new map', 'The map (M) is now a live satellite photo of the real 3D city. Drag, scroll or pinch to zoom right into a printer bay, tap anything for details and a walking route, fast travel, or drop a waypoint that your minimap points to.'],
   ['🏘️', 'Neighbours come alive', 'Townsfolk now live real days: they sit on benches, window-shop on Woodward, toss coins in the fountain, peek through the Foundry gate, cheer at the Dome on Game Day, hurry home in the rain and walk home to Oakwood at night.'],
   ['💬', 'Talk to anyone', 'Press E on a neighbour to open a real conversation: chat, ask for tips, hear their story, or give them the box you are carrying. Earn up to 10 hearts — best friends get a big reward.'],
   ['🙏', 'Favours', 'Neighbours you know ask for special prints that pay ×1.5 or more. Print it, carry it to them and hand it over in person. They remember what you did, too.'],

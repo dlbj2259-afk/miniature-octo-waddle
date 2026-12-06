@@ -150,92 +150,244 @@ function shade(hex, f) {
   return `rgb(${k(r)},${k(g)},${k(b)})`;
 }
 
-// Live layer: called every frame while the map is open.
-export function drawMap(cv, s, fp, t) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = MAP_W, H = MAP_H;
-  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
-  const c = cv.getContext('2d');
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.drawImage(drawBase(W, H, dpr), 0, 0, W, H);
-  const P = mapper(W), now = Date.now(), pulse = 0.5 + 0.5 * Math.sin(t / 250);
-  // Points of interest
-  const poi = (x, z, icon, size = 13) => { c.font = `${size}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, P.x(x), P.y(z)); };
-  poi(0, 32, s.district.bossWon ? '✅' : '🤖', 14);
-  if (s.district.bossWon) poi(-7.5, 26, s.district.boss2Won ? '✅' : '🐍');
-  poi(36.9, 15.6, s.district.boss3Won ? '✅' : '🐙');
-  poi(11.3, 17, '🏁'); poi(-22.9, 11.2, '🛍️');
-  poi(-20.5, 52.5, s.district.boss4Won ? '🛰️' : '🚀', 15); poi(-12, 44.7, '🔬'); poi(-5, 50.6, '🎛️', 11);
-  for (const [id, x, z] of [['market', -17, 14.1], ['garage', 17, 14.1], ['harbor', 32.4, 13.6], ['sky', 6.4, 48]]) if (!s.district.patterns.includes(id)) poi(x, z, '📐', 12);
-  poi(4.3, -25.7, '🧾', 11); poi(8.9, -26.4, '📦', 11);
-  // Oakwood: requests, orders in the shop and the door to carry a box to
-  const carried = s.carrying !== null && s.orders.find(o => o.id === s.carrying);
-  for (const tOff of s.townOffers || []) { const h = houseById(tOff.house); if (h) pin(c, P, h, '#ffd166', '📮', 0.6 + pulse * 0.4); }
-  for (const o of s.orders) if (o.town) { const h = houseById(o.town); if (h) pin(c, P, h, carried?.id === o.id ? '#5fe39a' : o.status === 'Ready' ? '#ff9b54' : '#79bdff', carried?.id === o.id ? '🚪' : '📦', carried?.id === o.id ? 0.7 + pulse * 0.5 : 1); }
-  // Vans (from the save, so they're right even when the 3D view is off) and traffic
-  for (const v of fp?.vans || []) {
-    if (!v.g.visible) continue;
-    const x = v.where ? v.where.x : v.x, z = v.where ? v.where.z : -20, head = v.where ? v.head || 0 : 0;
-    vehicle(c, P, x, z, head, '#f4f6f8', '#24456e', 1.9, 4.2);
-    if (v.where?.going) { c.strokeStyle = 'rgba(95,200,232,.7)'; c.lineWidth = 1.5; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(P.x(x), P.y(z)); c.lineTo(P.x(v.where.h.door[0]), P.y(v.where.h.door[1])); c.stroke(); c.setLineDash([]); }
+// ---------- Map 2.0 ----------
+// The base layer is a satellite photo of the real 3D world (fp.mapShot), so the map always matches what you walk
+// through. Until the photo is ready (or with no 3D view at all) the hand-drawn plan above stands in.
+// Everything live (people, cars, pins, the route, you) is drawn on top in screen space, so icons stay crisp at
+// any zoom, and the same renderer draws the full-screen map and the turning corner minimap.
+let SAT = null, satPending = false, LEGACY = null;
+const satKey = s => [s.expanded, s.loft, s.machines.length, s.delivery ? 1 : 0, s.vans || 0, s.district.patterns.length, s.quality].join('|');
+export function baseFor(s, fp) {
+  if (fp?.requestMapShot && !satPending && (!SAT || SAT.key !== satKey(s))) {
+    satPending = true;
+    const key = satKey(s), K = s.quality === 'low' ? 9 : s.quality === 'medium' ? 12 : 16;
+    const go = () => fp.requestMapShot(K, shot => { satPending = false; if (shot) { shot.key = key; shot.sat = true; SAT = shot; } else if (SAT) SAT.key = key; });
+    if (SAT) setTimeout(go, 900); else go();
   }
-  for (const car of fp?.blvdCars || []) { const p = car.g.position; vehicle(c, P, p.x, -p.z, car.L.dir > 0 ? Math.PI / 2 : -Math.PI / 2, '#' + car.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
-  for (const car of fp?.traffic || []) { const p = car.g.position; vehicle(c, P, p.x, -p.z, car.head || 0, '#' + car.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
-  // Neighbours and Biscuit
-  for (const n of fp?.npcs || []) {
-    c.fillStyle = (s.friends[n.name] || 0) >= 5 ? '#ffd166' : '#f4f0e4'; c.strokeStyle = '#1d2a36'; c.lineWidth = 1.2;
-    c.beginPath(); c.arc(P.x(n.x), P.y(n.z), n.kid ? 2.2 : 2.8, 0, Math.PI * 2); c.fill(); c.stroke();
-  }
-  if (fp?.dog) { c.fillStyle = '#c9a26b'; c.beginPath(); c.arc(P.x(fp.dog.x), P.y(fp.dog.z), 1.8, 0, Math.PI * 2); c.fill(); }
-  // The player, with a view cone
-  const d = s.district, p = d.view === 'first' ? d.pose : DISTRICTS[0].spawn;
-  c.save(); c.translate(P.x(p.x), P.y(p.z)); c.rotate(p.yaw);
-  const g = c.createRadialGradient(0, 0, 2, 0, 0, 40); g.addColorStop(0, 'rgba(255,237,152,.45)'); g.addColorStop(1, 'rgba(255,237,152,0)');
-  c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 40, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); c.closePath(); c.fill();
-  c.fillStyle = '#ffed98'; c.strokeStyle = '#213744'; c.lineWidth = 2.5;
-  const k = 1 + pulse * 0.12; c.scale(k, k);
-  c.beginPath(); c.moveTo(0, -9); c.lineTo(6.5, 6.5); c.lineTo(0, 3); c.lineTo(-6.5, 6.5); c.closePath(); c.fill(); c.stroke();
-  c.restore();
+  if (SAT) return SAT;
+  if (!LEGACY) { const P = mapper(MAP_W); LEGACY = { canvas: drawBase(MAP_W, MAP_H, 2), K: P.K, x0: X0, z1: Z1, scale: 2 }; }
+  return LEGACY;
 }
+export const mapReady = () => !!SAT;
+export const WORLD_BOX = { x0: X0, x1: X1, z0: Z0, z1: Z1 };
+
+// A view: centre (cx, cz) in world metres, sc pixels per metre, rot radians (0 = north up).
+export function viewFns(W, H, V) {
+  const cs = Math.cos(V.rot || 0), sn = Math.sin(V.rot || 0);
+  return {
+    sx: (x, z) => W / 2 + ((x - V.cx) * cs + (z - V.cz) * sn) * V.sc,
+    sy: (x, z) => H / 2 + ((x - V.cx) * sn - (z - V.cz) * cs) * V.sc,
+    wx: (px, py) => { const dx = (px - W / 2) / V.sc, dy = (py - H / 2) / V.sc; return V.cx + dx * cs + dy * sn; },
+    wz: (px, py) => { const dx = (px - W / 2) / V.sc, dy = (py - H / 2) / V.sc; return V.cz + dx * sn - dy * cs; },
+  };
+}
+
+const POI = {
+  desk: ['🧾', '#ffad63'], belt: ['🚚', '#ffad63'], shelf: ['🧵', '#ffad63'], pad: ['➕', '#7cf0a6'], loft: ['🪜', '#ffad63'], annex: ['🏗️', '#ffad63'],
+  scan: ['📐', '#79bdff'], boss: ['🤖', '#e197f5'], serpent: ['🐍', '#7dffb0'], race: ['🏁', '#79bdff'], kraken: ['🐙', '#5fc8e8'], stall: ['🎪', '#73e1c6'],
+  lab: ['🔬', '#f7c948'], launch: ['🚀', '#f7c948'], store: ['🛍️', '#ff6b7a'], halftime: ['🎽', '#ff6b7a'], depot: ['🚐', '#79bdff'],
+  post: ['📮', '#9fdc7c'], cafe: ['☕', '#9fdc7c'], bakery: ['🥐', '#9fdc7c'],
+};
+const STREETS = [['PIKE STREET', -16, 1.5, 0], ['PIKE STREET', 36, 1.5, 0], ['PROMENADE', -5, -4.4, 0], ['ELM STREET', 27.5, 20, 1], ['MAPLE AVENUE', 19, 41.5, 0], ['WOODWARD AVENUE', -6, -35.7, 0], ['WOODWARD AVENUE', 33, -35.7, 0]];
+export const TIER_COL = h => (h >= 10 ? '#ff5d7a' : h >= 5 ? '#ffd166' : h >= 1 ? '#7cf0a6' : '#f4f0e4');
+
+function pill(c, text, x, y, { size = 12, bg = 'rgba(12,20,30,.78)', fg = '#fff6e2', ring = null, weight = 800, pad = 6 } = {}) {
+  c.font = `${weight} ${size}px Inter, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const w = c.measureText(text).width + pad * 2, h = size + pad;
+  c.fillStyle = bg; c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, h / 2); c.fill();
+  if (ring) { c.strokeStyle = ring; c.lineWidth = 1.5; c.stroke(); }
+  c.fillStyle = fg; c.fillText(text, x, y + 0.5);
+  return w;
+}
+function badge(c, x, y, r, icon, ring, hot = 0) {
+  if (hot) { c.fillStyle = ring + '55'; c.beginPath(); c.arc(x, y, r + 4 + hot * 4, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = 'rgba(12,20,30,.86)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = ring; c.lineWidth = Math.max(1.5, r * 0.16); c.stroke();
+  c.font = `${Math.round(r * 1.15)}px system-ui, "Apple Color Emoji", "Segoe UI Emoji"`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(icon, x, y + 1);
+}
+
+// Draw the world into a 2D context. o: { mini, layers, hover, sel, route, waypoint, guide, news(n), hits[] }.
+export function drawWorld(c, W, H, V, s, fp, t, o = {}) {
+  const B = baseFor(s, fp), F = viewFns(W, H, V), L = o.layers || {}, mini = !!o.mini, hits = o.hits;
+  const pulse = 0.5 + 0.5 * Math.sin(t / 250), sc = V.sc;
+  const on = k => L[k] !== false;
+  c.fillStyle = '#121c25'; c.fillRect(0, 0, W, H);
+  // Base photo
+  c.save(); c.translate(W / 2, H / 2); c.rotate(V.rot || 0);
+  const k = sc / B.K; c.scale(k, k); c.translate(-(V.cx - B.x0) * B.K, -(B.z1 - V.cz) * B.K);
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(B.canvas, 0, 0, B.canvas.width / (B.scale || 1), B.canvas.height / (B.scale || 1));
+  c.restore();
+  // Dusk and night tint the map, so it reads like the street outside.
+  const night = fp?.night || 0;
+  if (night > 0.05 && o.tint !== false) { c.fillStyle = `rgba(14,22,58,${(0.42 * night).toFixed(3)})`; c.fillRect(0, 0, W, H); }
+  const P = (x, z) => [F.sx(x, z), F.sy(x, z)], vis = (x, y, m = 30) => x > -m && y > -m && x < W + m && y < H + m;
+  const hit = (x, y, r, item) => { if (hits) hits.push({ x, y, r, item }); };
+  // District names and streets
+  if (on('labels')) {
+    for (const a of DISTRICTS) {
+      const [x, y] = P(a.x + a.w / 2, a.z + a.d / 2 + (a.id === 'foundry' ? 0 : a.id === 'dome' ? 9 : 0));
+      if (!vis(x, y, 80) || (mini && sc < 5)) continue;
+      if (mini) { pill(c, a.short.toUpperCase(), x, y, { size: 8, pad: 4, bg: 'rgba(12,20,30,.55)' }); continue; }
+      if (a.id === 'blvd') { hit(x, y, 40, { type: 'district', id: a.id, x: a.x + a.w / 2, z: a.z + a.d / 2 }); continue; }
+      const sel = o.sel?.district === a.id;
+      pill(c, a.name.toUpperCase(), x, y, { size: sc > 10 ? 13 : 11, ring: sel ? '#ffd166' : a.color, bg: sel ? 'rgba(40,30,8,.9)' : 'rgba(12,20,30,.72)' });
+      hit(x, y, 40, { type: 'district', id: a.id, x: a.x + a.w / 2, z: a.z + a.d / 2 });
+    }
+    if (!mini && sc >= 7) for (const [n, x, z, vert] of STREETS) {
+      const [px, py] = P(x, z); if (!vis(px, py)) continue;
+      c.save(); c.translate(px, py); c.rotate((V.rot || 0) + (vert ? -Math.PI / 2 : 0));
+      c.font = `800 ${sc > 14 ? 11 : 9}px Inter, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.letterSpacing = '2px'; c.lineWidth = 3; c.strokeStyle = 'rgba(20,24,30,.8)'; c.strokeText(n, 0, 0); c.fillStyle = '#ffe7b0'; c.fillText(n, 0, 0); c.letterSpacing = '0px';
+      c.restore();
+    }
+  }
+  const stations = o.stations || fp?.stations?.() || [];
+  // Printer bays: a coloured square per bay once you zoom in close enough to tell them apart.
+  if (on('poi') && sc >= (mini ? 9 : 11)) {
+    const now = Date.now();
+    for (const st of stations) if (st.kind === 'bay') {
+      if ((st.lv || 0) !== (s.district.pose?.lv || 0) && mini) continue;
+      const [x, y] = P(st.x, st.z); if (!vis(x, y)) continue;
+      const m = s.machines[st.bay], ready = s.orders.some(q => q.bay === st.bay && q.status === 'Ready'), jam = m?.jam > now;
+      const col = jam ? '#ff4f5f' : ready ? '#ff9b2f' : m?.job ? '#2fe08a' : '#7d8794';
+      const r = Math.max(3, Math.min(8, sc * 0.45));
+      c.fillStyle = 'rgba(12,20,30,.8)'; c.fillRect(x - r - 1.5, y - r - 1.5, r * 2 + 3, r * 2 + 3);
+      c.fillStyle = col; c.fillRect(x - r, y - r, r * 2, r * 2);
+      if (st.lv) { c.fillStyle = '#fff'; c.font = `800 ${Math.round(r)}px Inter`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + 0.5); }
+      hit(x, y, r + 3, { type: 'station', st, name: `Bay ${String(st.bay + 1).padStart(2, '0')}${st.lv ? ' · Loft' : ''}`, sub: jam ? 'Jammed!' : ready ? 'Box ready' : m?.job ? 'Printing' : 'Idle' });
+    }
+  }
+  // Points of interest
+  if (on('poi')) for (const st of stations) {
+    const key = st.kind === 'shop' ? st.id : st.kind;
+    const def = POI[key]; if (!def) continue;
+    if (st.kind === 'scan' && s.district.patterns.includes(st.id)) continue;
+    if (st.kind === 'serpent' && !s.district.bossWon) continue;
+    if (mini && ['desk', 'belt', 'shelf'].includes(st.kind) && sc < 6) continue;
+    const [x, y] = P(st.x, st.z); if (!vis(x, y)) continue;
+    const icon = st.kind === 'boss' && s.district.bossWon ? '✅' : st.kind === 'kraken' && s.district.boss3Won ? '✅' : st.kind === 'launch' && s.district.boss4Won ? '🛰️' : def[0];
+    const hov = o.hover?.st && fp?.same?.(o.hover.st, st), sel = o.sel?.st && fp?.same?.(o.sel.st, st);
+    const r = mini ? 7.5 : sel || hov ? 15 : 12;
+    badge(c, x, y, r, icon, sel ? '#ffd166' : def[1], sel ? pulse : 0);
+    if (!mini && (sc >= 12 || hov || sel)) pill(c, st.label, x, y + r + 10, { size: 10, pad: 4 });
+    hit(x, y, r + 2, { type: 'station', st, name: st.label });
+  }
+  // Oakwood: requests, orders in the shop and the door to carry a box to
+  if (on('pins')) {
+    const carried = s.carrying !== null && s.orders.find(q => q.id === s.carrying);
+    const pinAt = (h, col, icon, a) => { const [x, y] = P(h.door[0], h.door[1]); if (vis(x, y)) { pin2(c, x, y, col, icon, a, mini ? 0.75 : 1); hit(x, y - 12, 10, { type: 'house', h }); } };
+    for (const tOff of s.townOffers || []) { const h = houseById(tOff.house); if (h) pinAt(h, '#ffd166', '📮', 0.6 + pulse * 0.4); }
+    for (const q of s.orders) if (q.town) { const h = houseById(q.town); if (h) pinAt(h, carried?.id === q.id ? '#5fe39a' : q.status === 'Ready' ? '#ff9b54' : '#79bdff', carried?.id === q.id ? '🚪' : '📦', carried?.id === q.id ? 0.7 + pulse * 0.5 : 1); }
+  }
+  // Vans and traffic
+  if (on('traffic')) {
+    const car = (x, z, head, body, roof, w, l) => { const [px, py] = P(x, z); if (vis(px, py)) vehicle2(c, px, py, head + (V.rot || 0), body, roof, w * sc, l * sc); };
+    for (const v of fp?.vans || []) {
+      if (!v.g.visible) continue;
+      const x = v.where ? v.where.x : v.x, z = v.where ? v.where.z : -20, head = v.where ? v.where.head || 0 : 0;
+      car(x, z, head, '#f4f6f8', '#24456e', 1.9, 4.2);
+      if (v.where?.going && !mini) { const [ax, ay] = P(x, z), [bx, by] = P(v.where.h.door[0], v.where.h.door[1]); c.strokeStyle = 'rgba(95,200,232,.8)'; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke(); c.setLineDash([]); }
+    }
+    for (const q of fp?.blvdCars || []) { const p = q.g.position; car(p.x, -p.z, q.L.dir > 0 ? Math.PI / 2 : -Math.PI / 2, '#' + q.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
+    for (const q of fp?.traffic || []) { const p = q.g.position; car(p.x, -p.z, q.head || 0, '#' + q.g.children[0].material.color.getHexString(), '#1b1f24', 1.7, 3.8); }
+  }
+  // Neighbours and Biscuit
+  if (on('people')) {
+    for (const n of fp?.npcs || []) {
+      if (n.mode === 'away') continue;
+      const [x, y] = P(n.x, n.z); if (!vis(x, y)) continue;
+      const h = Math.min(10, s.friends[n.name] || 0), r = (n.extra ? 2.6 : n.kid ? 3.2 : 3.8) * (mini ? 0.85 : 1) * (sc > 14 ? 1.25 : 1);
+      const hov = o.hover?.npc === n, sel = o.sel?.npc === n;
+      c.fillStyle = n.extra ? '#c4ccd6' : TIER_COL(h); c.strokeStyle = sel ? '#ffd166' : '#0e1620'; c.lineWidth = sel ? 2.5 : 1.4;
+      c.beginPath(); c.arc(x, y, r + (hov || sel ? 1.5 : 0), 0, Math.PI * 2); c.fill(); c.stroke();
+      if (!n.extra && o.news?.(n)) { c.font = `800 ${mini ? 9 : 12}px Inter`; c.textAlign = 'center'; c.textBaseline = 'bottom'; c.lineWidth = 3; c.strokeStyle = '#0e1620'; c.strokeText('!', x, y - r - 1); c.fillStyle = '#ffd166'; c.fillText('!', x, y - r - 1); }
+      if (!mini && (sc >= 18 || hov || sel)) pill(c, n.name + (h >= 1 && !n.extra ? ' ' + '♥'.repeat(Math.min(5, Math.ceil(h / 2))) : ''), x, y - r - 11, { size: 9, pad: 3 });
+      hit(x, y, r + 4, { type: 'npc', npc: n, name: n.name });
+    }
+    if (fp?.dog) { const [x, y] = P(fp.dog.x, fp.dog.z); c.fillStyle = '#c9a26b'; c.strokeStyle = '#0e1620'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 2.4, 0, Math.PI * 2); c.fill(); c.stroke(); hit(x, y, 6, { type: 'station', st: { kind: 'dog' }, name: 'Biscuit the dog' }); }
+  }
+  // The route you're walking (or previewing), the guide's next stop and your own waypoint
+  const pose = s.district.view === 'first' ? s.district.pose : DISTRICTS[0].spawn;
+  const route = o.route?.length ? o.route : (fp?.path?.length ? fp.path.map(q => [q.x, q.z]) : null);
+  if (route) {
+    c.lineJoin = c.lineCap = 'round';
+    const line = () => { c.beginPath(); c.moveTo(...P(pose.x, pose.z)); for (const q of route) c.lineTo(...P(q[0], q[1])); };
+    line(); c.strokeStyle = 'rgba(14,20,30,.7)'; c.lineWidth = mini ? 5 : 7; c.stroke();
+    line(); c.strokeStyle = '#ffd166'; c.lineWidth = mini ? 2.6 : 3.6; c.setLineDash(mini ? [5, 4] : [9, 6]); c.lineDashOffset = -t / 40; c.stroke(); c.setLineDash([]);
+  }
+  if (o.guide) {
+    const [x, y] = P(o.guide.x, o.guide.z);
+    if (vis(x, y)) {
+      c.strokeStyle = `rgba(255,209,102,${0.4 + pulse * 0.6})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, (mini ? 9 : 14) + pulse * 6, 0, Math.PI * 2); c.stroke();
+      if (!mini) pill(c, 'NEXT: ' + (o.guide.text || o.guide.label || ''), x, y - 30, { size: 11, bg: 'rgba(255,209,102,.95)', fg: '#1b1408' });
+    }
+  }
+  if (o.waypoint) {
+    const [x, y] = P(o.waypoint.x, o.waypoint.z);
+    if (vis(x, y)) { pin2(c, x, y, '#c08bff', '📍', 1, mini ? 0.8 : 1.1); if (!mini) pill(c, `${o.waypoint.label || 'Waypoint'} · ${Math.round(Math.hypot(o.waypoint.x - pose.x, o.waypoint.z - pose.z))} m`, x, y + 12, { size: 10, pad: 4, ring: '#c08bff' }); }
+  }
+  // You
+  {
+    const [x, y] = P(pose.x, pose.z);
+    c.save(); c.translate(x, y); c.rotate((pose.yaw || 0) + (V.rot || 0));
+    const R = mini ? 34 : 54, g = c.createRadialGradient(0, 0, 2, 0, 0, R); g.addColorStop(0, 'rgba(255,237,152,.5)'); g.addColorStop(1, 'rgba(255,237,152,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); c.closePath(); c.fill();
+    const k2 = (mini ? 0.9 : 1.15) * (1 + pulse * 0.1); c.scale(k2, k2);
+    c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 6;
+    c.fillStyle = '#ffed98'; c.strokeStyle = '#1b2a36'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3.5); c.lineTo(-7, 7); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    hit(x, y, 10, { type: 'me', name: 'You' });
+  }
+  return F;
+}
+
 // The corner minimap: the live map, zoomed in and turned so the way you face is always up.
-let full = null;
-export function drawMini(cv, s, fp, t) {
+export function drawMini(cv, s, fp, t, o = {}) {
   const S = cv.clientWidth; if (!S) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (cv.width !== Math.round(S * dpr)) cv.width = cv.height = Math.round(S * dpr);
-  drawMap(full ||= document.createElement('canvas'), s, fp, t);
-  const c = cv.getContext('2d'), P = mapper(MAP_W), p = s.district.pose, zoom = S / (44 * P.K);
+  const c = cv.getContext('2d'), p = s.district.pose, sc = S / (o.span || 42);
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
   c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); c.clip();
-  c.fillStyle = '#1b2a33'; c.fillRect(0, 0, S, S);
-  c.translate(S / 2, S / 2); c.rotate(-p.yaw); c.scale(zoom, zoom); c.translate(-P.x(p.x), -P.y(p.z));
-  c.drawImage(full, 0, 0, MAP_W, MAP_H);
-  // The walking route, if the player tapped somewhere to go
-  const path = fp?.path || [];
-  if (path.length) {
-    c.strokeStyle = '#ffd166'; c.lineWidth = 2.2 / zoom; c.setLineDash([4 / zoom, 3 / zoom]); c.beginPath(); c.moveTo(P.x(p.x), P.y(p.z));
-    for (const q of path) c.lineTo(P.x(q.x), P.y(q.z));
-    c.stroke(); c.setLineDash([]);
-  }
+  const V = { cx: p.x, cz: p.z, sc, rot: -p.yaw };
+  const F = drawWorld(c, S, S, V, s, fp, t, { ...o, mini: true });
   c.restore();
+  // Off-screen targets (the guide's next stop, your waypoint) sit on the rim as arrows with a distance.
+  for (const [tg, col] of [[o.guide, '#ffd166'], [o.waypoint, '#c08bff']]) {
+    if (!tg) continue;
+    const x = F.sx(tg.x, tg.z) - S / 2, y = F.sy(tg.x, tg.z) - S / 2, d = Math.hypot(x, y);
+    if (d < S / 2 - 12) continue;
+    const a = Math.atan2(y, x), r = S / 2 - 11;
+    c.save(); c.translate(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r); c.rotate(a + Math.PI / 2);
+    c.fillStyle = col; c.strokeStyle = '#0e1620'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 5); c.lineTo(-6, 5); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    const m = Math.round(Math.hypot(tg.x - p.x, tg.z - p.z));
+    label(c, m + ' m', S / 2 + Math.cos(a) * (r - 16), S / 2 + Math.sin(a) * (r - 16), { size: 9, color: col });
+  }
   // Rim and a north marker that swings around as you turn
   c.strokeStyle = 'rgba(255,246,226,.85)'; c.lineWidth = 2; c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 1.5, 0, Math.PI * 2); c.stroke();
   const a = -p.yaw - Math.PI / 2, r = S / 2 - 9;
-  label(c, 'N', S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, { size: 10, color: '#ffd166' });
+  c.fillStyle = 'rgba(12,20,30,.85)'; c.beginPath(); c.arc(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, 7, 0, Math.PI * 2); c.fill();
+  label(c, 'N', S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, { size: 9, color: '#ffd166' });
 }
-function pin(c, P, h, col, icon, a = 1) {
-  const x = P.x(h.door[0]), y = P.y(h.door[1]) - 10;
+function pin2(c, x, y0, col, icon, a = 1, k = 1) {
+  const y = y0 - 12 * k;
   c.globalAlpha = a;
   c.fillStyle = col; c.strokeStyle = '#1d2a36'; c.lineWidth = 1.5;
-  c.beginPath(); c.arc(x, y, 8, Math.PI * 0.85, Math.PI * 2.15); c.lineTo(x, y + 12); c.closePath(); c.fill(); c.stroke();
-  c.font = '9px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, x, y);
+  c.beginPath(); c.arc(x, y, 8.5 * k, Math.PI * 0.82, Math.PI * 2.18); c.lineTo(x, y0); c.closePath(); c.fill(); c.stroke();
+  c.font = `${Math.round(10 * k)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, x, y + 0.5);
   c.globalAlpha = 1;
 }
-function vehicle(c, P, x, z, head, body, roof, w, l) {
-  c.save(); c.translate(P.x(x), P.y(z)); c.rotate(head);
-  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-w * P.K / 2 + 1, -l * P.K / 2 + 1, w * P.K, l * P.K);
-  c.fillStyle = body; c.fillRect(-w * P.K / 2, -l * P.K / 2, w * P.K, l * P.K);
-  c.fillStyle = roof; c.fillRect(-w * P.K / 2 + 1, -l * P.K / 2 + l * P.K * 0.3, w * P.K - 2, l * P.K * 0.4);
-  c.fillStyle = '#fff6c0'; c.fillRect(-w * P.K / 2 + 1, -l * P.K / 2, 2, 1.5); c.fillRect(w * P.K / 2 - 3, -l * P.K / 2, 2, 1.5);
+function vehicle2(c, x, y, head, body, roof, w, l) {
+  w = Math.max(4, w); l = Math.max(8, l);
+  c.save(); c.translate(x, y); c.rotate(head);
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(-w / 2 + 1.5, -l / 2 + 1.5, w, l);
+  c.fillStyle = body; c.beginPath(); c.roundRect(-w / 2, -l / 2, w, l, Math.min(w, l) * 0.25); c.fill();
+  c.fillStyle = roof; c.fillRect(-w / 2 + 1, -l / 2 + l * 0.3, w - 2, l * 0.4);
+  c.fillStyle = '#fff6c0'; c.fillRect(-w / 2 + 1, -l / 2, Math.max(1.5, w * 0.2), 1.5); c.fillRect(w / 2 - 1 - Math.max(1.5, w * 0.2), -l / 2, Math.max(1.5, w * 0.2), 1.5);
   c.restore();
 }
+

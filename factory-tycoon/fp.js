@@ -2412,6 +2412,12 @@ export class FirstPerson {
     updateBoulevard(this, dt);
     updateDome(this, dt, this.t);
     const p = this.pose, k = this.keys;
+    // Belt and braces: an auto-walk that makes no headway for 4 s of real time is dropped, whatever the cause.
+    if (this.path.length) {
+      const W = this.walkWd, nowR = performance.now();
+      if (!W || Math.hypot(p.x - W.x, p.z - W.z) > 0.3) this.walkWd = { x: p.x, z: p.z, t: nowR };
+      else if (nowR - W.t > 4000 && this.active) { this.path = []; this.pathStation = null; this.prog = null; this.walkWd = null; }
+    } else this.walkWd = null;
     if (this.active) {
       const turn = (k.has('arrowleft') ? -1 : 0) + (k.has('arrowright') ? 1 : 0);
       p.yaw += turn * 2.2 * dt;
@@ -2636,7 +2642,48 @@ export class FirstPerson {
     this.camera.updateProjectionMatrix();
     if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(r.width, r.height); }
   }
+  // A satellite view of the whole world for the district map: the real scene from straight above at midday,
+  // with no people, cars or weather, drawn tile by tile (one canvas-sized tile at a time) into a 2D canvas.
+  // K is pixels per metre. The map draws live markers on top, so it always matches the 3D world.
+  mapShot(K = 16) {
+    const r = this.renderer, x0 = WORLD.x0, x1 = WORLD.x1, z0 = WORLD.z0, z1 = WORLD.z1;
+    const W = Math.round((x1 - x0) * K), H = Math.round((z1 - z0) * K);
+    const out = document.createElement('canvas'); out.width = W; out.height = H;
+    const c = out.getContext('2d');
+    const cam = new THREE.OrthographicCamera(-(x1 - x0) / 2, (x1 - x0) / 2, (z1 - z0) / 2, -(z1 - z0) / 2, 1, 400);
+    cam.position.set((x0 + x1) / 2, 200, -(z0 + z1) / 2); cam.up.set(0, 0, -1); cam.lookAt((x0 + x1) / 2, 0, -(z0 + z1) / 2);
+    // Midday light, the sun's shadow camera stretched over the whole map, and nothing that moves.
+    const keep = { clock0: this.clock0, fog: this.scene.fog, exp: r.toneMappingExposure, sc: { ...this.sun.shadow.camera }, vis: [] };
+    const hide = o => { if (o) { keep.vis.push([o, o.visible]); o.visible = false; } };
+    for (const cl of this.cullList || []) { keep.vis.push([cl.g, cl.g.visible]); cl.g.visible = !!cl.dyn; }
+    hide(this.sky); hide(this.wx?.rainMesh); hide(this.wx?.snowMesh); hide(this.fwGroup);
+    for (const v of this.blvdCars || []) hide(v.g);
+    this.setHour(12.6); this.updateSky(); this.scene.fog = null; r.toneMappingExposure = 1.05;
+    const sun = this.sun, S = sun.shadow.camera, ctr = new THREE.Vector3((x0 + x1) / 2, 0, -(z0 + z1) / 2);
+    sun.target.position.copy(ctr); sun.position.copy(ctr).addScaledVector(this.sunDir, 160); sun.target.updateMatrixWorld();
+    S.left = -80; S.right = 80; S.top = 80; S.bottom = -80; S.near = 1; S.far = 400; S.updateProjectionMatrix();
+    const tw = r.domElement.width, th = r.domElement.height;
+    try {
+      for (let ty = 0; ty < H; ty += th) for (let tx = 0; tx < W; tx += tw) {
+        cam.setViewOffset(W, H, tx, ty, tw, th);
+        r.render(this.scene, cam);
+        c.drawImage(r.domElement, 0, 0, tw, th, tx, ty, tw, th);
+      }
+    } finally {
+      for (const [o, v] of keep.vis) o.visible = v;
+      this.clock0 = keep.clock0; this.scene.fog = keep.fog; r.toneMappingExposure = keep.exp;
+      Object.assign(S, { left: keep.sc.left, right: keep.sc.right, top: keep.sc.top, bottom: keep.sc.bottom, near: keep.sc.near, far: keep.sc.far }); S.updateProjectionMatrix();
+      this.updateSky();
+    }
+    return { canvas: out, K, x0, z1 };
+  }
+  // The photo is taken at the start of a frame, before the normal view is drawn over it, so it never flashes on screen.
+  requestMapShot(K, cb) {
+    if (this.s.district.view === 'first') { this.shotQ = { K, cb }; return; }
+    setTimeout(() => { let r = null; try { r = this.mapShot(K); } catch (e) { console.warn(e); } cb(r); }, 0);
+  }
   render(now) {
+    if (this.shotQ) { const q = this.shotQ; this.shotQ = null; let r = null; try { r = this.mapShot(q.K); } catch (e) { console.warn(e); } q.cb(r); }
     const t0 = performance.now();
     if (this.lastFrame) this.perf(t0 - this.lastFrame);
     this.lastFrame = t0;
