@@ -17,6 +17,7 @@ import { buildHoliday, updateHoliday, holidayOn } from './holiday.js';
 import { startFireworks, updateFireworks, newYearOn } from './fireworks.js';
 import { throwSnowball, updateSnowballs, buildSnowman, updateSnowmen } from './snowball.js';
 import { plantTrees, WIND, clump, personGeos, lamp, bench, bushGeo, binGeo, hydrantGeo, put, tower, truckModel, stallGeo, displayGeo, toolChestGeo, tyreGeo, liftGeo, palletGeo, forkliftGeo, fountainGeo, containerGeo, mooringBollardGeo, boatGeo, dogGeos, gloveGeo, carModel, counterGeo, knitGeos, DETAIL } from './models.js';
+import { buildSpots, initLife, stepLife, poseLife, lifeCtx, FOLK, LINES as LIFE_LINES } from './life.js';
 import { WX, WEATHER_UNIFORMS, WEATHER_COLOR, WEATHER_ROUGH, buildWeather, updateWeather, weatherSky, setWeather } from './weather.js';
 import { PRINTERS, UPGRADES, MAX_LVL, capacity, costOf, progress, product, money, FILAMENTS, filamentsInUse } from './model.js';
 
@@ -782,7 +783,7 @@ export class FirstPerson {
         const { hx, hz } = lamp(this, x, -4.7, 0, 'street', 4.2);
         const pool = new THREE.Mesh(this.poolGeo ||= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.poolMat);
         pool.scale.set(6, 1, 6); pool.position.set(hx, 0.05, -hz); pool.renderOrder = 1; this.scene.add(pool);
-      } else bench(this, x, -4.7, Math.PI);
+      } else { bench(this, x, -4.7, Math.PI); (this.promBenches ||= []).push([x, -4.7, Math.PI]); }
     }
     // Crosswalk-style stripes across the walk at the Foundry gate, and a driveway for the vans.
     for (let i = 0; i < 6; i++) this.box(-2.3 + i * 0.8, P.z0 + 0.6, 0.45, P.z1 - P.z0 - 0.8, 0.03, 0.01, '#e8e2cf', { shadow: false });
@@ -1231,7 +1232,7 @@ export class FirstPerson {
     const R2 = (this.cine ? 70 : 46) ** 2, cx = cam.position.x, cz = cam.position.z;
     for (const c of this.cullList || []) {
       const near = ((c.x ?? c.g.position.x) - cx) ** 2 + ((c.z ?? c.g.position.z) - cz) ** 2 <= (c.r ? c.r * c.r : R2);
-      if (c.own) { if (!near) c.g.visible = false; } else c.g.visible = near;
+      if (c.own) { if (!near) c.g.visible = false; } else c.g.visible = near && !c.g.userData.away;
     }
   }
   pose3(p, x, z, yaw) { p.g.position.x = x; p.g.position.z = -z; p.g.rotation.y = -yaw; }
@@ -1290,8 +1291,9 @@ export class FirstPerson {
   }
   buildPeople() {
     const r = rng(77);
-    this.npcs = NPCS.map((n, i) => {
-      const p = this.person({ shirt: SHIRTS[i % SHIRTS.length], pants: PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid, gait: GAITS[n.kid ? 1 : Math.floor(r() * GAITS.length)], seed: i * 13 + 5, glasses: i % 5 === 2, beard: i % 6 === 3, style: { jogger: 'tee', courier: 'jacket', mayor: 'jacket', guard: 'long', coach: 'hoodie', kid: 'hoodie', postie: 'long', mechanic: 'long', artist: 'tee' }[n.role] || null });
+    const folk = FOLK.slice(0, this.game.quality === 'low' ? 4 : FOLK.length).map(f => ({ name: f.name, role: 'local', extra: true, lane: [f.at], look: f.look, speed: 1.0 }));
+    this.npcs = [...NPCS, ...folk].map((n, i) => {
+      const p = this.person({ shirt: n.look?.shirt || SHIRTS[i % SHIRTS.length], pants: n.look?.pants || PANTS[i % PANTS.length], skin: SKINS[Math.floor(r() * SKINS.length)], hair: HAIRS[Math.floor(r() * HAIRS.length)], hat: n.hat || (i % 3 === 1 ? ['#1d2a36', '#e04f5f', '#2f7bd6'][i % 3] : null), kid: n.kid, gait: GAITS[n.kid ? 1 : Math.floor(r() * GAITS.length)], seed: i * 13 + 5, glasses: i % 5 === 2, beard: i % 6 === 3, style: { jogger: 'tee', courier: 'jacket', mayor: 'jacket', guard: 'long', coach: 'hoodie', kid: 'hoodie', postie: 'long', mechanic: 'long', artist: 'tee' }[n.role] || null });
       for (const m of [p.torso, p.head]) { m.userData.station = { kind: 'npc', id: i }; this.pickables.push(m); }
       const [x, z] = n.lane[0];
       return { ...n, id: i, i: 1, dir: 1, x, z, yaw: 0, p, speed: n.speed || 1.05 + r() * 0.4, wait: r() * 2, talk: 0, say: '', sayT: 0, idle: '', idleT: 0, chat: 0, mate: -1, chatCd: 4 + r() * 10, cheer: 0, greetCd: 0, wave: 0, hit: 0, laugh: 0 };
@@ -1326,6 +1328,9 @@ export class FirstPerson {
     this.pose3(this.clerk.p, 4.3, -26.85, 0); this.santaHat(this.clerk.p);
     this.buildDog();
     this.chatterT = 6;
+    // Town life: places to go and a routine for everyone (life.js).
+    buildSpots(this, this.promBenches);
+    initLife(this);
   }
   // Biscuit the dog trots along behind Dana; walk up and press E to pet him.
   buildDog() {
@@ -1453,11 +1458,17 @@ export class FirstPerson {
       if (line) this.say(n, line, 2.5 + line.length * 0.045);
     }
     const show = this.fw && this.fw.until > this.t, cold2 = cold && (this.wx?.snow || 0) > 0.2;
+    const ctx = lifeCtx(this), pv = this.vel ? Math.hypot(this.vel.x, this.vel.z) : 0;
     for (const n of npcs) {
+      if (n.mode === 'away') { stepLife(this, n, dt, ctx); if (n.mode === 'away') continue; }
       let speed = 0, pitch = 0, lookAt = null;
       const P = n.p, t = this.t;
       const dP = Math.hypot(p.x - n.x, p.z - n.z), toP = Math.atan2(p.x - n.x, p.z - n.z);
       n.sayT -= dt; n.greetCd -= dt;
+      // Sprinting into someone knocks them back a step; standing in their face for a while gets a look.
+      if (dP < 0.7 && pv > 5 && !(n.hit > 0) && !n.seated) { n.hit = 0.8; n.talk = 0; this.say(n, LIFE_LINES.bump[Math.floor(Math.random() * LIFE_LINES.bump.length)], 1.8); n.mood = -1; }
+      if (dP < 0.95 && pv < 0.4 && n.talk <= 0) { n.close = (n.close || 0) + dt; if (n.close > 3.5) { n.close = -12; P.browUp = 1; this.say(n, LIFE_LINES.space[Math.floor(Math.random() * LIFE_LINES.space.length)], 2); } }
+      else if (n.close > 0) n.close = 0; else if (n.close < 0) n.close = Math.min(0, n.close + dt);
       if (n.sayT > 0 && n.say !== n.saidLast) { n.saidLast = n.say; P.speak = Math.min(2.4, 0.5 + n.say.length * 0.05); P.browUp = 0.6; }
       if (n.sayT <= 0) n.saidLast = '';
       if (n.pending && n.chat > 0 && n.chat <= n.pending.at) { this.say(n, n.pending.text, 2.6); n.pending = null; const m = npcs[n.mate]; if (m && Math.random() < 0.4) m.laugh = 1.3; }
@@ -1471,12 +1482,12 @@ export class FirstPerson {
       if (n.hit > 0) { /* staggering after a snowball: stays put */ }
       else if (n.talk > 0) {
         n.talk -= dt;
-        n.yaw += Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw)) * Math.min(1, dt * 6);
+        if (!n.seated) n.yaw += Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw)) * Math.min(1, dt * 6);
         lookAt = toP;
       } else if (n.chat > 0) {
         n.chat -= dt;
         const m = npcs[n.mate], want = Math.atan2(m.x - n.x, m.z - n.z);
-        n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 5);
+        if (!n.seated) n.yaw += Math.atan2(Math.sin(want - n.yaw), Math.cos(want - n.yaw)) * Math.min(1, dt * 5);
         lookAt = want;
         if (n.sayT <= 0) pitch = Math.sin(t * 5 + n.id) * 0.09;   // listening: nod along
       } else if (n.wait > 0) {
@@ -1487,6 +1498,8 @@ export class FirstPerson {
         if (n.idle === 'yawn') pitch = 0.35 * Math.sin(Math.min(1, n.idleT / 2.4) * Math.PI);
         if (n.idle === 'sneeze') pitch = n.idleT < 0.9 ? n.idleT * 0.4 : n.idleT < 1.3 ? -0.45 : 0;
         if (n.idle === 'sky') pitch = 0.6;
+      } else if (stepLife(this, n, dt, ctx)) {
+        speed = n.spd; if (n.look != null) lookAt = n.look; if (n.pitch) pitch = n.pitch;
       } else {
         const [tx, tz] = n.lane[n.i], dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
         if (d < 0.15) {
@@ -1508,6 +1521,11 @@ export class FirstPerson {
       }
       // Fireworks overhead: stop and look up.
       if (show && lookAt == null && n.talk <= 0) { pitch = 0.55; speed *= 0.3; }
+      // Friends call your name from farther away, and anyone with news shares it as you pass.
+      if (dP < 8 && n.greetCd <= 0 && n.chat <= 0 && n.talk <= 0 && !(n.hit > 0) && !this.cine) {
+        const line = this.game.greet?.(n, dP);
+        if (line) { n.greetCd = 45 + Math.random() * 25; n.wave = 1.4; lookAt = toP; this.say(n, line, 2.2 + line.length * 0.03); }
+      }
       // Notice the player walking up: look over, and wave hello now and then.
       if (lookAt == null && dP < 5 && Math.abs(Math.atan2(Math.sin(toP - n.yaw), Math.cos(toP - n.yaw))) < 1.9) {
         lookAt = toP;
@@ -1523,6 +1541,7 @@ export class FirstPerson {
       // Gestures on top of the walk cycle.
       const A = P.arms, L = P.legs, idling = n.wait > 0 && n.talk <= 0 && n.chat <= 0 && n.hit <= 0;
       P.phone.visible = idling && n.idle === 'phone';
+      poseLife(this, n, P, t);
       if (P.phone.visible) { A[1].rotation.x = 1.25 + Math.sin(t * 3) * 0.04; A[1].rotation.z = -0.35; }
       if (idling) {
         const f = n.idleT;

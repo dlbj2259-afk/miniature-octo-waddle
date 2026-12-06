@@ -180,6 +180,8 @@ export const MISSIONS = [
   { id: 'tuned', name: 'Fully tuned', desc: 'Upgrade any printer to level 5.', goal: 5, read: s => Math.max(...s.machines.map(m => m.lvl || 1)), prize: 600 },
   { id: 'autopilot', name: 'Autopilot', desc: 'Hire an assistant, a shipping clerk and a supply contract.', goal: 3, read: s => (s.staff > 0) + !!s.clerk + !!s.supply, prize: 500 },
   { id: 'oakwood', name: 'Neighbourhood favourite', desc: 'Deliver 5 orders to Oakwood homes (buy the delivery van first).', goal: 5, read: s => s.delivered || 0, prize: 1200 },
+  { id: 'favours', name: 'Good neighbour', desc: 'Print and hand-deliver 5 favours for your neighbours.', goal: 5, read: s => s.favDone || 0, prize: 2500 },
+  { id: 'bestie', name: 'Best friends', desc: 'Reach 10 hearts with any neighbour.', goal: 10, read: s => Math.min(10, Math.max(0, ...Object.entries(s.friends).filter(([k]) => k !== 'Biscuit').map(([, v]) => v))), prize: 5000 },
   { id: 'overclock', name: 'Overclocked', desc: 'Beat Chief Pontiac.EXE on Overclocked difficulty.', goal: 1, read: s => Number(s.district.hardWins > 0 || !!s.ach?.overclock), prize: 2000 },
   { id: 'serpent', name: 'Snake charmer', desc: 'Defeat the Spool Serpent in the Signal Vault.', goal: 1, read: s => Number(s.district.boss2Won), prize: 1500 },
   { id: 'combo', name: 'In the zone', desc: 'Build a ×5 tune combo (perfect tunes in a row).', goal: 5, read: s => s.bestCombo || 0, prize: 800 },
@@ -240,7 +242,7 @@ export function fresh() {
     fil: { petg: 0, tpu: 0, silk: 0, cf: 0 }, supplyOff: {}, lab: freshLab(), dome: freshDome(),
     rep: 0, groups: [], asmOffers: [], asmNext: 0, asmOnTime: 0, asmLate: 0,
     twist: null, daily: freshDaily(),
-    seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0,
+    seen: [], cutscenes: true, footsteps: true, friends: {}, gifts: [], handShips: 0, npcMem: {}, npcFav: {}, favDone: 0, best: [],
     delivery: 0, vans: 0, townOffers: [], townNext: 0, deliveries: [], delivered: 0, doorDrops: 0, onTime: 0,
     eggs: [], eggData: {}, advent: [],
   };
@@ -292,6 +294,12 @@ export function load(storage, now = Date.now()) {
   s.deliveries = (Array.isArray(raw.deliveries) ? raw.deliveries : []).filter(d => contract(d?.key) && houseById(d.town) && Number.isFinite(d.arrive) && Number.isFinite(d.back)).slice(0, MAX_VANS);
   s.friends = Object.fromEntries(Object.entries(raw.friends && typeof raw.friends === 'object' ? raw.friends : {}).filter(([k, v]) => typeof k === 'string' && k.length < 20 && Number.isFinite(v)).slice(0, 20).map(([k, v]) => [k, Math.max(0, Math.min(999, v | 0))]));
   s.gifts = (Array.isArray(raw.gifts) ? raw.gifts : []).filter(x => typeof x === 'string').slice(0, 20);
+  // Neighbours: which milestones each has congratulated you on, open favour requests, favours done, best friends.
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  s.npcMem = Object.fromEntries(Object.entries(obj(raw.npcMem)).filter(([k, v]) => k.length < 20 && Array.isArray(v)).slice(0, 30).map(([k, v]) => [k, v.filter(x => typeof x === 'string').slice(0, 40)]));
+  s.npcFav = Object.fromEntries(Object.entries(obj(raw.npcFav)).filter(([k, v]) => k.length < 20 && v && contract(v.key) && Number.isFinite(v.at)).slice(0, 30).map(([k, v]) => [k, { key: v.key, mult: Math.min(3, Math.max(1, +v.mult || 1.5)), at: v.at, taken: !!v.taken }]));
+  s.favDone = Math.max(0, raw.favDone | 0);
+  s.best = (Array.isArray(raw.best) ? raw.best : []).filter(x => typeof x === 'string').slice(0, 30);
   s.groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(g => ASSEMBLIES[g?.kind] && Number.isFinite(g.due)).slice(0, MAX_GROUPS);
   s.asmOffers = (Array.isArray(raw.asmOffers) ? raw.asmOffers : []).filter(o => ASSEMBLIES[o?.kind]).slice(0, 2);
   const dr = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
@@ -300,7 +308,7 @@ export function load(storage, now = Date.now()) {
     run: dr.run && Number.isFinite(dr.run.until) && Array.isArray(dr.run.feat) ? dr.run : null };
   if (!Number.isFinite(raw.runRevenue)) s.runRevenue = s.revenue || 0;
   s.hot = Array.isArray(raw.hot) ? raw.hot.filter(h => contract(h?.key) && Number.isFinite(h.until)) : [];
-  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp)) && (!o.town || houseById(o.town))).slice(0, maxOrders(s));
+  s.orders = raw.orders.filter(o => contract(o?.key) && (!o.grp || s.groups.some(g => g.gid === o.grp)) && (!o.town || houseById(o.town)) && (!o.npc || typeof o.npc === 'string')).slice(0, maxOrders(s));
   s.claimed = (raw.claimed || []).filter(id => MISSIONS.some(m => m.id === id));
   if (s.carrying !== null && !s.orders.some(o => o.id === s.carrying && o.status === 'Ready')) s.carrying = null;
   // Any job whose order vanished is dropped; finished jobs resolve in the first tick.
@@ -439,6 +447,32 @@ export function dispatch(s, id, now = Date.now()) {
   log(s, `Van ${van + 1} left for ${h.addr}.`);
   return d;
 }
+// Favours: a neighbour asks for one print and pays a premium when you hand it over in person.
+export function acceptFavour(s, name, now = Date.now(), bay = -1) {
+  const f = s.npcFav[name];
+  if (!f || f.taken) return null;
+  const o = accept(s, f.key, false, now, bay, f.mult);
+  if (!o) return null;
+  o.npc = name; f.taken = true;
+  return o;
+}
+export function npcDrop(s, name, now = Date.now()) {
+  const i = s.orders.findIndex(o => o.id === s.carrying && o.npc === name && o.status === 'Ready');
+  if (i < 0) return null;
+  const o = s.orders[i];
+  s.carrying = null; s.orders.splice(i, 1);
+  delete s.npcFav[name];
+  s.favDone = (s.favDone || 0) + 1;
+  return settle(s, o, now, true);
+}
+// Give the box you are carrying to a neighbour as a present (no payout).
+export function giveBox(s, now = Date.now()) {
+  const i = s.orders.findIndex(o => o.id === s.carrying && o.status === 'Ready' && !o.town && !o.npc && !o.grp);
+  if (i < 0) return null;
+  const [o] = s.orders.splice(i, 1);
+  s.carrying = null;
+  return o;
+}
 // Hand delivery: walk the box you are carrying to the right front door for +25%.
 export function doorDrop(s, house, now = Date.now()) {
   const o = s.orders.find(o => o.id === s.carrying && o.town === house);
@@ -487,7 +521,8 @@ export function accept(s, key, rush = false, now = Date.now(), bay = -1, mult = 
 export function cancel(s, id) {
   const i = s.orders.findIndex(o => o.id === id && o.status === 'Queued' && !o.grp);
   if (i < 0) return false;
-  s.orders.splice(i, 1);
+  const [o] = s.orders.splice(i, 1);
+  if (o.npc && s.npcFav[o.npc]) s.npcFav[o.npc].taken = false;
   return true;
 }
 
@@ -519,7 +554,7 @@ export function tick(s, now = Date.now()) {
   const shipped = [], stocked = [];
   if (s.clerk) {
     for (const o of s.orders.slice()) {
-      if (o.status === 'Ready' && s.carrying !== o.id && now - (o.readyAt || now) >= clerkDelay(s)) {
+      if (o.status === 'Ready' && !o.npc && s.carrying !== o.id && now - (o.readyAt || now) >= clerkDelay(s)) {
         if (o.town) { const d = vansFree(s) > 0 && dispatch(s, o.id, now); if (d) dispatched.push(d); continue; }
         if (s.dome?.auto && !o.grp && storeOpen(s)) { const st = stockStore(s, o.id, now); if (st && !st.full) { stocked.push(st); continue; } }
         const r = ship(s, o.id, now, false);
@@ -631,7 +666,7 @@ export function payout(s, o, now = Date.now(), byHand = false) {
   const wxBonus = byHand && o.town && WET_WEATHER.includes(s.weather) ? Math.round(base * WEATHER_TIP) : 0;
   const sub = base + tuneBonus + comboBonus + critBonus + rushBonus + handBonus + townBonus + wxBonus;
   const starBonus = Math.round(sub * (payMult(s) - 1));
-  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, townBonus, wxBonus, onTime, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1 && !o.town, total: sub + starBonus };
+  return { base, tuneBonus, comboBonus, critBonus, rushBonus, handBonus, townBonus, wxBonus, onTime, starBonus, fest, daily: daily > 1 ? daily : 0, hot: (o.mult || 1) > 1 && !o.town && !o.npc, total: sub + starBonus };
 }
 
 export function pickUp(s, id) {
@@ -647,7 +682,7 @@ export function ship(s, id, now = Date.now(), byHand = false, door = false) {
   if (i < 0) return null;
   const o = s.orders[i];
   if (o.grp) return shipPart(s, i, now);
-  if (!!o.town !== door) return null;
+  if (o.npc || !!o.town !== door) return null;
   const hand = byHand && s.carrying === id;
   if (hand && !o.town) s.handShips = (s.handShips || 0) + 1;
   if (s.carrying === id) s.carrying = null;
@@ -660,7 +695,7 @@ export function stockStore(s, id, now = Date.now()) {
   const i = s.orders.findIndex(o => o.id === id && o.status === 'Ready');
   if (i < 0 || !storeOpen(s)) return null;
   const o = s.orders[i], c = product(o), d = s.dome;
-  if (o.town || o.grp || !c) return null;
+  if (o.town || o.npc || o.grp || !c) return null;
   if (storeCount(d) + c.qty > storeCap(d)) return { full: true };
   const pay = payout(s, o, now, false);
   const price = Math.max(1, (pay.total / c.qty) * MARKUP);
@@ -783,7 +818,7 @@ export function franchise(s, pick = null) {
     tunes: s.tunes, rushes: s.rushes, hotShipped: s.hotShipped, sound: s.sound, volume: s.volume, music: s.music, quality: s.quality, autoTier: s.autoTier,
     perks: s.perks, ach: s.ach, lab: s.lab, dome: s.dome, bestCombo: s.bestCombo, critShipped: s.critShipped, jamsFixed: s.jamsFixed, festShipped: s.festShipped, fastBreaker: s.fastBreaker,
     style: s.style, guideOn: s.guideOn, reduceMotion: s.reduceMotion, cbMode: s.cbMode, daily: { ...s.daily, run: null }, supplyOff: s.supplyOff,
-    seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, advent: s.advent, friends: s.friends, gifts: s.gifts, handShips: s.handShips,
+    seen: s.seen, cutscenes: s.cutscenes, footsteps: s.footsteps, advent: s.advent, friends: s.friends, gifts: s.gifts, handShips: s.handShips, npcMem: s.npcMem, npcFav: s.npcFav, favDone: s.favDone, best: s.best,
     delivered: s.delivered, doorDrops: s.doorDrops, onTime: s.onTime, eggs: s.eggs, eggData: s.eggData,
     asmOnTime: s.asmOnTime, asmLate: s.asmLate,
     stars: (s.stars || 0) + gained, franchises: (s.franchises || 0) + 1, nextId: s.nextId,

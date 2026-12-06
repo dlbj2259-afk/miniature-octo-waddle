@@ -331,7 +331,7 @@ const DRAMA = [
 const DOCO = ['The young printer stirs.', 'A rare sight: a perfect first layer.', 'Observe: the nozzle, ever patient.', 'Here the extruder rests… before the hunt.'];
 export function meanwhile(f, s) {
   const cand = [];
-  const npcs = f.npcs || [];
+  const npcs = (f.npcs || []).filter(n => n.mode !== 'away');
   const pairs = [];
   for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) if (Math.hypot(npcs[i].x - npcs[j].x, npcs[i].z - npcs[j].z) < 6 && !npcs[i].kid && !npcs[j].kid) pairs.push([npcs[i], npcs[j]]);
   cand.push('drama', 'biscuit', 'pigeons', 'sky', 'dance', 'printer', 'printer');

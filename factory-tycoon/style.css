@@ -1024,3 +1024,13 @@ body.ouch::after { content: ''; position: fixed; inset: 0; pointer-events: none;
 body.bossfight .fp-tags, body.bossfight .map-heading, body.bossfight .floorbar, body.bossfight .guide, body.bossfight .topright,
 body.bossfight .missionbar, body.bossfight .ticket, body.bossfight .hint, body.bossfight .minimap, body.bossfight .crosshair { visibility: hidden; }
 body.bossfight .sheet canvas { max-height: 34dvh; width: auto; max-width: 100%; margin: 0 auto; display: block; }
+
+/* Neighbour talk window */
+.heartline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 13px; opacity: .9; }
+.hearts i { font-style: normal; color: rgba(255,255,255,.18); font-size: 17px; margin-right: 1px; }
+.hearts i.on { color: #ff5d7a; text-shadow: 0 0 8px rgba(255,93,122,.55); }
+.talkline { font-size: 17px; line-height: 1.45; background: rgba(255,255,255,.06); border-radius: 14px; padding: 12px 14px; margin: 8px 0 12px; }
+.favour { border: 1px solid rgba(255,200,80,.45); background: rgba(255,200,80,.08); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.favour .row2 { margin-top: 8px; }
+.talkopts { display: grid; gap: 6px; }
+.talkopts .talkbtn { margin: 0; text-align: left; }

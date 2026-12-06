@@ -61,6 +61,7 @@ const NPC_AMBIENT = {
   kid: ['Whoa, is that a robot arm?!', 'I want a printer for my birthday!', 'Mum says I can’t ride the conveyor. 😔'],
   mayor: ['Oakwood: the friendliest streets in Pontiac.', 'Have you tried the café? Best flat white in town.', 'The gazebo was built in 1921, you know.'],
   postie: ['Rain or shine, the post gets through!', 'Number 7 gets a lot of parcels…', 'Your vans keep the street lively!'],
+  local: ['Lovely day for it.', 'Have you seen the new Loft?', 'I love this street.', 'Busy, busy!'],
   gardener: ['The tulips are early this year.', 'Mind the flower beds, dear!', 'Grow, little seedlings, grow.'],
 };
 const NPC_STORY = {
@@ -112,23 +113,173 @@ function chatter(n) {
   pool.push(...(NPC_AMBIENT[n.role] || []), ...(NPC_AMBIENT[n.role] || []));
   return pool[Math.floor(Math.random() * pool.length)];
 }
-function chatWith(id, name) {
-  const f = state.friends[name] = Math.min(999, (state.friends[name] || 0) + 1);
+// ---------- Neighbours: hearts, memory, favours and the talk window ----------
+const HEART_TIERS = [[10, 'Best friend'], [8, 'Close friend'], [5, 'Good friend'], [3, 'Friend'], [1, 'Acquaintance'], [0, 'Stranger']];
+const heartsOf = name => Math.min(10, state.friends[name] || 0);
+const tierOf = h => HEART_TIERS.find(([k]) => h >= k)[1];
+const heartRow = h => `<span class="hearts">${'<i class="on">❤</i>'.repeat(h)}${'<i>❤</i>'.repeat(10 - h)}</span>`;
+const ROLE_NAME = { jogger: 'Runner', courier: 'Courier', artist: 'Art student', mechanic: 'Mechanic', vendor: 'Market vendor', racer: 'Motor Works', coach: 'Panthers coach', guard: 'Vault guard', fisher: 'Harbour Row', kid: 'Neighbour kid', mayor: 'Mayor of Oakwood', postie: 'Postie', gardener: 'Gardener', local: 'Townsfolk' };
+// Things the neighbours notice you have done. Each one congratulates you once.
+const MILESTONES = [
+  { id: 'annex', test: s => s.expanded, line: 'You opened the annex! Six more bays — the Foundry hums twice as loud.' },
+  { id: 'loft', test: s => s.loft, line: 'A whole second floor! You can see the Loft lights from the street at night.' },
+  { id: 'van', test: s => s.delivery, line: 'I keep seeing your van all over Oakwood!' },
+  { id: 'clerk', test: s => s.clerk, line: 'A shipping clerk? Look at you, running a proper business.' },
+  { id: 'chief', test: s => s.district.bossWon, line: 'You beat Chief Pontiac.EXE! The whole street is talking about it.' },
+  { id: 'serpent', test: s => s.district.boss2Won, line: 'The Spool Serpent, beaten! I’ll sleep easier now.' },
+  { id: 'kraken', test: s => s.district.boss3Won, line: 'You sent the Kraken back to the deep! Nell bought everyone chips.' },
+  { id: 'orbit', test: s => s.district.boss4Won, line: 'Your rocket reached orbit! I watched it from my roof!' },
+  { id: 'mvp', test: s => s.district.boss5Won, line: 'MVP at the halftime show! The Dome went wild.' },
+  { id: 'franchise', test: s => (s.franchises || 0) >= 1, line: 'A franchise! You’re a real tycoon now. Don’t forget us little folk.' },
+  { id: 'lvl10', test: s => level(s) >= 10, line: 'Level 10! The Foundry has come a long way since the dusty days.' },
+  { id: 'lvl20', test: s => level(s) >= 20, line: 'Level 20?! People drive in from Detroit to see the Foundry now.' },
+  { id: 'rep5', test: s => (s.rep || 0) >= 4.8, line: 'Five-star rating! My cousin says your boxes are the best in Michigan.' },
+];
+const memOf = name => {
+  // First meeting: they already "know" what you did before, so only new news gets a mention.
+  if (!state.npcMem[name]) state.npcMem[name] = MILESTONES.filter(m => m.test(state)).map(m => m.id);
+  return state.npcMem[name];
+};
+const newsFor = name => { const mem = memOf(name); return MILESTONES.find(m => !mem.includes(m.id) && m.test(state)); };
+const hearNews = (name, m) => { memOf(name).push(m.id); };
+const FAV_WHY = {
+  jogger: 'for the running club’s fun run', courier: 'for a customer who keeps missing me', artist: 'for my gallery wall',
+  mechanic: 'for the garage shelf', vendor: 'to sell at my stall this weekend', racer: 'for the pit crew', coach: 'for the Panthers',
+  guard: 'for the guard booth', fisher: 'for my grandkids', kid: 'for my birthday party!!', mayor: 'for the town hall lobby',
+  postie: 'for the sorting office', gardener: 'for the community garden',
+};
+const FAV_THANKS = ['You’re a lifesaver!', 'It’s perfect! Thank you!', 'Wow, still warm from the printer!', 'Exactly what I wanted!', 'I owe you one. Big time.'];
+const BEST_REWARD = 3000;
+const named = () => (fp?.npcs || []).filter(n => !n.extra);
+const npcBy = name => (fp?.npcs || []).find(n => n.name === name);
+// Raise friendship and hand out the 5-heart gift and the 10-heart best-friend reward.
+function befriend(name, k = 1) {
+  const before = heartsOf(name);
+  state.friends[name] = Math.min(999, (state.friends[name] || 0) + k);
+  const h = heartsOf(name), ev = [];
+  if (h >= 5 && NPC_GIFTS[name] && !state.gifts.includes(name)) { const g = NPC_GIFTS[name]; state.gifts.push(name); g.give(); ev.push(['🎁', `Gift from ${name}`, g.what, g.line]); }
+  if (h >= 10 && !state.best.includes(name)) { state.best.push(name); state.cash += BEST_REWARD; state.xp += 500; ev.push(['💖', `${name} is your best friend!`, `${money(BEST_REWARD)} + 500 XP · their favours pay more`, 'You know what? You’re my best friend in Pontiac.']); }
+  for (const [i, e] of ev.entries()) setTimeout(() => { sfx.fanfare(); banner(`${e[0]} ${e[1]}`, e[2], 'gold'); toast(`${e[0]} ${e[1]} ${e[2]}`, 'gold', 5000); fp?.celebrate('relic'); }, 500 + i * 1800);
+  if (h > before && [1, 3, 5, 8].includes(h)) setTimeout(() => toast(`❤️ ${name} now counts you as ${tierOf(h).toLowerCase() === 'acquaintance' ? 'an acquaintance' : 'a ' + tierOf(h).toLowerCase()}.`, 'good', 3200), 300);
+  return ev;
+}
+// Every so often a neighbour you know asks for something special. Favours pay extra and earn hearts.
+function rollFavours(now) {
+  if (!fp || level(state) < 2) return false;
+  for (const [k, f] of Object.entries(state.npcFav)) if (!f.taken && now - f.at > 420e3) delete state.npcFav[k];
+  const open = Object.keys(state.npcFav).length;
+  if (open >= 2 || now < (ui.favNext || 0)) return false;
+  ui.favNext = now + (50 + Math.random() * 70) * 1000;
+  const who = named().filter(n => heartsOf(n.name) >= 1 && !state.npcFav[n.name]);
+  const pool = unlocked().filter(c => !c.part && c.t <= 160);
+  if (!who.length || !pool.length) return false;
+  const n = who[Math.floor(Math.random() * who.length)], c = pool[Math.floor(Math.random() * pool.length)], h = heartsOf(n.name);
+  state.npcFav[n.name] = { key: c.key, mult: +(1.5 + Math.min(0.3, h * 0.03) + (state.best.includes(n.name) ? 0.2 : 0)).toFixed(2), at: now, taken: false };
+  if (isFirst() && Math.hypot(n.x - fp.pose.x, n.z - fp.pose.z) < 14) fp.talk(n.id, `Psst! Could you print me something?`);
+  toast(`🙏 ${n.name} has a favour to ask. Look for the ❗ and press E to talk.`, 'gold', 3600);
+  return true;
+}
+const favLine = (n, f) => `Could you print me ${lc1(contract(f.key).name)} ${FAV_WHY[n.role] || 'for a little project'}? I’ll pay ×${f.mult} — and bring it to me in person.`;
+// The neighbour has news when a favour waits or a milestone is unheard; the ❗ above their head.
+const npcNews = n => !n.extra && (heartsOf(n.name) < 1 || (state.npcFav[n.name] && !state.npcFav[n.name].taken) || !!newsFor(n.name)
+  || state.orders.some(o => o.npc === n.name && o.id === state.carrying));
+// Passing greetings: friends call your name from across the street, and anyone with news shares it.
+function greet(n, d) {
+  if (n.extra) return null;
+  const h = heartsOf(n.name), m = newsFor(n.name), nm = state.style.name;
+  if (m && d < 6) { hearNews(n.name, m); dirty = true; return m.line.split('!')[0] + '!'; }
+  if (h >= 8 && d < 8) return [`${nm}! Over here! 👋`, `Hey bestie!`, `There’s my favourite printer!`, `${nm}! Got a minute later?`][Math.floor(Math.random() * 4)];
+  if (h >= 3 && d < 6) return [`Hi ${nm}!`, `Oh hey, ${nm}! 👋`, `Morning, ${nm}!`, `Looking busy, ${nm}!`][Math.floor(Math.random() * 4)];
+  return null;
+}
+const LOCAL_LINES = [
+  'Lovely day for a walk.', 'I come here every lunch break.', 'Have you tried the café? Best flat white in town.', 'My nephew wants a 3D printer now. Thanks a lot.',
+  'The Foundry used to be empty for years. Now look at it!', 'I heard the Dome sells your lightboxes.', 'Did you see that rocket from the Skyport?',
+  'Pontiac is really coming back to life.', 'I’m just people-watching. Don’t mind me.', 'Shh, I’m on my break.',
+];
+function talkTo(id) {
+  const n = fp?.npcs[id];
+  if (!n) return;
   sfx.chat();
-  let line, gift = null;
-  if (f >= 5 && NPC_GIFTS[name] && !state.gifts.includes(name)) {
-    gift = NPC_GIFTS[name]; state.gifts.push(name); gift.give(); line = gift.line;
-  } else {
-    const story = NPC_STORY[name] || [], left = D.RELICS.filter(r => !state.district.relics.includes(r.id));
-    if (story.length && (f <= story.length || Math.random() < 0.35)) line = story[(f - 1) % story.length];
-    else if (left.length && Math.random() < 0.4) line = NPC_RELIC[left[Math.floor(Math.random() * left.length)].id];
-    else line = NPC_TIPS[(id * 5 + f) % NPC_TIPS.length];
+  const now = Date.now();
+  ui.talk = { id, name: n.name };
+  if (n.extra) { ui.talkLine = LOCAL_LINES[Math.floor(Math.random() * LOCAL_LINES.length)]; fp.talk(id, ui.talkLine); return drawTalk(); }
+  // Carrying their favour box: hand it over straight away.
+  const fav = state.orders.find(o => o.npc === n.name && o.id === state.carrying);
+  if (fav) return handFavour(n);
+  const first = heartsOf(n.name) < 1, m = newsFor(n.name), f = state.npcFav[n.name];
+  if (first) { befriend(n.name, 1); ui.chatAt = { ...ui.chatAt, [n.name]: now }; ui.talkLine = (NPC_STORY[n.name] || [`Hi! I’m ${n.name}.`])[0]; }
+  else if (m) { hearNews(n.name, m); befriend(n.name, 1); ui.talkLine = m.line; }
+  else if (f && !f.taken) ui.talkLine = favLine(n, f);
+  else ui.talkLine = heartsOf(n.name) >= 8 ? `${state.style.name}! Always good to see you.` : heartsOf(n.name) >= 3 ? `Oh hi, ${state.style.name}! What’s up?` : 'Oh, hello again.';
+  fp.talk(id, ui.talkLine.length > 70 ? ui.talkLine.slice(0, 66).replace(/\s\S*$/, '') + '…' : ui.talkLine);
+  commit(); drawTalk();
+}
+function drawTalk() {
+  const t = ui.talk, n = t && fp?.npcs[t.id];
+  if (!n) return;
+  const B = (act, label, dis) => `<button class="cta alt talkbtn" data-act="${act}" ${dis ? 'disabled' : ''}>${label}</button>`;
+  if (n.extra) {
+    openModal(`<div class="kicker">${ROLE_NAME.local}</div><h2>${esc(n.name)}</h2><p class="talkline">“${esc(ui.talkLine)}”</p>
+      <div class="talkopts">${B('npcchat', '💬 Chat')}${B('close', '👋 Bye')}</div>`);
+    return;
   }
-  fp?.talk(id, line);
-  const hearts = '❤️'.repeat(Math.min(5, f)) + '🤍'.repeat(Math.max(0, 5 - f));
-  toast(`💬 ${name} ${hearts}  “${line}”`, '', Math.min(8000, 2500 + line.length * 45));
-  if (gift) { sfx.fanfare(); setTimeout(() => { toast(`🎁 ${name} gave you ${gift.what}!`, 'gold', 5000); banner(`🎁 Gift from ${name}`, gift.what, 'gold'); }, 600); fp?.celebrate('relic'); }
-  commit();
+  const h = heartsOf(n.name), f = state.npcFav[n.name], fo = state.orders.find(o => o.npc === n.name);
+  const carry = state.carrying !== null && state.orders.find(o => o.id === state.carrying);
+  const giftable = carry && !carry.town && !carry.npc && !carry.grp;
+  const cool = ui.chatAt?.[n.name] && Date.now() - ui.chatAt[n.name] < 90e3;
+  let favBox = '';
+  if (f && !f.taken) favBox = `<div class="favour"><b>🙏 Favour</b> ${esc(contract(f.key).name)} · pays ×${f.mult} · +2 ❤<div class="row2">${B('npcfav', '✅ I’ll print it')}${B('npcnofav', 'Not now')}</div></div>`;
+  else if (fo) favBox = `<div class="favour"><b>🙏 ${esc(contract(fo.key).name)}</b> · ${fo.status === 'Ready' ? `ready at ${bayName(fo.bay)} — pick it up and bring it here` : fo.status === 'Printing' ? `printing at ${bayName(fo.bay)}` : 'queued for a free bay'}</div>`;
+  const next = h < 5 && NPC_GIFTS[n.name] && !state.gifts.includes(n.name) ? `Gift at 5 ❤` : h < 10 ? `Best friends at 10 ❤` : '💖 Best friends';
+  openModal(`<div class="kicker">${esc(ROLE_NAME[n.role] || 'Neighbour')} · ${tierOf(h)}</div><h2>${esc(n.name)}</h2>
+    <div class="heartline">${heartRow(h)}<span>${next}</span></div>
+    <p class="talkline">“${esc(ui.talkLine)}”</p>${favBox}
+    <div class="talkopts">${B('npcchat', cool ? '💬 Chat (they’re busy — back soon for ❤)' : '💬 Chat · +1 ❤')}${B('npctip', '💡 Any tips?')}${B('npcstory', '📖 Tell me about yourself')}
+    ${giftable ? B('npcgift', `🎁 Give them your ${esc(product(carry).name.toLowerCase())} · +2 ❤`) : ''}${B('close', '👋 Bye')}</div>`);
+}
+function talkAct(act) {
+  const t = ui.talk, n = t && fp?.npcs[t.id];
+  if (!n) return closeModal();
+  const now = Date.now();
+  if (n.extra) { ui.talkLine = LOCAL_LINES[Math.floor(Math.random() * LOCAL_LINES.length)]; }
+  else if (act === 'npcchat') {
+    const cool = ui.chatAt?.[n.name] && now - ui.chatAt[n.name] < 90e3;
+    const story = NPC_STORY[n.name] || [], h = heartsOf(n.name);
+    if (cool) ui.talkLine = chatter(n) || 'Mm-hm!';
+    else { ui.chatAt = { ...ui.chatAt, [n.name]: now }; befriend(n.name, 1); ui.talkLine = story.length && h <= story.length ? story[(h - 1) % story.length] : chatter(n) || story[h % story.length]; }
+  } else if (act === 'npctip') {
+    const left = D.RELICS.filter(r => !state.district.relics.includes(r.id));
+    ui.talkLine = left.length && Math.random() < 0.35 ? NPC_RELIC[left[Math.floor(Math.random() * left.length)].id] : NPC_TIPS[Math.floor(Math.random() * NPC_TIPS.length)];
+  } else if (act === 'npcstory') {
+    const story = NPC_STORY[n.name] || ['Not much to tell!'];
+    ui.storyI = ((ui.storyI ?? -1) + 1) % story.length; ui.talkLine = story[ui.storyI];
+  } else if (act === 'npcfav') {
+    if (state.orders.length >= M.maxOrders(state)) { sfx.error(); return toast(`Order board is full (${M.maxOrders(state)} active).`, 'warn'); }
+    const o = M.acceptFavour(state, n.name, now, -1);
+    if (!o) { sfx.error(); return toast('Not enough filament for that one yet.', 'warn'); }
+    ui.talkLine = 'Yay! Thank you! Bring it straight to me when it’s done.';
+    afterAccept(o, contract(o.key), false);
+  } else if (act === 'npcnofav') { ui.talkLine = 'No worries. The offer stands for a bit!'; }
+  else if (act === 'npcgift') {
+    const o = M.giveBox(state, now);
+    if (!o) return;
+    befriend(n.name, 2); sfx.fanfare(); fp?.celebrate('relic');
+    ui.talkLine = `For me?! ${product(o).name}! You shouldn’t have!`;
+  }
+  fp?.talk(n.id, ui.talkLine.length > 70 ? ui.talkLine.slice(0, 66).replace(/\s\S*$/, '') + '…' : ui.talkLine);
+  sfx.click(); commit(); drawTalk();
+}
+function handFavour(n) {
+  const r = M.npcDrop(state, n.name, Date.now());
+  if (!r) return;
+  befriend(n.name, 2);
+  sfx.cash(); sfx.fanfare(); coins(12); fp?.celebrate('relic');
+  ui.talkLine = `${FAV_THANKS[Math.floor(Math.random() * FAV_THANKS.length)]} ${product(r.order).name} — just like I pictured it.`;
+  fp?.talk(n.id, ui.talkLine.split('!')[0] + '!');
+  banner(`🙏 Favour done for ${n.name}`, `${money(r.total)} · +${r.xp} XP · +2 ❤`, 'gold');
+  if (r.levelUp) levelUp(r.levelUp);
+  commit(); drawTalk();
 }
 
 // ---------- helpers ----------
@@ -387,7 +538,7 @@ function pickUp(id) {
   if (M.pickUp(state, id)) {
     sfx.pickup();
     const o = state.orders.find(o => o.id === id), h = o?.town && D.houseById(o.town);
-    toast(h ? `Box for ${h.addr} picked up. Walk it to their front door in Oakwood for +25% (G shows the way).` : 'Box picked up. Carry it to the shipping belt for +10%.', 'gold', h ? 4200 : 2600);
+    toast(o?.npc ? `${o.npc}’s favour picked up. Bring it to them and press E (G shows the way).` : h ? `Box for ${h.addr} picked up. Walk it to their front door in Oakwood for +25% (G shows the way).` : 'Box picked up. Carry it to the shipping belt for +10%.', 'gold', h ? 4200 : 2600);
     commit();
   }
 }
@@ -482,13 +633,14 @@ function useStation(st) {
   if (st.kind === 'belt') {
     const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying);
     if (co?.town) { sfx.error(); return toast(`This box is for ${D.houseById(co.town).addr} in Oakwood. Walk it there (+25%) or send a van.`, 'warn', 3600); }
+    if (co?.npc) { sfx.error(); return toast(`That’s ${co.npc}’s favour. Bring it to them in person (G shows the way).`, 'warn', 3600); }
     if (state.carrying !== null) return shipOrder(state.carrying, true);
     sfx.click(); return toast('Carry a finished box here for a 10% hand-delivery bonus.');
   }
   if (st.kind === 'desk') {
     if (state.power > Date.now()) return openBreaker();
     setTab('floor');
-    const ready = state.orders.find(o => o.status === 'Ready' && !o.town);
+    const ready = state.orders.find(o => o.status === 'Ready' && !o.town && !o.npc);
     if (ready) return shipOrder(ready.id);
     const tr = state.orders.find(o => o.status === 'Ready' && o.town && state.carrying !== o.id);
     if (tr && M.vansFree(state) > 0) return sendVan(tr.id);
@@ -530,7 +682,7 @@ function useStation(st) {
   if (st.kind === 'store') return openStore();
   if (st.kind === 'halftime') return openHalftime();
   if (st.kind === 'stall') return openStall();
-  if (st.kind === 'npc') return chatWith(st.id, st.label);
+  if (st.kind === 'npc') return talkTo(st.id);
   if (st.kind === 'house') return knock(st.id);
   if (st.kind === 'depot') { sfx.click(); return openTown('Woogz Delivery depot'); }
   if (st.kind === 'shop') {
@@ -545,7 +697,7 @@ function useStation(st) {
       if (ui.treatAt && now - ui.treatAt < 300e3) { sfx.click(); return toast(`🥐 The bakery is baking the next batch. Back in ${mmss(Math.ceil((300e3 - (now - ui.treatAt)) / 1000))}.`); }
       if (state.cash < 60) { sfx.error(); return toast('A box of pastries for the street costs $60.', 'warn'); }
       state.cash -= 60; ui.treatAt = now; state.rep = Math.min(5, (state.rep || 0) + 0.1); sfx.fanfare();
-      if (fp) for (const n of fp.npcs) if (Math.hypot(n.x - fp.pose.x, n.z - fp.pose.z) < 16) { state.friends[n.name] = Math.min(999, (state.friends[n.name] || 0) + 1); fp.talk(n.id, ['Ooh, pastries! 🥐', 'You’re the best!', 'Cinnamon roll? Yes please!'][n.id % 3]); }
+      if (fp) for (const n of fp.npcs) if (!n.extra && n.mode !== 'away' && Math.hypot(n.x - fp.pose.x, n.z - fp.pose.z) < 16) { befriend(n.name, 1); fp.talk(n.id, ['Ooh, pastries! 🥐', 'You’re the best!', 'Cinnamon roll? Yes please!'][n.id % 3]); }
       commit(); return toast(`🥐 Pastries for everyone nearby! Neighbours like you more, and your rating is now ${stars(state.rep)}.`, 'good', 4200);
     }
   }
@@ -564,7 +716,7 @@ function hintText(st) {
     if (m.jam > Date.now()) return `Clear jam · ${name}`;
     return o?.status === 'Ready' ? `Collect box · ${name}` : m.job ? (o && !o.tune ? `Tune printer · ${name}` : `${name} printing`) : `Start print · ${name}`;
   }
-  if (st.kind === 'npc') return `Chat with ${st.label}`;
+  if (st.kind === 'npc') { const n = fp?.npcs[st.id]; return n && state.orders.some(o => o.npc === n.name && o.id === state.carrying) ? `Hand over the favour · ${st.label}` : `Talk to ${st.label}`; }
   if (st.kind === 'house') { const co = state.carrying !== null && state.orders.find(o => o.id === state.carrying); return co?.town === st.id ? `Deliver box · ${st.label} · +25%` : `Knock · ${st.label}`; }
   if (st.kind === 'shop') return { post: state.delivery ? 'Town delivery board' : 'Post office · deliveries', cafe: 'Buy a coffee ☕ $5', bakery: 'Pastries for the street 🥐 $60' }[st.id];
   if (st.kind === 'depot') return 'Delivery depot';
@@ -630,11 +782,15 @@ function nextStep() {
   const townReady = s.orders.find(o => o.status === 'Ready' && o.town);
   if (townReady && !s.clerk) return M.vansFree(s) > 0 ? { icon: '🚐', text: `Send a van to ${D.houseById(townReady.town).addr}`, act: 'van', id: townReady.id }
     : { icon: '🚪', text: `Carry the box at ${bayName(townReady.bay)} to ${D.houseById(townReady.town).addr}`, st: { kind: 'bay', bay: townReady.bay } };
+  const favC = s.carrying !== null && s.orders.find(o => o.id === s.carrying && o.npc), favN = favC && npcBy(favC.npc);
+  if (favN && isFirst()) return { icon: '🙏', text: `Bring the ${lc1(product(favC).name)} to ${favN.name}`, st: { kind: 'npc', id: favN.id } };
+  const favR = s.carrying === null && s.orders.find(o => o.status === 'Ready' && o.npc);
+  if (favR && isFirst()) return { icon: '🙏', text: `Pick up ${favR.npc}’s favour at ${bayName(favR.bay)}`, st: { kind: 'bay', bay: favR.bay } };
   // An empty Woogz Store earns nothing on Game Day, and with a clerk boxes leave in seconds: offer the shelf first.
   const gd = DM.gameDay(now);
-  if (DM.storeOpen(s) && !s.dome.auto && DM.storeCount(s.dome) < (gd.on || gd.next < 60000 ? 10 : 3) && s.orders.some(o => o.status === 'Ready' && !o.town && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
-  const ready = s.orders.find(o => o.status === 'Ready' && !o.town);
-  const readyAll = s.orders.filter(o => o.status === 'Ready' && !o.town);
+  if (DM.storeOpen(s) && !s.dome.auto && DM.storeCount(s.dome) < (gd.on || gd.next < 60000 ? 10 : 3) && s.orders.some(o => o.status === 'Ready' && !o.town && !o.npc && !o.grp && s.carrying !== o.id)) return { icon: '🛍️', text: 'Stock a finished box in the Woogz Store (+50%)', act: 'stockone' };
+  const ready = s.orders.find(o => o.status === 'Ready' && !o.town && !o.npc);
+  const readyAll = s.orders.filter(o => o.status === 'Ready' && !o.town && !o.npc);
   if (readyAll.length >= 2 && !s.clerk && (s.handShips || 0) >= 3) return { icon: '📦', text: `Ship all ${readyAll.length} finished boxes`, act: 'shipall' };
   if (ready && !s.clerk) return (s.handShips || 0) >= 3 ? { icon: '📦', text: `Ship the box at ${bayName(ready.bay)} (or carry it: +10%)`, act: 'shipready', id: ready.id }
     : { icon: '📦', text: `Collect the box at ${bayName(ready.bay)}`, st: { kind: 'bay', bay: ready.bay } };
@@ -646,7 +802,7 @@ function nextStep() {
   // One-time trips (meet a neighbour, scan blueprints) come before optional tuning, or they never surface.
   if (s.completed >= 6 && isFirst() && !Object.keys(s.friends).some(k => k !== 'Biscuit')) {
     const P = fp.pose;
-    if (ui.hiNpc == null) ui.hiNpc = fp.npcs.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]?.id;
+    if (ui.hiNpc == null) ui.hiNpc = named().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]?.id;
     const n = fp.npcs[ui.hiNpc];
     if (n) return { icon: '👋', text: `Say hi to ${n.name}, a neighbour`, st: { kind: 'npc', id: n.id } };
   }
@@ -710,7 +866,7 @@ function followStep() {
   if (g.act === 'restock') return restock();
   if (g.act === 'shipready') return shipOrder(g.id);
   if (g.act === 'shipall') return shipAll();
-  if (g.act === 'stockone') { const o = state.orders.find(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id); if (o) stockOrder(o.id); return; }
+  if (g.act === 'stockone') { const o = state.orders.find(o => o.status === 'Ready' && !o.town && !o.npc && !o.grp && state.carrying !== o.id); if (o) stockOrder(o.id); return; }
   if (g.act === 'van') return sendVan(g.id);
   if (g.act === 'townorder') { const i = state.townOffers.findIndex(t => t.until > Date.now()); if (i >= 0) acceptTownOrder(i); return; }
   if (g.act === 'festprint') return fixEvent();
@@ -1800,7 +1956,7 @@ function stockOrder(id, quiet = false) {
 }
 function stockAll() {
   let n = 0, xp = 0, lv = 0;
-  for (const o of state.orders.filter(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id)) { const r = stockOrder(o.id, true); if (!r || r.full) break; n++; xp += r.xp; lv = Math.max(lv, r.levelUp || 0); }
+  for (const o of state.orders.filter(o => o.status === 'Ready' && !o.town && !o.npc && !o.grp && state.carrying !== o.id)) { const r = stockOrder(o.id, true); if (!r || r.full) break; n++; xp += r.xp; lv = Math.max(lv, r.levelUp || 0); }
   if (!n) { sfx.error(); toast('🛍️ No finished boxes to stock (or the shelves are full).', 'warn'); return; }
   sfx.buy(); coins(6); toast(`🛍️ Stocked ${n} box${n > 1 ? 'es' : ''} in the Woogz Store · +${xp} XP`, 'good');
   if (lv) levelUp(lv);
@@ -1819,7 +1975,7 @@ function openStore() {
 }
 function drawStore() {
   const d = state.dome, g = DM.gameDay(), now = Date.now(), cnt = DM.storeCount(d), cap = DM.storeCap(d);
-  const ready = state.orders.filter(o => o.status === 'Ready' && !o.town && !o.grp && state.carrying !== o.id).length;
+  const ready = state.orders.filter(o => o.status === 'Ready' && !o.town && !o.npc && !o.grp && state.carrying !== o.id).length;
   const fpm = DM.footfall(state, now);
   const lines = d.stock.map(l => `<div class="sline"><i style="background:${l.hue}"></i><b>${esc(l.name)}</b><span>${l.n} pcs</span><em>${money(DM.piecePrice(d, l.price))} ea</em></div>`).join('') || '<p class="note">The shelves are empty. Stock a finished box from the Floor tab, or below.</p>';
   const ups = Object.entries(DM.STORE_UP).map(([id, u]) => {
@@ -2143,7 +2299,8 @@ function floorPanel() {
       state: 'In your hands', stateClass: 'ready', rush: co.rush, hot: co.mult,
       stats: stat('Payout', money(pay.total), 'money') + stat('Hand bonus', '+' + money(pay.handBonus)) + stat('Express', co.rush ? `<span data-rushleft="${co.id}"></span>` : '—'),
     });
-    html += co.town ? `<button class="cta" data-act="walkdoor">🚪 Walk it to ${esc(D.houseById(co.town).addr)} (+25%)</button>
+    html += co.npc ? `<button class="cta" data-act="walknpc">🙏 Walk it to ${esc(co.npc)} (+2 ❤)</button><div class="sub">A favour: hand it over in person.</div>`
+      : co.town ? `<button class="cta" data-act="walkdoor">🚪 Walk it to ${esc(D.houseById(co.town).addr)} (+25%)</button>
       <button class="cta alt" data-act="van" data-id="${co.id}">🚐 Send it in a van instead</button>`
       : `<button class="cta" data-act="walkbelt">🚚 Walk to shipping belt</button>
       <button class="cta alt" data-act="ship" data-id="${co.id}">Ship from desk (no hand bonus)</button>`;
@@ -2160,11 +2317,12 @@ function floorPanel() {
       pay.starBonus && `<span>Brand stars <b>+${money(pay.starBonus)}</b></span>`,
     ].filter(Boolean).join('');
     html += jobCard(c, {
-      state: g ? 'Part ready to pack' : o.town ? 'Ready for Oakwood' : 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
-      stats: stat('Payout', g ? 'On delivery' : money(pay.total), 'money') + stat('Shipped to', o.town ? esc(D.houseById(o.town).addr) : esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
+      state: g ? 'Part ready to pack' : o.npc ? `Favour for ${esc(o.npc)}` : o.town ? 'Ready for Oakwood' : 'Ready to ship', stateClass: 'ready', rush: o.rush, hot: o.mult,
+      stats: stat('Payout', g ? 'On delivery' : money(pay.total), 'money') + stat('Shipped to', o.npc ? esc(o.npc) : o.town ? esc(D.houseById(o.town).addr) : esc(c.client.split(' ')[0])) + stat('Express', o.rush ? `<span data-rushleft="${o.id}"></span>` : '—'),
       extra: lines ? `<div class="breakdown">${lines}</div>` : '',
     });
-    html += o.town ? `<div class="row2"><button class="cta green" data-act="van" data-id="${o.id}" ${M.vansFree(state) > 0 ? '' : 'disabled'}>🚐 Send van</button><button class="cta" data-act="pickup" data-id="${o.id}">🚪 Carry +25%</button></div>
+    html += o.npc ? `<button class="cta" data-act="pickup" data-id="${o.id}">🙏 Pick it up for ${esc(o.npc)}</button><div class="sub">Favours are hand-delivered: carry it to ${esc(o.npc)} and press E.</div>`
+      : o.town ? `<div class="row2"><button class="cta green" data-act="van" data-id="${o.id}" ${M.vansFree(state) > 0 ? '' : 'disabled'}>🚐 Send van</button><button class="cta" data-act="pickup" data-id="${o.id}">🚪 Carry +25%</button></div>
       <div class="sub">For ${esc(D.houseById(o.town).who)} at ${esc(D.houseById(o.town).addr)}, Oakwood. ${M.vansFree(state) > 0 ? 'Arrive on time for +30%.' : 'All vans are out — carry it, or wait for one.'}</div>`
       : g ? `<button class="cta green" data-act="ship" data-id="${o.id}">📦 Pack this part</button><div class="sub">The customer pays when every part is packed.</div>`
       : `<div class="row2"><button class="cta green" data-act="ship" data-id="${o.id}">💵 Ship now</button><button class="cta" data-act="pickup" data-id="${o.id}">📦 Carry +10%</button></div>
@@ -2474,11 +2632,11 @@ function ticketHTML() {
   let small, name, detail, btn, c;
   if (state.carrying !== null) {
     const co = state.orders.find(x => x.id === state.carrying); c = product(co);
-    small = 'Carrying'; name = c.name; detail = co.town ? `Front door at ${esc(D.houseById(co.town).addr)} · +25%` : 'Drop at the shipping belt · +10%';
-    btn = `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="${co.town ? 'walkdoor' : 'walkbelt'}">${co.town ? '🚪' : '🚚'} Deliver</button>`;
+    small = 'Carrying'; name = c.name; detail = co.npc ? `Favour for ${esc(co.npc)} · hand it over` : co.town ? `Front door at ${esc(D.houseById(co.town).addr)} · +25%` : 'Drop at the shipping belt · +10%';
+    btn = `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="${co.npc ? 'walknpc' : co.town ? 'walkdoor' : 'walkbelt'}">${co.npc ? '🙏' : co.town ? '🚪' : '🚚'} Deliver</button>`;
   } else if (o?.status === 'Ready') {
     c = product(o); small = `${bayName(i)} · Ready`; name = c.name; detail = o.grp ? 'Assembly part · pack it' : `${money(M.payout(state, o).total)} · box waiting`;
-    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="${o.town ? 'van' : 'ship'}" data-id="${o.id}">${o.grp ? '📦 Pack' : o.town ? '🚐 Send' : '💵 Ship'}</button>`;
+    btn = `<button class="cta green" style="margin:0;width:auto;padding:10px 16px" data-act="${o.npc ? 'pickup' : o.town ? 'van' : 'ship'}" data-id="${o.id}">${o.npc ? '🙏 Carry' : o.grp ? '📦 Pack' : o.town ? '🚐 Send' : '💵 Ship'}</button>`;
   } else if (o?.status === 'Printing') {
     c = product(o); small = `${bayName(i)} · Printing${o.mult > 1 ? ' · 🔥' : ''}`; name = c.name; detail = `${o.grp ? 'Assembly part' : money(M.payout(state, o).total)} · <span data-left="${i}"></span> left`;
     btn = o.tune ? '' : `<button class="cta" style="margin:0;width:auto;padding:10px 16px" data-act="tune" data-id="${o.id}">📈 Tune printer</button>`;
@@ -2740,6 +2898,8 @@ document.addEventListener('click', e => {
     case 'settings': openSettings(); break;
     case 'help': openHelp(); break;
     case 'close': closeModal(); break;
+    case 'npcchat': case 'npctip': case 'npcstory': case 'npcfav': case 'npcnofav': case 'npcgift': talkAct(d.act); break;
+    case 'walknpc': { const co = state.orders.find(o => o.id === state.carrying), n = co?.npc && npcBy(co.npc); if (n) { if (!isFirst()) setView('first'); fp?.goTo({ kind: 'npc', id: n.id }); closeModal(); } break; }
     case 'cineskip': skipScene(); break;
     case 'meanwhile': closeModal(); if (!isFirst()) setView('first'); queueScene(() => playMeanwhile(true)); break;
     case 'replayintro': closeModal(); if (!isFirst()) setView('first'); queueScene(() => playScene('intro', SCENES.intro(), null, { force: true, once: false })); break;
@@ -2861,7 +3021,7 @@ try {
     onJump: () => { if (state.footsteps !== false) sfx.burst?.(0.08, 400, 1800, 0.07); bumpFun('jumps'); },
     onLand: k => { if (state.footsteps !== false) { sfx.footstep(fp.zone === 'foundry' ? 'floor' : 'street'); if (k > 0.5) sfx.tone(80, 0.08, 'sine', 0, 0.12 * k); } },
     onWeather: k => { state.weather = k; if (!cine && isFirst()) toast({ rain: '🌧️ Rain rolls in over Pontiac.', drizzle: '🌦️ A light drizzle starts.', snow: '❄️ It’s snowing! Pontiac is turning white.', flurries: '🌨️ A few snowflakes drift down.', fog: '🌫️ Fog creeps up from the waterfront.', cloudy: '☁️ Clouds roll over the town.', clear: '☀️ The sky clears up.' }[k] + (M.WET_WEATHER.includes(k) ? ' Doorstep deliveries tip +20% while it lasts.' : '') || weatherName(k), '', 4200); },
-    stalled, activityTag, calm, chatter, onShot, npcNews: n => (state.friends[n.name] || 0) < 5,
+    stalled, activityTag, calm, chatter, onShot, npcNews, greet,
     onHint: (st, near) => {
       const b = $('fpUse');
       if (!st || state.district.view !== 'first') { b.hidden = true; return; }
@@ -2880,7 +3040,7 @@ const eggs = createEggs({ state, sfx, toast, banner, coins, commit, celebrate, f
 // Phones: the 3D view fills the space between the header and the fixed tab bar.
 { const mast = document.querySelector('.mast'); if (mast) new ResizeObserver(() => document.documentElement.style.setProperty('--mastH', mast.offsetHeight + 'px')).observe(mast); }
 setView(state.district.view);
-window.__ft = { state, sfx, get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; }, get launch() { return launch; }, SP, DM, get half() { return half; } };
+window.__ft = { state, sfx, talkTo, talkAct, rollFavours, useStation: st => useStation?.(st), get eggs() { return eggs; }, get fp() { return fp; }, ui, get duel() { return duel; }, get song() { return song; }, get race() { return race; }, get stall() { return stall; }, get kraken() { return kraken; }, SCENES, playScene, playMeanwhile, get CIN() { return CIN; }, get cine() { return cine; }, get launch() { return launch; }, SP, DM, get half() { return half; } };
 
 let miniAcc = 0, last = performance.now(), tickAcc = 0, hotAcc = 1, clerkAcc = null, bgTick = 0;
 function frame(t) {
@@ -2928,6 +3088,7 @@ function frame(t) {
     const before = new Set(state.hot.map(h => h.key + h.until)), n0 = state.hot.length;
     M.refreshHot(state, now);
     const t0 = state.townOffers.length;
+    if (rollFavours(now)) dirty = true;
     if (M.refreshTown(state, now) || state.townOffers.length !== t0 || state.deliveries.length) { dirty = true; if (state.townOffers.length > t0) { const t = state.townOffers[state.townOffers.length - 1]; const who = D.houseById(t.house).who; if (now - (ui.townToastAt || 0) > 90000 && state.townOffers.length <= 3) { ui.townToastAt = now; toast(`📮 New Oakwood request: ${who} ${/^the |&/.test(who) ? 'want' : 'wants'} ${lc1(contract(t.key).name)} · tip ×${t.tip}`, 'gold', 3600); } } }
     const fresh = state.hot.filter(h => !before.has(h.key + h.until));
     if (fresh.length || state.hot.length !== n0) dirty = true;
@@ -2986,8 +3147,11 @@ persist();
 if (M.holidayOn() && !firstVisit) setTimeout(() => { if (!cine) toast('🎄 Holiday season! Ornaments, cookie cutters and menorahs are in the order book.', 'gold', 5200); }, 9000);
 
 // What's new: returning players get one card per update listing the features they haven't seen yet.
-const NEWS_ID = 'news-2026-12h';
+const NEWS_ID = 'news-2026-12i';
 const NEWS = [
+  ['🏘️', 'Neighbours come alive', 'Townsfolk now live real days: they sit on benches, window-shop on Woodward, toss coins in the fountain, peek through the Foundry gate, cheer at the Dome on Game Day, hurry home in the rain and walk home to Oakwood at night.'],
+  ['💬', 'Talk to anyone', 'Press E on a neighbour to open a real conversation: chat, ask for tips, hear their story, or give them the box you are carrying. Earn up to 10 hearts — best friends get a big reward.'],
+  ['🙏', 'Favours', 'Neighbours you know ask for special prints that pay ×1.5 or more. Print it, carry it to them and hand it over in person. They remember what you did, too.'],
   ['🏟️', 'Expansion: the Pontiac Dome', `A stadium district south of Woodward Avenue (opens at level ${DM.DOME_LEVEL}), through the gate opposite the crosswalk. Scan the box office for six new sports designs.`],
   ['🛍️', 'The Woogz Store', 'Your own shop. Stock finished boxes on its shelves and shoppers buy them one piece at a time at +50%, even while you are away. Upgrade shelving, a neon sign, display windows and a mascot. Your clerk can stock it for you.'],
   ['📣', 'Game Days', 'Every 6 minutes a game kicks off at the Dome. Fans pack the plaza and the store sells 3× faster. Watch the 🏟️ chip at the top of the screen.'],
@@ -3043,6 +3207,6 @@ sfx.festive = M.holidayOn();
 
 // Ship every finished (non-town) box at once, a beat apart so each payout still pops.
 function shipAll() {
-  const ids = state.orders.filter(o => o.status === 'Ready' && !o.town).map(o => o.id);
+  const ids = state.orders.filter(o => o.status === 'Ready' && !o.town && !o.npc).map(o => o.id);
   ids.forEach((id, i) => setTimeout(() => { if (state.orders.some(o => o.id === id && o.status === 'Ready')) shipOrder(id); }, i * 220));
 }
