@@ -492,11 +492,52 @@ export class FirstPerson {
     }
     this.box(x, z, t, d, 0, h, color, o);
     this.box(x + w - t, z, t, d, 0, h, color, o);
+    this.wallDress(a, gateSide, gx0, gx1, h, color, back);
     // Cap trim along the top of the walls
     this.box(x - 0.05, z - 0.05, w + 0.1, 0.4, h, 0.14, '#3a3f4a');
     this.box(x - 0.05, z + d - 0.35, w + 0.1, 0.4, h, 0.14, '#3a3f4a');
     this.box(x - 0.05, z, 0.4, d, h, 0.14, '#3a3f4a');
     this.box(x + w - 0.35, z, 0.4, d, h, 0.14, '#3a3f4a');
+  }
+
+  // Architecture for a district's walls, so they read as buildings rather than flat boards: a dark stone plinth,
+  // pilasters every few metres, a string course two-thirds up, and lamps on the pilasters that come on at dusk.
+  // All of it is decoration (not solid) and gets baked into the static chunks with the walls.
+  wallDress(a, gateSide, gx0, gx1, h, color, back) {
+    const { x, z, w, d } = a, t = 0.3;
+    const pil = '#' + new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.28).getHexString();
+    const lampM = this.wallLampMat ||= this.nightMat('#d8d2c4', '#ffd89a', 0.05, 2.4);
+    const gaps = [];
+    if (gateSide) gaps.push([gateSide, gx0, gx1]);
+    if (back) gaps.push(['south', back[0], back[1]]);
+    const open = (side, u) => gaps.some(([s2, a0, a1]) => s2 === side && u > a0 - 0.45 && u < a1 + 0.45);
+    // Each side: [side, along-axis start, end, fixed coordinate, runs along x?]
+    for (const [side, u0, u1, fixed, alongX] of [['south', x, x + w, z, true], ['north', x, x + w, z + d - t, true], ['west', z, z + d, x, false], ['east', z, z + d, x + w - t, false]]) {
+      const seg = (b0, b1) => {
+        if (b1 - b0 < 0.2) return;
+        const bx = (lo, hi, y, hh, col, inflate, o = {}) => alongX ? this.box(lo, fixed - inflate, hi - lo, t + inflate * 2, y, hh, col, o) : this.box(fixed - inflate, lo, t + inflate * 2, hi - lo, y, hh, col, o);
+        bx(b0, b1, 0, 0.5, '#363b45', 0.07, { sharp: true });
+        bx(b0, b1, h * 0.64, 0.12, '#3d424d', 0.05, { sharp: true });
+      };
+      // Plinth and string course, broken at gates
+      const cuts = gaps.filter(g => g[0] === side).map(g => [g[1], g[2]]).sort((p, q) => p[0] - q[0]);
+      let from = u0;
+      for (const [c0, c1] of cuts) { seg(from, c0); from = c1; }
+      seg(from, u1);
+      // Pilasters, with a lamp on every other one
+      const n = Math.max(2, Math.round((u1 - u0) / 3.6)), step = (u1 - u0) / n;
+      for (let i = 0; i <= n; i++) {
+        const u = Math.min(u1 - 0.3, Math.max(u0 + 0.3, u0 + i * step));
+        if (open(side, u)) continue;
+        if (alongX) this.box(u - 0.27, fixed - 0.13, 0.54, t + 0.26, 0, h + 0.02, pil, { sharp: true });
+        else this.box(fixed - 0.13, u - 0.27, t + 0.26, 0.54, 0, h + 0.02, pil, { sharp: true });
+        if (i % 2 === 1 && h > 3) for (const sgn of [-1, 1]) {
+          const off = sgn < 0 ? -0.13 - 0.16 : t + 0.13;
+          if (alongX) this.box(u - 0.11, fixed + off, 0.22, 0.16, h - 1.25, 0.32, '#ffffff', { mat: lampM, sharp: true, shadow: false });
+          else this.box(fixed + off, u - 0.11, 0.16, 0.22, h - 1.25, 0.32, '#ffffff', { mat: lampM, sharp: true, shadow: false });
+        }
+      }
+    }
   }
 
   // ---------- procedural textures ----------
